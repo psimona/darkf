@@ -35,10 +35,10 @@ export interface StepFinishScan {
 // mid-turn death) all surfaced as `exit 0` + missing handoff → a bare
 // ENOENT minutes after the real failure. Capture the reason and make a
 // missing handoff fail loudly with it, so retries and RCA start from facts.
-// NB: the type discriminator is hyphenated ("step-finish"), confirmed against
-// both @opencode-ai/sdk's generated types and strings pulled from the
-// installed opencode binary — matching on "step_finish" (underscore) here
-// silently never matched, so this capture never actually fired.
+// NB: the stream's outer `type` is `step_finish` (underscore). The
+// hyphenated "step-finish" appears only one level down, in `part.type`
+// (captured from opencode 2.3.0, 2026-11-28). The SDK's part types use the
+// hyphen, which is not what `run --format json` puts on the outer event.
 //
 // Extended (docs/specs/_built/session-nudge/spec.md) to also pull `part.sessionID`
 // and a count of step-finish events seen, in the same single pass:
@@ -58,7 +58,7 @@ export function scanStepFinish(stdout: string): StepFinishScan {
         type?: string;
         part?: { reason?: string; sessionID?: string };
       };
-      if (event.type === "step-finish") {
+      if (event.type === "step_finish") {
         stepCount++;
         if (event.part?.reason) reason = event.part.reason;
         if (event.part?.sessionID) sessionId = event.part.sessionID;
@@ -329,7 +329,7 @@ export const opencodeRunner: AgentRunner = {
       try {
         const event = JSON.parse(line) as { type?: string };
         if (event.type) lastEvent = event.type;
-        if (event.type === "step-finish") stepCount++;
+        if (event.type === "step_finish") stepCount++;
       } catch {
         // ignore: not every line is guaranteed parseable (same tolerance
         // scanStepFinish's final pass already has)

@@ -54,7 +54,7 @@ describe("scanStepFinish", () => {
   test("ignores lines that aren't step-finish or aren't parseable JSON", () => {
     const stdout = ndjson([
       { type: "message", part: { sessionID: "sess-x" } },
-      { type: "step-finish", part: { reason: "stop", sessionID: "sess-1" } },
+      { type: "step_finish", part: { reason: "stop", sessionID: "sess-1" } },
     ]);
     const scan = scanStepFinish(`not json\n${stdout}\n`);
     expect(scan.stepCount).toBe(1);
@@ -64,9 +64,9 @@ describe("scanStepFinish", () => {
 
   test("counts every step-finish event and keeps the LAST reason/sessionID seen", () => {
     const stdout = ndjson([
-      { type: "step-finish", part: { reason: "tool-calls", sessionID: "sess-1" } },
-      { type: "step-finish", part: { reason: "stop", sessionID: "sess-1" } },
-      { type: "step-finish", part: { reason: "length" } }, // no sessionID on this one
+      { type: "step_finish", part: { reason: "tool-calls", sessionID: "sess-1" } },
+      { type: "step_finish", part: { reason: "stop", sessionID: "sess-1" } },
+      { type: "step_finish", part: { reason: "length" } }, // no sessionID on this one
     ]);
     const scan = scanStepFinish(stdout);
     expect(scan.stepCount).toBe(3);
@@ -75,11 +75,13 @@ describe("scanStepFinish", () => {
     expect(scan.sessionId).toBe("sess-1");
   });
 
-  test("does not match the underscore spelling step_finish", () => {
-    const stdout = ndjson([{ type: "step_finish", part: { reason: "stop", sessionID: "sess-1" } }]);
-    const scan = scanStepFinish(stdout);
-    expect(scan.stepCount).toBe(0);
-    expect(scan.sessionId).toBeUndefined();
+  test("reads a captured opencode 2.3.0 event: outer step_finish, inner part.type step-finish", () => {
+    const captured =
+      '{"type":"step_finish","timestamp":1795852863406,"sessionID":"ses_dded41c03ffe0K2HQarugg1jY8","part":{"id":"prt_2212c07ae001VpNCu4zfPKY2pA","sessionID":"ses_dded41c03ffe0K2HQarugg1jY8","messageID":"msg_2212be8c80010pl7Mc2TCmrkp5","type":"step-finish","reason":"tool-calls","cost":0,"tokens":{"input":11196,"output":106,"reasoning":93,"cache":{"read":0,"write":0}}}}';
+    const scan = scanStepFinish(captured);
+    expect(scan.stepCount).toBe(1);
+    expect(scan.sessionId).toBe("ses_dded41c03ffe0K2HQarugg1jY8");
+    expect(scan.reason).toBe("tool-calls");
   });
 
   test("stepCount is the positive-evidence gate: zero means no session id should ever be attached", () => {
@@ -181,7 +183,7 @@ describe("matchUsageLimit", () => {
 
   test("an ordinary non-limit API error does not match", () => {
     expect(matchUsageLimit("opencode: API error 500: backend exploded\n", "")).toBeUndefined();
-    expect(matchUsageLimit("", '{"type":"step-finish","part":{"reason":"stop"}}')).toBeUndefined();
+    expect(matchUsageLimit("", '{"type":"step_finish","part":{"reason":"stop"}}')).toBeUndefined();
   });
 });
 
@@ -250,7 +252,7 @@ describe("opencodeRunner usage-limit classification + resume", () => {
     const handoffFile = handoffPath(rootDir, RUN_ID, 1, "N");
     return [
       `printf '%s\\0' "$@" > "${argvFile}"`,
-      `echo '{"type":"step-finish","part":{"reason":"stop","sessionID":"${sessionId}"}}'`,
+      `echo '{"type":"step_finish","part":{"reason":"stop","sessionID":"${sessionId}"}}'`,
       `mkdir -p "$(dirname "${handoffFile}")"`,
       `echo '{"event":"ok"}' > "${handoffFile}"`,
     ].join("\n");
@@ -260,7 +262,7 @@ describe("opencodeRunner usage-limit classification + resume", () => {
     const { rootDir } = install((_rootDir, _argvFile) =>
       [
         `echo 'Usage limit reached for 5 hour. Your limit will reset at 2026-11-01 06:58:19' 1>&2`,
-        `echo '{"type":"step-finish","part":{"reason":"stop","sessionID":"sess-wall"}}'`,
+        `echo '{"type":"step_finish","part":{"reason":"stop","sessionID":"sess-wall"}}'`,
         `exit 3`,
       ].join("\n"),
     );
