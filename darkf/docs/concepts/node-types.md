@@ -3,8 +3,22 @@ title: Node types
 description: Every leaf is agent or script, dispatched the same way.
 ---
 
-A `WorkflowDef` is a plain object. It has one `initial` state and a
-`states` map.
+A `WorkflowDef` is a plain object. It has one `initial` state, a
+`states` map, and an optional default `agent` bag.
+
+```ts
+export interface WorkflowDef {
+  initial: string;
+  states: Record<string, StateDef>;
+  agent?: Record<string, unknown>;
+}
+```
+
+| Field | Required | Default | What it does |
+|---|---|---|---|
+| `initial` | Yes | — | The state the run starts in. |
+| `states` | Yes | — | The top-level state map. |
+| `agent` | No | `{}` | Default `agent` bag for agent states on the default runner. A state with no `runner` receives this bag with its own `agent` keys on top. The merge is shallow: each state key replaces the default key. A state that sets `runner` never receives it. Composites have no such field. |
 
 Every state is one of three shapes: `agent`, `script`, or `composite`.
 The first two are leaves — the engine actually dispatches them. The
@@ -17,6 +31,7 @@ export interface AgentStateDef {
   type: "agent";
   prompt: string;
   agent?: Record<string, unknown>;
+  runner?: string;
   outputType?: OutputSchema;
   on?: Record<string, string>;
   next?: string;
@@ -32,7 +47,8 @@ export interface AgentStateDef {
 |---|---|---|---|
 | `type` | Yes | — | `"agent"`. The discriminant — how darkf tells this state apart from a `script` or a `composite`. |
 | `prompt` | Yes | — | darkf builds the full prompt a runner sees by combining it with the incoming handoff and `validEvents` — computed straight from `on`'s own keys, so there's nothing to keep in sync by hand. |
-| `agent` | No | `{}` | An untyped bag core never reads itself. Each runner interprets it its own way: `claudeCodeRunner` reads `model`/`permissionMode`, `opencodeRunner` reads `model`/`auto`. Unset, a runner falls back to its own defaults. |
+| `agent` | No | `{}` | An untyped bag each runner interprets its own way: `claudeCodeRunner` reads `model`/`permissionMode`, `opencodeRunner` reads `model`/`auto`. The engine reads one key itself: the effective bag (after the `WorkflowDef.agent` merge) must hold a non-empty string `model`, whatever the runner, custom runners included. A state without one fails `darkf validate` and run start as `missing-model`. |
+| `runner` | No | the default `agentRunner` | Key into the workflow's `agentRunners` export, selecting the harness for this state. The name is the workflow's own, not the runner's `kind`. An unknown name fails `darkf validate` and run start as `unknown-runner`; it never falls back to the default. See [Pick an agent runner](../../guides/pick-an-agent-runner/). |
 | `on` | No | — | Routes by the reply's event — `{ approved: "Next" }` means "go to `Next` when the event is `approved`." |
 | `next` | No | — | Unconditional alternative to `on`: always go there, regardless of what event comes back. Also sets `DispatchInfo.hasFallback`, telling the agent it may omit `event` entirely. |
 | `retries` | No | `0` | Reattempts of this one dispatch after a crash — a malformed reply, a failed `validate`, a runner throwing. Each retry's prompt includes `DispatchInfo.previousFailure`, naming what went wrong last time. |
@@ -42,7 +58,7 @@ export interface AgentStateDef {
 | `outputType` | No | — | Shape check on the reply's `output`, run before `validate`. Any object with a `safeParse(value)` method returning `{ success: true }` or `{ success: false, message }` — build one from a Zod schema with `zodOutputType()` (`src/kit/validation/zod.ts`) and import only that built value, never Zod itself. Agent leaves only — an agent's `output` comes from text an LLM wrote, a script's from code you already control. A failure rejects the dispatch exactly like a failed `validate` — see [Failure modes](../failure-modes/). |
 | `validate` | No | — | `(result, handoff) => string \| undefined`, run after the reply already parses as a well-formed `NodeResult` — and after `outputType`, when set. Return a string to reject it as `validation-failed`, or `undefined` to accept. A rejection nudges before it retries — up to three corrective prompts in the live session, none costing a retry — then falls back to a fresh attempt like any crash; see [Failure modes](../failure-modes/). |
 
-Only `prompt` has no default and no fallback behavior — it's the one field a workflow author must always supply. Everything else is safe to omit.
+A workflow author must always supply `prompt`, and a `model` — in the state's own `agent` bag or, for a state with no `runner`, in `WorkflowDef.agent`. Everything else is safe to omit.
 
 ## Script
 
@@ -68,7 +84,7 @@ export interface ScriptStateDef {
 | `next` | No | — | Same as the agent case: unconditional alternative to `on`. |
 | `retries` | No | `0` | Reattempts after a crash — the function throwing, returning something malformed, or failing `validate`. Each retry calls the function again from scratch; no conversation to repair, but `DispatchInfo.previousFailure` still carries what went wrong, if the script wants to branch on it. |
 | `timeoutMs` | No | 1 hour | Same as the agent case — a hang past this is a `timeout` crash. |
-| `usageLimitRetryMs` / `usageLimitMaxWaitMs` | No | 30 min / 24 h | Present on both leaf kinds, but only a failure classified as `usage-limit` starts a wait — the built-in agent runners do that classification, and a script's own throws are `runner-error`. A script that calls an LLM itself owns its error handling. |
+| `usageLimitRetryMs` / `usageLimitMaxWaitMs` | No | 30 min / 24 h | Present on both leaf kinds, but only a failure classified as `usage-limit` starts a wait — only `opencodeRunner` does that classification (`claudeCodeRunner` does not, so its quota failures are `runner-error`), and a script's own throws are `runner-error`. A script that calls an LLM itself owns its error handling. |
 | `validate` | No | — | Same contract as the agent case, minus the nudging — a script has no session to resume, so a rejection spends a retry attempt directly. Rarely needed, since a script's own result is usually correct by construction — but useful for confirming a side effect (a file actually got written) before the dispatch counts as done. |
 
 `type` and `file` are the only two a script state can't do without. Both leaf kinds leave every other field optional.
@@ -103,19 +119,25 @@ a top-level state. `Implement` is nested inside `Fix`. `Review`'s
 `changes_requested` edge still names `Implement` directly:
 
 ```ts
-// darkf/workflows/series-ordering/workflow.ts (prompts omitted)
-Fix: {
-  initial: "Implement",
-  maxCycles: 8,
+// darkf/workflows/series-ordering/workflow.ts (prompts and retries omitted)
+export const workflow: WorkflowDef = {
+  initial: "Fix",
+  agent: { model: "claude-sonnet-5-5" },
   states: {
-    Implement: { type: "agent", on: { implemented: "Verify", blocked: EXIT, disputed: EXIT } },
-    Verify: { type: "script", file: "verify.ts", on: { green: "Review", red: "Implement" } },
+    Fix: {
+      initial: "Implement",
+      maxCycles: 8,
+      states: {
+        Implement: { type: "agent", on: { implemented: "Verify", blocked: DONE, disputed: DONE } },
+        Verify: { type: "script", file: "verify.ts", on: { green: "Review", red: "Implement" } },
+      },
+    },
+    Review: {
+      type: "agent",
+      on: { done: DONE, changes_requested: "Implement" },
+    },
   },
-},
-Review: {
-  type: "agent",
-  on: { done: EXIT, changes_requested: "Implement" },
-},
+};
 ```
 
 `Review` doesn't name `Fix`. It doesn't need to know `Implement` is
@@ -152,7 +174,7 @@ Both leaf kinds return the same shape:
 export interface NodeResult {
   event?: string;
   output?: unknown;
-  sessionId?: string;
+  agentSessionId?: string;
 }
 ```
 
@@ -160,7 +182,7 @@ export interface NodeResult {
 |---|---|---|
 | `event` | No | What `on`/`next` route on. Omit it and only `next` can match. |
 | `output` | No | This node's payload for whatever node runs next. See [Handoff](../handoff/) for the rule governing it — nothing carries further than one hop unless a node re-emits it. |
-| `sessionId` | No | Opaque, runner-native session id, relayed back into `DispatchInfo` on this same node's next retry attempt, so a stateless runner can resume instead of starting cold. core never interprets it. |
+| `agentSessionId` | No | Opaque, runner-native session id, relayed back into `DispatchInfo` on this same node's next retry attempt, so a stateless runner can resume instead of starting cold. core never interprets it. |
 
 All three are optional — every field on `NodeResult` carries a `?`. A leaf can return `{}` and still be valid, as long as some edge's `next` is there to catch it.
 

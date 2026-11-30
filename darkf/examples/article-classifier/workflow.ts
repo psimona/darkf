@@ -8,6 +8,7 @@ export const agentRunner = claudeCodeRunner;
 
 export const workflow: WorkflowDef = {
   initial: "Loop",
+  agent: { model: "claude-haiku-5-5" },
   states: {
     Loop: {
       initial: "Next",

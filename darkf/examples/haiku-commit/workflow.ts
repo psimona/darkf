@@ -8,6 +8,7 @@ export const agentRunner = claudeCodeRunner;
 
 export const workflow: WorkflowDef = {
   initial: "Write",
+  agent: { model: "claude-haiku-5-5" },
   states: {
     Write: {
       type: "agent",

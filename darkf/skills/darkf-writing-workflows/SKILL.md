@@ -29,6 +29,8 @@ export const agentRunner: AgentRunner = claudeCodeRunner;
 
 export const workflow: WorkflowDef = {
   initial: "Loop",
+  // Every agent state needs a model: set it here, or in the state's own `agent`.
+  agent: { model: "claude-sonnet-5-5" },
   states: {
     Loop: {
       initial: "Implement",
@@ -64,6 +66,7 @@ Workflows outside the darkf package use absolute paths into the package, as in t
 ## Runners and the handoff contract
 
 - Use the built-in runners (`claudeCodeRunner`, `opencodeRunner` from `src/kit/agents/`). Never parse agent stdout. The runner injects the event contract into the prompt and reads the handoff JSON file the agent writes.
+- To run one state on another harness, export `agentRunners = { claude: claudeCodeRunner }` beside `agentRunner` and set `runner: "claude"` on the state. That state inherits nothing from `workflow.agent`, so give it its own `agent: { model }`.
 - The handoff contains only the immediate predecessor result. If Verify must report what Implement did, Verify must relay it in its own output. Nothing carries forward unless each node re-emits it.
 - Do not ask the agent to echo events in prose. Describe the event semantics. The runner appends the mechanics.
 
@@ -138,7 +141,13 @@ export const planOutputType = zodOutputType(PlanOutputSchema);
 // workflow.ts
 import { planOutputType } from "./schemas/plan-output.ts";
 
-Plan: { type: "agent", prompt: PLAN_PROMPT, outputType: planOutputType, on: { planned: "ValidatePlan" } },
+Plan: {
+  type: "agent",
+  agent: { model: "claude-sonnet-5-5" },
+  prompt: PLAN_PROMPT,
+  outputType: planOutputType,
+  on: { planned: "ValidatePlan" },
+},
 ```
 
 A failed check rejects the dispatch as `validation-failed`, with the joined message as the reason. It nudges before it retries: up to three corrective nudges in the same agent session, each fed the message, then a fresh attempt against `retries`. The whole sequence is one node visit — no extra `retries` consumed, no extra `maxCycles` count — but each nudge is still a full dispatch call.
@@ -210,4 +219,4 @@ Agent-authored extra files are invisible to `git diff`. Every review prompt must
 
 ## Verify before you run
 
-From the target repo: `darkf validate <ref>`, then `darkf render <ref>`. The packaged guide is the long form: `docs/guides/write-your-first-workflow.md` inside the darkf package.
+From the target repo: `darkf validate <ref>`, then `darkf render <ref>`. Read any `warn agent models` line: it does not fail validation, but the model may be misspelled or belong to another harness. The packaged guide is the long form: `docs/guides/write-your-first-workflow.md` inside the darkf package.

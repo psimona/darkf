@@ -62,16 +62,37 @@ function parseAgentSessionId(stdout: string): string | undefined {
   }
 }
 
+// Claude Code has no command that lists models, so this is a check on the id's
+// shape only: an alias or a `claude-` name, optionally with the `[1m]` suffix.
+// It catches another harness's id, not a misspelled version.
+const CLAUDE_MODEL = /^(claude-.+|default|fable|haiku|opus|opusplan|sonnet)(\[1m\])?$/;
+
 export const claudeCodeRunner: AgentRunner = {
   kind: "claude-code",
+  async checkModels(models) {
+    return models
+      .filter((model) => !CLAUDE_MODEL.test(model))
+      .map((model) => ({
+        model,
+        message: `model "${model}" is neither a Claude Code alias nor a "claude-" id`,
+      }));
+  },
   async run(id, def, handoff, info) {
+    const agentConfig = def.agent ?? {};
+    // No default model, as in opencodeRunner: the CLI's own default would
+    // otherwise be picked silently.
+    const model = agentConfig.model;
+    if (typeof model !== "string" || model === "") {
+      throw new Error(
+        `agent state "${id}" has no model pin — pin agent: { model } in the workflow.`,
+      );
+    }
+
     const path = handoffPath(info.rootDir, info.runId, info.step, id);
     await mkdir(dirname(path), { recursive: true });
 
-    const agentConfig = def.agent ?? {};
     const permissionMode =
       (agentConfig.permissionMode as string | undefined) ?? "bypassPermissions";
-    const model = agentConfig.model as string | undefined;
     // Same-session nudge (docs/specs/_built/session-nudge/spec.md): when the
     // previous attempt failed in a repairable way and we have its session
     // id, send a short corrective message into that session instead of
@@ -84,7 +105,7 @@ export const claudeCodeRunner: AgentRunner = {
     // Resolve once: spawn can miss PATH lookups in daemonized workers.
     const bin = Bun.which("claude") ?? "claude";
     const args = [bin, "-p", "--output-format", "json", "--permission-mode", permissionMode];
-    if (model) args.push("--model", model);
+    args.push("--model", model);
     if (info.agentSessionId) args.push("--resume", info.agentSessionId);
     args.push(prompt);
 

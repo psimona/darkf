@@ -18,7 +18,9 @@ anything.
 
 ### `darkf run <dir> [message]`
 
-Runs the workflow in-process, blocking until it finishes. `message`
+Runs the workflow in-process, blocking until it finishes. Agent states
+dispatch to the module's `agentRunner` export, or to the `agentRunners`
+entry their `runner` field names. `start` does the same. `message`
 overrides the workflow module's own `input` export, becoming
 `{ output: { message } }` for the first dispatch. Prints each dispatch's
 event, the final status, and the journal path. Writes `.darkf/last-run.mmd`.
@@ -60,9 +62,11 @@ without the run finishing; otherwise the same exit codes as `status`.
 
 ### `darkf report [--run <runId>]`
 
-Prints a full dispatch timeline (state, duration, outcome per step), visit
+Prints a full dispatch timeline (state, duration, outcome per step, and
+for an agent dispatch `runner=<name>` and `kind=<runnerKind>`), visit
 counts, crash reasons, and a token/cost summary if any agent dispatch
-wrote a usage sidecar. Works on any resolvable run, finished or not — but,
+wrote a usage sidecar. `runner=` is absent for the default runner, and
+`kind=` for a runner that declares no `kind`. Works on any resolvable run, finished or not — but,
 like `status`, needs `--run <runId>` once that run is no longer cached as
 `running`.
 
@@ -82,9 +86,21 @@ check passes, `1` otherwise.
 ### `darkf validate <ref>`
 
 Workflow checks, no environment: the workflow resolves, `workflow.ts`
-loads, it exports `workflow` and (if needed) `agentRunner`, and the state
-graph structure validates. Exits `0` if every check passes, `1`
-otherwise.
+loads, it exports `workflow`, every `agentRunner` or `agentRunners` entry
+it exports has a `run` function (the `agent runners` check), and the state
+graph structure validates. Structure includes, for each agent state:
+
+- its `runner` is a key of `agentRunners`
+- without a `runner`, the module exports `agentRunner`
+- its effective `agent` bag has a non-empty string `model`
+
+A runner can also report models it does not recognize, as `warn agent models`
+lines. Warnings never change the exit code. `opencodeRunner` compares against
+`opencode models`; `claudeCodeRunner` only checks that the id is an alias or
+starts with `claude-`.
+
+See [Pick an agent runner](../../guides/pick-an-agent-runner/). Exits `0`
+if every check passes, `1` otherwise.
 
 ### `darkf setup`
 

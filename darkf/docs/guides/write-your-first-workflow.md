@@ -51,17 +51,20 @@ bunx darkf run my-workflow
 ```
 
 A workflow module can also export `input` (the seed `NodeResult` for the
-first dispatch), `agentRunner` (required if any state is `type: "agent"`),
+first dispatch), `agentRunner` (the default runner, required if any
+`type: "agent"` state names no `runner`), `agentRunners` (runners a state
+selects by name),
 and `scriptRunner` (optional — only needed if a script needs run-aware
 `DispatchInfo`, not just the plain handoff).
 
 ### Adding an agent state
 
-An `agent` state needs a `prompt` and a configured `agentRunner`:
+An `agent` state needs a `prompt`, a model, and a configured `agentRunner`:
 
 ```ts
 Greet: {
   type: "agent",
+  agent: { model: "claude-haiku-5-5" }, // required: every agent state needs a model
   prompt: "Write a one-sentence greeting.",
   on: { done: EXIT },
 },
@@ -72,7 +75,7 @@ export const agentRunner: AgentRunner = claudeCodeRunner; // or opencodeRunner
 ```
 
 See [Pick an agent runner](../pick-an-agent-runner/) for the two
-built-in options.
+built-in options and for choosing a runner per state.
 
 ### Branching and retrying
 

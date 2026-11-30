@@ -62,7 +62,8 @@ target repo instead of resolving paths themselves.
 `src/kit/agents/claude-code.ts` and `src/kit/agents/opencode.ts` implement the
 handoff-file contract (the agent writes its result JSON to
 `.darkf/run/<runId>/handoff/<step>-<nodeId>.json`), session resume, per-node
-`agent: { model, permissionMode }` config, and `def.timeoutMs`. Wire one in:
+`agent: { model, permissionMode }` config (`model` is required), and
+`def.timeoutMs`. Wire one in:
 
 ```ts
 import { claudeCodeRunner } from "../../src/kit/agents/claude-code.ts";
@@ -98,7 +99,7 @@ has no cap. Put the loop states inside a composite:
 
 ```ts
 Fix: { initial: "Implement", maxCycles: 8, states: { Implement: …, Verify: … } },
-Review: { type: "agent", prompt: REVIEW_PROMPT, on: { done: EXIT, changes_requested: "Implement" } },
+Review: { type: "agent", agent: { model: MODEL }, prompt: REVIEW_PROMPT, on: { done: EXIT, changes_requested: "Implement" } },
 ```
 
 `status` flags a visit count ≥ 4 as a possible cycle. Real runs: 6 review
@@ -116,7 +117,8 @@ notes) are invisible to `git diff`. Review prompts must say:
 ## Preflight, report, and usage telemetry
 
 - `darkf validate <ref>` — preflight before a run: workflow resolves + loads,
-  exports `agentRunner`, state graph structure valid.
+  state graph structure valid, every agent state resolves to a runner and a
+  model.
 - `darkf doctor` — environment only: agent binaries resolvable, cwd sane (it
   FAILS when run from inside the darkf checkout — the classic wrong-target
   mistake; the agent cwd follows rootDir = invocation cwd), plus the state of

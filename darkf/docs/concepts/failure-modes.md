@@ -11,7 +11,8 @@ executing."
 ```ts
 export type NodeStatus =
   | { phase: "pending" }
-  | { phase: "running"; attempt: number; startedAt: number; lastHeartbeat: number; sessionId?: string;
+  | { phase: "running"; attempt: number; startedAt: number; lastHeartbeat: number; agentSessionId?: string;
+      runner?: string; runnerKind?: AgentRunnerKind;
       limitBackoff?: { probe: number; nextAttemptAt: number; waitedMs: number } }
   | { phase: "succeeded"; result: NodeResult }
   | { phase: "crashed"; reason: CrashReason; attempt: number };
@@ -26,7 +27,9 @@ all of them are required:
 | `running` | `attempt` | Yes | Which attempt number is in flight — `1` for the first try. |
 | `running` | `startedAt` | Yes | Timestamp this attempt began. |
 | `running` | `lastHeartbeat` | Yes | Timestamp of the latest heartbeat, updated every 30s. |
-| `running` | `sessionId` | No | Only present once some earlier attempt's runner returned one. |
+| `running` | `agentSessionId` | No | Only present once some earlier attempt's runner returned one. |
+| `running` | `runner` | No | The runner name an agent state selected. Absent for the default runner and for script dispatches. |
+| `running` | `runnerKind` | No | The resolved agent runner's `kind`. Absent when it declares none, and for script dispatches. |
 | `running` | `limitBackoff` | No | Present only while the engine is waiting out a provider usage limit — which probe this is, when the next one fires, and the total waited so far. |
 | `crashed` | `reason` | Yes | A `CrashReason` — which of the ten shapes below. |
 | `crashed` | `attempt` | Yes | Which attempt number crashed. |

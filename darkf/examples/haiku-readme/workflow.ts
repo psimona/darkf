@@ -13,6 +13,8 @@ export const agentRunner: AgentRunner = {
 
 export const workflow: WorkflowDef = {
   initial: "Plan",
+  // The stub runner above calls no model; every agent state still names one.
+  agent: { model: "stub" },
   states: {
     Plan: {
       type: "agent",

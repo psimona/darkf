@@ -44,7 +44,7 @@ export interface DispatchInfo {
   validEvents: string[];
   hasFallback: boolean;
   attempt: number;
-  sessionId?: string;
+  agentSessionId?: string;
   previousFailure?: CrashReason;
   step: number;
   rootDir: string;
@@ -57,7 +57,7 @@ export interface DispatchInfo {
 | `validEvents` | Yes | Derived straight from this state's own `on` keys — the events it can route on. |
 | `hasFallback` | Yes | Whether `next` is also set, meaning the node may omit `event` entirely and still route. |
 | `attempt` | Yes | Which attempt of this dispatch is in flight — `1` the first time. |
-| `sessionId` | No | Only present once a prior attempt's own `NodeResult` returned one. |
+| `agentSessionId` | No | Only present once a prior attempt's own `NodeResult` returned one. |
 | `previousFailure` | No | Only present on a retry — the [`CrashReason`](../failure-modes/) that rejected the attempt before this one. |
 | `step` | Yes | The engine's own step counter for this node's current visit, constant across every retry attempt of that visit. |
 | `rootDir` | Yes | The run's root directory — the base a runner resolves its own `.darkf/run/<runId>/...` paths against. |
@@ -82,7 +82,7 @@ one, or either into a composite's first child.
 `DispatchInfo` is automatic too. `step`/`attempt`/`runId` are the
 engine's own bookkeeping. `validEvents`/`hasFallback` are derived
 straight from that state's own `on`/`next` — nothing to redeclare.
-`sessionId`/`previousFailure` only appear once a retry has actually
+`agentSessionId`/`previousFailure` only appear once a retry has actually
 happened.
 
 The gap in between is deliberate. Anything durable for the whole run

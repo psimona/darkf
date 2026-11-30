@@ -73,6 +73,8 @@ export interface AgentStateDef extends BaseLeafDef {
   type: "agent";
   prompt: string;
   agent?: Record<string, unknown>;
+  /** Key into the workflow's `agentRunners`. Absent: the default `agentRunner`. */
+  runner?: string;
   outputType?: OutputSchema; // checks result.output, before `validate` runs
 }
 
@@ -110,6 +112,8 @@ export type StateDef = AgentStateDef | ScriptStateDef | CompositeStateDef;
 export interface WorkflowDef {
   initial: string;
   states: Record<string, StateDef>;
+  /** Default `agent` bag for states on the default runner. */
+  agent?: Record<string, unknown>;
 }
 
 export function isComposite(def: StateDef): def is CompositeStateDef {
@@ -173,12 +177,24 @@ export interface AgentProgress {
   lastEvent: string;
 }
 
+/** One model id a runner does not recognize, and why. */
+export interface ModelWarning {
+  model: string;
+  message: string;
+}
+
 export interface AgentRunner {
   /** Self-identification (e.g. `"opencode"`, `"claude-code"`), set once per
    *  runner implementation. Read by darkf-cli at run-start time to record
    *  which runner executed a run; absent for runners that don't identify
    *  themselves. */
   kind?: AgentRunnerKind;
+  /**
+   * Optional advisory check, used by `darkf validate`: which of these model
+   * ids does this harness not recognize? Never called during a run, and must
+   * not call a model. Throw when the check itself cannot be done.
+   */
+  checkModels?(models: string[], rootDir: string): Promise<ModelWarning[]>;
   run(
     id: string,
     def: AgentStateDef,
@@ -213,6 +229,11 @@ export type NodeStatus =
       startedAt: number;
       lastHeartbeat: number;
       agentSessionId?: string;
+      /** The runner name an agent state selected. Absent for the default
+       *  runner and for script dispatches. */
+      runner?: string;
+      /** The resolved agent runner's `kind`. Absent when it declares none. */
+      runnerKind?: AgentRunnerKind;
       /** Latest step count from the agent's own event stream, when the
        *  runner reports progress (`AgentRunner.run`'s optional
        *  `onProgress`) — see docs/specs/_built/agent-liveness/spec.md. Absent for

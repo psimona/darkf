@@ -52,6 +52,7 @@ Write your result per the handoff instructions: event "done" if it matches the s
 
 export const workflow: WorkflowDef = {
   initial: "Fix",
+  agent: { model: "claude-sonnet-5-5" },
   states: {
     Fix: {
       initial: "Implement",

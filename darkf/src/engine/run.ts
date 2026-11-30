@@ -4,11 +4,14 @@ import {
   AgentFailure,
   type AgentProgress,
   type AgentRunner,
+  type AgentRunnerKind,
+  type AgentStateDef,
   buildRegistry,
   type CrashReason,
   type DispatchInfo,
   DONE,
   DuplicateStateIdError,
+  effectiveAgent,
   enter,
   FAILED,
   isComposite,
@@ -93,7 +96,10 @@ export interface RunOptions {
   workflow: WorkflowDef;
   /** Seed handed to the first node's dispatch, in place of a predecessor's result. Same shape as every other handoff — no special-casing. Default `{}`. */
   input?: NodeResult;
+  /** Default runner, for agent states that name none. */
   agentRunner?: AgentRunner;
+  /** Runners an agent state selects by name through `AgentStateDef.runner`. */
+  agentRunners?: Record<string, AgentRunner>;
   scriptRunner?: ScriptRunner;
   /** Live-runtime heartbeat cadence for open dispatches (default 30s, 0 disables). */
   heartbeatMs?: number;
@@ -154,7 +160,10 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     throw err;
   }
 
-  const validationErrors = validateWorkflow(registry, opts.workflow.initial);
+  const validationErrors = validateWorkflow(registry, opts.workflow, {
+    names: Object.keys(opts.agentRunners ?? {}),
+    hasDefault: opts.agentRunner !== undefined,
+  });
   if (validationErrors.length > 0) {
     return crashed(
       { kind: "invalid-workflow", errors: validationErrors },
@@ -220,6 +229,8 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     // this visit (docs/specs/_built/usage-limit-backoff/spec.md).
     let limitWaitedMs = 0;
     let limitProbes = 0;
+    // What each `running` status records about the harness. Fixed for the visit.
+    const runnerRecord = def.type === "agent" ? describeRunner(opts, def) : {};
 
     attemptLoop: for (attempt = 1; attempt <= maxAttempts; attempt++) {
       // Fixed once per outer attempt: every dispatch this attempt makes — the
@@ -264,6 +275,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
           startedAt,
           lastHeartbeat,
           agentSessionId,
+          ...runnerRecord,
           ...(latestProgress
             ? {
                 agentStepCount: latestProgress.stepCount,
@@ -287,7 +299,14 @@ export async function run(opts: RunOptions): Promise<RunResult> {
         try {
           const dispatch =
             def.type === "agent"
-              ? requireAgentRunner(opts.agentRunner).run(current, def, handoff, info, onProgress)
+              ? requireAgentRunner(opts, def).run(
+                  current,
+                  // A copy: the runner never writes into the workflow.
+                  { ...def, agent: effectiveAgent(def, opts.workflow.agent) },
+                  handoff,
+                  info,
+                  onProgress,
+                )
               : scriptRunner.run(current, def, handoff, baseDir, info);
           const raw = await withTimeout(dispatch, Math.max(0, deadline - Date.now()));
           heartbeat && clearInterval(heartbeat);
@@ -457,9 +476,33 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   }
 }
 
-function requireAgentRunner(agentRunner: AgentRunner | undefined): AgentRunner {
-  if (!agentRunner) {
-    throw new Error("Workflow contains an agent node but no agentRunner was provided");
-  }
-  return agentRunner;
+/** A named runner never falls back to the default one. */
+export function selectRunner(
+  opts: Pick<RunOptions, "agentRunner" | "agentRunners">,
+  def: AgentStateDef,
+): AgentRunner | undefined {
+  if (def.runner === undefined) return opts.agentRunner;
+  const { agentRunners = {} } = opts;
+  return Object.hasOwn(agentRunners, def.runner) ? agentRunners[def.runner] : undefined;
+}
+
+function requireAgentRunner(opts: RunOptions, def: AgentStateDef): AgentRunner {
+  const runner = selectRunner(opts, def);
+  if (runner) return runner;
+  throw new Error(
+    def.runner === undefined
+      ? "Workflow contains an agent node but no agentRunner was provided"
+      : `Agent node names runner "${def.runner}" but agentRunners has no such entry`,
+  );
+}
+
+function describeRunner(
+  opts: RunOptions,
+  def: AgentStateDef,
+): { runner?: string; runnerKind?: AgentRunnerKind } {
+  const kind = selectRunner(opts, def)?.kind;
+  return {
+    ...(def.runner === undefined ? {} : { runner: def.runner }),
+    ...(kind === undefined ? {} : { runnerKind: kind }),
+  };
 }

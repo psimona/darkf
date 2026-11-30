@@ -9,6 +9,8 @@ import {
   type AgentRunner,
   buildRegistry,
   DONE,
+  effectiveAgent,
+  isComposite,
   type NodeEvent,
   type NodeResult,
   parseEventLog,
@@ -19,7 +21,7 @@ import {
   type WorkflowDef,
   type WorkflowValidationError,
 } from "../core/index.ts";
-import { run } from "../engine/index.ts";
+import { run, selectRunner } from "../engine/index.ts";
 import {
   currentBootId,
   detectSupervisorSignal,
@@ -73,7 +75,10 @@ const WORKER_LOG_TAIL_CHARS = 2000;
 interface WorkflowModule {
   workflow: WorkflowDef;
   input?: NodeResult;
+  /** Default runner, for agent states that name none. */
   agentRunner?: AgentRunner;
+  /** Runners an agent state selects by name through `runner`. */
+  agentRunners?: Record<string, AgentRunner>;
   /** Opt-in override for run-aware script dispatch — e.g. a script needing
    *  `.darkf/run/<runId>/...` for its own artifacts (see DispatchInfo's own
    *  docs in darkf-core). Omitted: falls back to darkf-engine's default,
@@ -185,7 +190,9 @@ async function reportCmd(args: string[]): Promise<void> {
         : d.phase === "failed"
           ? `-> FAILED${d.event ? ` ${d.event}` : ""}`
           : `-> CRASHED ${d.reason ? JSON.stringify(d.reason) : ""}`;
-    console.log(`  ${d.state.padEnd(12)} ${seconds(d.durationMs).padStart(9)}  ${outcome}`);
+    const ran =
+      (d.runner ? `  runner=${d.runner}` : "") + (d.runnerKind ? `  kind=${d.runnerKind}` : "");
+    console.log(`  ${d.state.padEnd(12)} ${seconds(d.durationMs).padStart(9)}  ${outcome}${ran}`);
   }
   if (report.crashReasons.length) {
     console.log(`crashes: ${report.crashReasons.length}`);
@@ -235,6 +242,12 @@ function describeValidationError(err: WorkflowValidationError): string {
       return `initial cycle: ${err.cycle.join(" -> ")} -> ${err.cycle[0]}`;
     case "dead-end-leaf":
       return `"${err.state}": dead end, no on/next`;
+    case "unknown-runner":
+      return `"${err.state}": unknown runner "${err.runner}", known: ${err.known.join(", ") || "none"}`;
+    case "missing-runner":
+      return `"${err.state}": names no runner and the workflow has no default agentRunner`;
+    case "missing-model":
+      return `"${err.state}": no model, pin agent: { model } on the state or, without a runner, on the workflow`;
   }
 }
 
@@ -257,6 +270,50 @@ function makeChecker(): {
     if (!ok) fail = true;
   };
   return { check, failed: () => fail };
+}
+
+/** Every runner export that is present but cannot be dispatched to. */
+function unrunnableRunners({ agentRunner, agentRunners }: WorkflowModule): string[] {
+  const present: Array<[string, unknown]> = Object.entries(agentRunners ?? {}).map(
+    ([name, runner]) => [`agentRunners.${name}`, runner],
+  );
+  if (agentRunner !== undefined) present.unshift(["agentRunner", agentRunner]);
+  return present
+    .filter(([, runner]) => typeof (runner as Partial<AgentRunner> | null)?.run !== "function")
+    .map(([name]) => name);
+}
+
+/** Asks each runner about the models its agent states use, one call per runner. */
+async function modelWarnings(
+  mod: WorkflowModule,
+  registry: ReturnType<typeof buildRegistry>,
+  rootDir: string,
+): Promise<string[]> {
+  // runner -> model -> the states that use it
+  const used = new Map<AgentRunner, Map<string, string[]>>();
+  for (const [state, { def }] of registry) {
+    if (isComposite(def) || def.type !== "agent") continue;
+    const runner = selectRunner(mod, def);
+    const { model } = effectiveAgent(def, mod.workflow.agent);
+    if (typeof runner?.checkModels !== "function" || typeof model !== "string" || !model) continue;
+    const models = used.get(runner) ?? new Map<string, string[]>();
+    models.set(model, [...(models.get(model) ?? []), state]);
+    used.set(runner, models);
+  }
+
+  const warnings: string[] = [];
+  for (const [runner, models] of used) {
+    try {
+      for (const { model, message } of await runner.checkModels!([...models.keys()], rootDir)) {
+        for (const state of models.get(model) ?? []) warnings.push(`"${state}": ${message}`);
+      }
+    } catch (err) {
+      const states = [...models.values()].flat().map((state) => `"${state}"`);
+      const detail = err instanceof Error ? err.message : String(err);
+      warnings.push(`${states.join(", ")}: could not check the model: ${detail}`);
+    }
+  }
+  return warnings;
 }
 
 async function validateCmd(args: string[]): Promise<number> {
@@ -287,21 +344,31 @@ async function validateCmd(args: string[]): Promise<number> {
         "exports `workflow`",
         typeof mod.workflow?.states === "object" && typeof mod.workflow?.initial === "string",
       );
-      check(
-        "exports `agentRunner`",
-        typeof mod.agentRunner?.run === "function",
-        "agent states need a runner; built-ins live in src/kit/agents/",
-      );
+      const unrunnable = unrunnableRunners(mod);
+      if (unrunnable.length === 0) {
+        check("agent runners", true);
+      } else {
+        for (const name of unrunnable) {
+          check("agent runners", false, `${name} has no run function`);
+        }
+      }
       if (typeof mod.workflow?.states === "object" && typeof mod.workflow?.initial === "string") {
         try {
           const registry = buildRegistry(mod.workflow);
-          const errors = validateWorkflow(registry, mod.workflow.initial);
+          const errors = validateWorkflow(registry, mod.workflow, {
+            names: Object.keys(mod.agentRunners ?? {}),
+            hasDefault: mod.agentRunner !== undefined,
+          });
           if (errors.length === 0) {
             check("workflow structure", true);
           } else {
             for (const err of errors) {
               check("workflow structure", false, describeValidationError(err));
             }
+          }
+          // Advisory only: a warning never changes the exit code.
+          for (const warning of await modelWarnings(mod, registry, process.cwd())) {
+            console.log(`warn agent models — ${warning}`);
           }
         } catch (err) {
           check("workflow structure", false, err instanceof Error ? err.message : String(err));
@@ -312,13 +379,13 @@ async function validateCmd(args: string[]): Promise<number> {
     } catch (err) {
       check("workflow.ts loads", false, err instanceof Error ? err.message : String(err));
       check("exports `workflow`", false, "skipped — module failed to load");
-      check("exports `agentRunner`", false, "skipped — module failed to load");
+      check("agent runners", false, "skipped — module failed to load");
       check("workflow structure", false, "skipped — module failed to load");
     }
   } else {
     check("workflow.ts loads", false, "skipped — no resolved workflow");
     check("exports `workflow`", false, "skipped — no resolved workflow");
-    check("exports `agentRunner`", false, "skipped — no resolved workflow");
+    check("agent runners", false, "skipped — no resolved workflow");
   }
 
   return Promise.resolve(failed() ? 1 : 0);
@@ -442,7 +509,7 @@ function inputFor(
 }
 
 async function runCmd(dir: string, message?: string): Promise<void> {
-  const { workflow, input, agentRunner, scriptRunner } = await loadWorkflow(dir);
+  const { workflow, input, agentRunner, agentRunners, scriptRunner } = await loadWorkflow(dir);
 
   // Pre-generated (rather than left to `run()`'s own default) and written to
   // the registry *before* dispatch starts, mirroring `startCmd`'s own
@@ -471,6 +538,7 @@ async function runCmd(dir: string, message?: string): Promise<void> {
     workflow,
     input: inputFor(message, input),
     agentRunner,
+    agentRunners,
     scriptRunner,
     baseDir: resolve(dir, "scripts"),
     // Run artifacts live under the invocation cwd (RunOptions' documented
@@ -640,7 +708,7 @@ async function startCmd(
 // one durable record — so a registry-update failure is swallowed, not fatal.
 async function workerCmd(dir: string, runId: string, message?: string): Promise<void> {
   const rootDir = process.cwd();
-  const { workflow, input, agentRunner, scriptRunner } = await loadWorkflow(dir);
+  const { workflow, input, agentRunner, agentRunners, scriptRunner } = await loadWorkflow(dir);
 
   // The one piece of positive evidence `startCmd`'s readiness wait is
   // watching for — written only once the workflow module has actually
@@ -665,6 +733,7 @@ async function workerCmd(dir: string, runId: string, message?: string): Promise<
     workflow,
     input: inputFor(message, input),
     agentRunner,
+    agentRunners,
     scriptRunner,
     baseDir: resolve(dir, "scripts"),
     rootDir,

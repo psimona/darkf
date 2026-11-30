@@ -42,6 +42,7 @@ export const agentRunner = claudeCodeRunner;
 
 export const workflow: WorkflowDef = {
   initial: "Next",
+  agent: { model: "claude-haiku-5-5" },
   states: {
     Next: {
       type: "script",
@@ -279,10 +280,10 @@ visits: {"Next":3,"Work":2,"Record":2}
 
 dispatches:
   Next              0.0s  -> found
-  Work             20.1s  -> done
+  Work             20.1s  -> done  kind=claude-code
   Record            0.0s  -> recorded
   Next              0.0s  -> found
-  Work             17.8s  -> done
+  Work             17.8s  -> done  kind=claude-code
   Record            0.0s  -> recorded
   Next              0.0s  -> empty
 usage (2 agent dispatches): $0.22, 369441 in (334480 cache-read, 34941 cache-write), 1724 out

@@ -59,6 +59,7 @@ export const agentRunner = claudeCodeRunner;
 
 export const workflow: WorkflowDef = {
   initial: "Write",
+  agent: { model: "claude-haiku-5-5" },
   states: {
     Write: {
       type: "agent",
@@ -189,7 +190,7 @@ line per transition, JSON per line. This run's, in full:
 ```
 {"runId":"...","state":"[*]","scopePath":[],"status":{"phase":"succeeded","result":{}},"timestamp":...}
 {"runId":"...","state":"Write","scopePath":[],"status":{"phase":"running","attempt":1,...},"timestamp":...}
-{"runId":"...","state":"Write","scopePath":[],"status":{"phase":"succeeded","result":{"event":"done","output":{...},"sessionId":"..."}},"timestamp":...}
+{"runId":"...","state":"Write","scopePath":[],"status":{"phase":"succeeded","result":{"event":"done","output":{...},"agentSessionId":"..."}},"timestamp":...}
 {"runId":"...","state":"Check","scopePath":[],"status":{"phase":"running","attempt":1,...},"timestamp":...}
 {"runId":"...","state":"Check","scopePath":[],"status":{"phase":"succeeded","result":{"event":"committed"}},"timestamp":...}
 {"runId":"...","state":"[*]","scopePath":[],"status":{"phase":"succeeded","result":{"event":"committed"}},"timestamp":...}
@@ -213,7 +214,7 @@ message: (none)
 span: 19.8s, 2 dispatches
 
 dispatches:
-  Write            19.8s  -> done
+  Write            19.8s  -> done  kind=claude-code
   Check             0.0s  -> committed
 usage (1 agent dispatches): $0.13, 222581 in (201997 cache-read, 20572 cache-write), 1072 out
 ```

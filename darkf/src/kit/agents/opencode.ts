@@ -170,8 +170,38 @@ export function matchUsageLimit(stderr: string, stdout: string): string | undefi
   return undefined;
 }
 
+// `opencode models` answers in about a second; this only bounds a hung one.
+const MODEL_LIST_TIMEOUT_MS = 20_000;
+
+/** The ids `opencode models` lists for `rootDir`, so project config counts. */
+async function listModels(rootDir: string): Promise<Set<string>> {
+  const bin = Bun.which("opencode") ?? "opencode";
+  const proc = Bun.spawn([bin, "models"], {
+    cwd: rootDir,
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: MODEL_LIST_TIMEOUT_MS,
+  });
+  const [stdout, exitCode] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+  const ids = stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (exitCode !== 0 || ids.length === 0) {
+    throw new Error(`\`opencode models\` exited ${exitCode} with ${ids.length} models`);
+  }
+  return new Set(ids);
+}
+
 export const opencodeRunner: AgentRunner = {
   kind: "opencode",
+  async checkModels(models, rootDir) {
+    const listed = await listModels(rootDir);
+    // `-m` takes provider/model#variant; the list holds provider/model.
+    return models
+      .filter((model) => !listed.has(model.split("#")[0]!))
+      .map((model) => ({ model, message: `model "${model}" is not in \`opencode models\`` }));
+  },
   async run(id, def, handoff, info: DispatchInfo, onProgress?: (p: AgentProgress) => void) {
     const path = handoffPath(info.rootDir, info.runId, info.step, id);
     await mkdir(dirname(path), { recursive: true });

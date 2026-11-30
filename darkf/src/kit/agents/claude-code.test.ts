@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test";
-import { parseClaudeUsage } from "./claude-code.ts";
+import { describe, expect, spyOn, test } from "bun:test";
+import type { AgentStateDef } from "../../core/index.ts";
+import { claudeCodeRunner, parseClaudeUsage } from "./claude-code.ts";
 
 describe("parseClaudeUsage", () => {
   test("parses a full claude -p json envelope", () => {
@@ -34,4 +35,39 @@ describe("parseClaudeUsage", () => {
     expect(junk.costUsd).toBeNull();
     expect(junk.outputTokens).toBe(0);
   });
+});
+
+describe("claudeCodeRunner", () => {
+  test("warns only about ids that are neither an alias nor a claude- id", async () => {
+    const known = ["sonnet", "opus[1m]", "haiku", "claude-sonnet-5-5", "claude-opus-5-5[1m]"];
+    const foreign = ["zai-coding-plan/glm-5.3", "sonet"];
+
+    const warnings = await claudeCodeRunner.checkModels!([...known, ...foreign], "/nonexistent");
+
+    expect(warnings.map((w) => w.model)).toEqual(foreign);
+    expect(warnings[0]!.message).toContain('"zai-coding-plan/glm-5.3"');
+  });
+
+  test.each([undefined, {}, { model: "" }, { model: 7 }])(
+    "rejects a dispatch with agent %p without starting the CLI",
+    async (agent) => {
+      const spawn = spyOn(Bun, "spawn");
+      const def: AgentStateDef = { type: "agent", prompt: "p", agent };
+      const info = {
+        runId: "r",
+        validEvents: [],
+        hasFallback: true,
+        attempt: 1,
+        step: 1,
+        // Never created: the rejection comes before any file or process.
+        rootDir: "/nonexistent",
+      };
+
+      await expect(claudeCodeRunner.run("N", def, {}, info)).rejects.toThrow(
+        'agent state "N" has no model pin',
+      );
+      expect(spawn).not.toHaveBeenCalled();
+      spawn.mockRestore();
+    },
+  );
 });

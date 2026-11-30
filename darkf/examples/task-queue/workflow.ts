@@ -10,6 +10,7 @@ export const agentRunner = claudeCodeRunner;
 
 export const workflow: WorkflowDef = {
   initial: "Next",
+  agent: { model: "claude-haiku-5-5" },
   states: {
     Next: {
       type: "script",

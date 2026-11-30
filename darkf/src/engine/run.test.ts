@@ -32,9 +32,19 @@ test("runs a flat workflow to completion via on/next", async () => {
   const workflow: WorkflowDef = {
     initial: "Plan",
     states: {
-      Plan: { type: "agent", prompt: "plan", on: { approved: "Build" } },
+      Plan: {
+        type: "agent",
+        agent: { model: "test-model" },
+        prompt: "plan",
+        on: { approved: "Build" },
+      },
       Build: { type: "script", file: "build.ts", next: "Review" },
-      Review: { type: "agent", prompt: "review", on: { done: EXIT, changes_requested: "Build" } },
+      Review: {
+        type: "agent",
+        agent: { model: "test-model" },
+        prompt: "review",
+        on: { done: EXIT, changes_requested: "Build" },
+      },
     },
   };
 
@@ -57,7 +67,12 @@ test("supports a cross-scope edge directly out of a composite", async () => {
   const workflow: WorkflowDef = {
     initial: "Plan",
     states: {
-      Plan: { type: "agent", prompt: "plan", on: { approved: "Implement" } },
+      Plan: {
+        type: "agent",
+        agent: { model: "test-model" },
+        prompt: "plan",
+        on: { approved: "Implement" },
+      },
       Implement: {
         initial: "Write",
         states: {
@@ -65,7 +80,12 @@ test("supports a cross-scope edge directly out of a composite", async () => {
           Test: { type: "script", file: "test.ts", on: { passed: "Review" } },
         },
       },
-      Review: { type: "agent", prompt: "review", on: { done: EXIT } },
+      Review: {
+        type: "agent",
+        agent: { model: "test-model" },
+        prompt: "review",
+        on: { done: EXIT },
+      },
     },
   };
 
@@ -93,7 +113,12 @@ test("supports re-entry into a leaf inside a different composite", async () => {
           Test: { type: "script", file: "test.ts", on: { passed: "Review", failed: "Write" } },
         },
       },
-      Review: { type: "agent", prompt: "review", on: { done: EXIT, changes_requested: "Write" } },
+      Review: {
+        type: "agent",
+        agent: { model: "test-model" },
+        prompt: "review",
+        on: { done: EXIT, changes_requested: "Write" },
+      },
     },
   };
 
@@ -586,6 +611,7 @@ test("threads agentSessionId and previousFailure into DispatchInfo across nudges
     states: {
       Agentic: {
         type: "agent",
+        agent: { model: "test-model" },
         prompt: "do it",
         retries: 1,
         on: { ok: EXIT },
@@ -637,6 +663,7 @@ test("threads step and rootDir into DispatchInfo, step constant across retries o
     states: {
       Plan: {
         type: "agent",
+        agent: { model: "test-model" },
         prompt: "plan",
         retries: 1,
         on: { approved: "Build" },
@@ -793,7 +820,9 @@ test("script nodes receive DispatchInfo (rootDir) as their second argument", asy
 test("an agent runner's onProgress is folded into the running heartbeat as agentStepCount/agentIdleMs", async () => {
   const workflow: WorkflowDef = {
     initial: "Agentic",
-    states: { Agentic: { type: "agent", prompt: "go", next: EXIT } },
+    states: {
+      Agentic: { type: "agent", agent: { model: "test-model" }, prompt: "go", next: EXIT },
+    },
   };
   const agentRunner: AgentRunner = {
     run: async (_id, _def, _handoff, _info, onProgress) => {
@@ -854,7 +883,9 @@ test("open dispatches heartbeat the journal (live runtime)", async () => {
 test("nudges a handoff-missing AgentFailure in-session, consuming no retry", async () => {
   const workflow: WorkflowDef = {
     initial: "Agentic",
-    states: { Agentic: { type: "agent", prompt: "do it", on: { ok: EXIT } } },
+    states: {
+      Agentic: { type: "agent", agent: { model: "test-model" }, prompt: "do it", on: { ok: EXIT } },
+    },
   };
 
   const infos: DispatchInfo[] = [];
@@ -891,7 +922,9 @@ test("nudges a handoff-missing AgentFailure in-session, consuming no retry", asy
 test("nudges no-transition when an unroutable event comes back in a returned NodeResult", async () => {
   const workflow: WorkflowDef = {
     initial: "Agentic",
-    states: { Agentic: { type: "agent", prompt: "do it", on: { ok: EXIT } } },
+    states: {
+      Agentic: { type: "agent", agent: { model: "test-model" }, prompt: "do it", on: { ok: EXIT } },
+    },
   };
 
   const infos: DispatchInfo[] = [];
@@ -917,7 +950,15 @@ test("nudges no-transition when an unroutable event comes back in a returned Nod
 test("exhausts the 3-nudge budget, then falls through and spends one def.retries slot", async () => {
   const workflow: WorkflowDef = {
     initial: "Agentic",
-    states: { Agentic: { type: "agent", prompt: "do it", retries: 1, on: { ok: EXIT } } },
+    states: {
+      Agentic: {
+        type: "agent",
+        agent: { model: "test-model" },
+        prompt: "do it",
+        retries: 1,
+        on: { ok: EXIT },
+      },
+    },
   };
 
   const infos: DispatchInfo[] = [];
@@ -947,7 +988,9 @@ test("exhausts the 3-nudge budget, then falls through and spends one def.retries
 test("a nudge that fails with runner-error ends the nudge loop without spending further nudges", async () => {
   const workflow: WorkflowDef = {
     initial: "Agentic",
-    states: { Agentic: { type: "agent", prompt: "do it", on: { ok: EXIT } } },
+    states: {
+      Agentic: { type: "agent", agent: { model: "test-model" }, prompt: "do it", on: { ok: EXIT } },
+    },
   };
 
   let calls = 0;
@@ -976,7 +1019,9 @@ test("a nudge that fails with runner-error ends the nudge loop without spending 
 test("nudge-start is emitted immediately with nudgeAttempt/nudgeReason, not gated behind a heartbeat", async () => {
   const workflow: WorkflowDef = {
     initial: "Agentic",
-    states: { Agentic: { type: "agent", prompt: "do it", on: { ok: EXIT } } },
+    states: {
+      Agentic: { type: "agent", agent: { model: "test-model" }, prompt: "do it", on: { ok: EXIT } },
+    },
   };
 
   let calls = 0;
@@ -1010,7 +1055,15 @@ test("nudge-start is emitted immediately with nudgeAttempt/nudgeReason, not gate
 test("a shared per-attempt deadline bounds the whole nudge sequence, not a fresh timeout per nudge", async () => {
   const workflow: WorkflowDef = {
     initial: "Agentic",
-    states: { Agentic: { type: "agent", prompt: "do it", timeoutMs: 100, on: { ok: EXIT } } },
+    states: {
+      Agentic: {
+        type: "agent",
+        agent: { model: "test-model" },
+        prompt: "do it",
+        timeoutMs: 100,
+        on: { ok: EXIT },
+      },
+    },
   };
 
   let calls = 0;
@@ -1048,6 +1101,7 @@ test("a failing outputType nudges in-session with the message in previousFailure
     states: {
       Shaped: {
         type: "agent",
+        agent: { model: "test-model" },
         prompt: "shape it",
         retries: 1,
         on: { ok: EXIT },
@@ -1101,6 +1155,7 @@ test("a failing validate nudges in-session with the script's message in previous
     states: {
       Picky: {
         type: "agent",
+        agent: { model: "test-model" },
         prompt: "be good",
         retries: 1,
         on: { ok: EXIT },
@@ -1152,6 +1207,7 @@ test("regression: a validate-only leaf still rejects the same inputs, now nudgin
     states: {
       Picky: {
         type: "agent",
+        agent: { model: "test-model" },
         prompt: "be good",
         retries: 1,
         on: { ok: EXIT },
@@ -1248,7 +1304,13 @@ test("a usage-limit failure waits the interval, then re-dispatches the SAME atte
   const workflow: WorkflowDef = {
     initial: "Agentic",
     states: {
-      Agentic: { type: "agent", prompt: "do it", usageLimitRetryMs: 100, on: { ok: EXIT } },
+      Agentic: {
+        type: "agent",
+        agent: { model: "test-model" },
+        prompt: "do it",
+        usageLimitRetryMs: 100,
+        on: { ok: EXIT },
+      },
     },
   };
 
@@ -1284,7 +1346,13 @@ test("while waiting, running heartbeats carry limitBackoff (probe, nextAttemptAt
   const workflow: WorkflowDef = {
     initial: "Agentic",
     states: {
-      Agentic: { type: "agent", prompt: "do it", usageLimitRetryMs: 100, on: { ok: EXIT } },
+      Agentic: {
+        type: "agent",
+        agent: { model: "test-model" },
+        prompt: "do it",
+        usageLimitRetryMs: 100,
+        on: { ok: EXIT },
+      },
     },
   };
 
@@ -1333,6 +1401,7 @@ test("exhausting usageLimitMaxWaitMs crashes with the last usage-limit reason; p
     states: {
       Agentic: {
         type: "agent",
+        agent: { model: "test-model" },
         prompt: "do it",
         usageLimitRetryMs: 50,
         usageLimitMaxWaitMs: 120,
@@ -1386,6 +1455,7 @@ test("the attempt deadline is recomputed after each usage-limit wait, so a slept
     states: {
       Agentic: {
         type: "agent",
+        agent: { model: "test-model" },
         prompt: "do it",
         timeoutMs: 80,
         usageLimitRetryMs: 50,
@@ -1422,7 +1492,7 @@ test("wraps an event-less agent result as { output: payload }", async () => {
   const workflow: WorkflowDef = {
     initial: "Work",
     states: {
-      Work: { type: "agent", prompt: "work", next: "Gate" },
+      Work: { type: "agent", agent: { model: "test-model" }, prompt: "work", next: "Gate" },
       Gate: { type: "script", file: "gate.ts", next: EXIT },
     },
   };
@@ -1449,7 +1519,7 @@ test("hybrid payload: flat claim plus nested output survives to handoff.output",
   const workflow: WorkflowDef = {
     initial: "Verify",
     states: {
-      Verify: { type: "agent", prompt: "verify", next: "Gate" },
+      Verify: { type: "agent", agent: { model: "test-model" }, prompt: "verify", next: "Gate" },
       Gate: { type: "script", file: "gate.ts", next: EXIT },
     },
   };
@@ -1481,7 +1551,7 @@ test("envelope results (event present) are passed through untouched", async () =
   const workflow: WorkflowDef = {
     initial: "Work",
     states: {
-      Work: { type: "agent", prompt: "work", on: { done: "Gate" } },
+      Work: { type: "agent", agent: { model: "test-model" }, prompt: "work", on: { done: "Gate" } },
       Gate: { type: "script", file: "gate.ts", next: EXIT },
     },
   };
@@ -1524,4 +1594,342 @@ test("script results are never coerced", async () => {
 
   expect(result.node.phase).toBe("succeeded");
   expect(seen).toEqual({ probe: 1 }); // raw handoff, not wrapped
+});
+
+// Records what each dispatch received, tagged with the stub runner that got it.
+function recordingRunner(
+  tag: string,
+  calls: { tag: string; id: string; agent: unknown; sessionId?: string }[],
+): AgentRunner {
+  return {
+    run: async (id, def, _handoff, info) => {
+      calls.push({ tag, id, agent: def.agent, sessionId: info.agentSessionId });
+      return {};
+    },
+  };
+}
+
+test("dispatches each state to the runner it resolves to, with that state's agent bag", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Plan",
+    states: {
+      Plan: {
+        type: "agent",
+        prompt: "plan",
+        runner: "other",
+        agent: { model: "model-a" },
+        next: "Build",
+      },
+      Build: { type: "agent", prompt: "build", agent: { model: "model-b" }, next: EXIT },
+    },
+  };
+  const calls: Parameters<typeof recordingRunner>[1] = [];
+
+  const result = await run({
+    workflow,
+    agentRunner: recordingRunner("default", calls),
+    agentRunners: { other: recordingRunner("other", calls) },
+  });
+
+  expect(result.node.phase).toBe("succeeded");
+  expect(calls).toMatchObject([
+    { tag: "other", id: "Plan", agent: { model: "model-a" } },
+    { tag: "default", id: "Build", agent: { model: "model-b" } },
+  ]);
+});
+
+test("a workflow whose agent states all name a runner needs no agentRunner", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Plan",
+    states: {
+      Plan: {
+        type: "agent",
+        agent: { model: "test-model" },
+        prompt: "plan",
+        runner: "other",
+        next: EXIT,
+      },
+    },
+  };
+
+  const result = await run({ workflow, agentRunners: { other: noopAgent } });
+
+  expect(result.node.phase).toBe("succeeded");
+});
+
+test.each(["typo", "toString"])("runner %p never falls back to the default", async (name) => {
+  const workflow: WorkflowDef = {
+    initial: "Plan",
+    states: {
+      Plan: {
+        type: "agent",
+        agent: { model: "test-model" },
+        prompt: "plan",
+        runner: name,
+        next: EXIT,
+      },
+    },
+  };
+  const calls: Parameters<typeof recordingRunner>[1] = [];
+
+  const result = await run({
+    workflow,
+    agentRunner: recordingRunner("default", calls),
+    agentRunners: {},
+  });
+
+  expect(result.node).toMatchObject({
+    phase: "crashed",
+    reason: {
+      kind: "invalid-workflow",
+      errors: [{ kind: "unknown-runner", state: "Plan", runner: name, known: [] }],
+    },
+  });
+  expect(calls).toEqual([]);
+});
+
+test("an unknown runner on a later state crashes before the first dispatch", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Plan",
+    states: {
+      Plan: { type: "agent", agent: { model: "test-model" }, prompt: "p", next: "Build" },
+      Build: {
+        type: "agent",
+        agent: { model: "test-model" },
+        prompt: "p",
+        runner: "typo",
+        next: EXIT,
+      },
+    },
+  };
+  const calls: Parameters<typeof recordingRunner>[1] = [];
+  const runner = recordingRunner("default", calls);
+
+  const result = await run({ workflow, agentRunner: runner, agentRunners: { other: runner } });
+
+  expect(result.node).toMatchObject({
+    phase: "crashed",
+    reason: {
+      kind: "invalid-workflow",
+      errors: [{ kind: "unknown-runner", state: "Build", runner: "typo", known: ["other"] }],
+    },
+  });
+  expect(calls).toEqual([]);
+});
+
+test("without a default runner, a state naming none crashes before any dispatch", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Plan",
+    states: {
+      Plan: {
+        type: "agent",
+        agent: { model: "test-model" },
+        prompt: "p",
+        runner: "other",
+        retries: 2,
+        next: "Build",
+      },
+      Build: { type: "agent", agent: { model: "test-model" }, prompt: "p", retries: 2, next: EXIT },
+    },
+  };
+  const calls: Parameters<typeof recordingRunner>[1] = [];
+
+  const result = await run({
+    workflow,
+    agentRunners: { other: recordingRunner("other", calls) },
+  });
+
+  expect(result.node).toMatchObject({
+    phase: "crashed",
+    attempt: 0,
+    reason: { kind: "invalid-workflow", errors: [{ kind: "missing-runner", state: "Build" }] },
+  });
+  expect(calls).toEqual([]);
+});
+
+test("merges the workflow's agent bag under default-runner states only, without modifying the workflow", async () => {
+  const shared = { model: "default-model", auto: true, extra: { a: 1 } };
+  const workflow: WorkflowDef = {
+    initial: "Inherit",
+    agent: shared,
+    states: {
+      Inherit: { type: "agent", prompt: "p", next: "Override" },
+      Override: {
+        type: "agent",
+        prompt: "p",
+        agent: { model: "own-model", extra: { b: 2 } },
+        next: "Named",
+      },
+      Named: {
+        type: "agent",
+        prompt: "p",
+        runner: "same",
+        agent: { model: "named-model" },
+        next: EXIT,
+      },
+    },
+  };
+  const before = structuredClone(workflow);
+  const calls: Parameters<typeof recordingRunner>[1] = [];
+  // The named runner is the very same object as the default one.
+  const runner = recordingRunner("same", calls);
+
+  const result = await run({ workflow, agentRunner: runner, agentRunners: { same: runner } });
+
+  expect(result.node.phase).toBe("succeeded");
+  expect(calls.map((c) => c.agent)).toStrictEqual([
+    shared,
+    { model: "own-model", auto: true, extra: { b: 2 } },
+    { model: "named-model" },
+  ]);
+  expect(workflow).toStrictEqual(before);
+});
+
+test("a runner writing to its def.agent reaches neither the workflow nor the next attempt", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Plan",
+    agent: { model: "default-model" },
+    states: {
+      Plan: {
+        type: "agent",
+        prompt: "p",
+        runner: "other",
+        agent: { model: "own" },
+        retries: 1,
+        next: EXIT,
+      },
+    },
+  };
+  const seen: unknown[] = [];
+  const mutating: AgentRunner = {
+    run: async (_id, def, _handoff, info) => {
+      seen.push(def.agent?.model);
+      if (def.agent) def.agent.model = "mutated";
+      if (info.attempt === 1) throw new Error("boom");
+      return {};
+    },
+  };
+
+  const result = await run({ workflow, agentRunners: { other: mutating } });
+
+  expect(result.node.phase).toBe("succeeded");
+  expect(seen).toEqual(["own", "own"]);
+  expect((workflow.states.Plan as { agent: unknown }).agent).toEqual({ model: "own" });
+});
+
+test("a session id from one runner never reaches the next state's runner", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Plan",
+    states: {
+      Plan: {
+        type: "agent",
+        agent: { model: "test-model" },
+        prompt: "p",
+        runner: "first",
+        next: "Build",
+      },
+      Build: { type: "agent", agent: { model: "test-model" }, prompt: "p", next: EXIT },
+    },
+  };
+  const calls: Parameters<typeof recordingRunner>[1] = [];
+
+  const result = await run({
+    workflow,
+    agentRunner: recordingRunner("default", calls),
+    agentRunners: {
+      first: { run: async () => ({ event: "planned", agentSessionId: "sess-first" }) },
+    },
+  });
+
+  expect(result.node.phase).toBe("succeeded");
+  expect(result.trace[0]?.result.agentSessionId).toBe("sess-first");
+  expect(calls).toMatchObject([{ id: "Build" }]);
+  expect(calls[0]?.sessionId).toBeUndefined();
+});
+
+test.each([undefined, "", 7])("a model of %p crashes before any dispatch", async (model) => {
+  const workflow: WorkflowDef = {
+    initial: "Plan",
+    states: {
+      Plan: { type: "agent", agent: { model: "test-model" }, prompt: "p", next: "Build" },
+      Build: { type: "agent", agent: { model }, prompt: "p", retries: 2, next: EXIT },
+    },
+  };
+  const calls: Parameters<typeof recordingRunner>[1] = [];
+
+  const result = await run({ workflow, agentRunner: recordingRunner("default", calls) });
+
+  expect(result.node).toMatchObject({
+    phase: "crashed",
+    attempt: 0,
+    reason: { kind: "invalid-workflow", errors: [{ kind: "missing-model", state: "Build" }] },
+  });
+  expect(calls).toEqual([]);
+});
+
+test("the default bag's model satisfies default-runner states only", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Plan",
+    agent: { model: "default-model" },
+    states: {
+      Plan: { type: "agent", prompt: "p", next: "Build" },
+      Build: { type: "agent", prompt: "p", runner: "other", next: EXIT },
+    },
+  };
+  const calls: Parameters<typeof recordingRunner>[1] = [];
+  const runner = recordingRunner("same", calls);
+
+  const result = await run({ workflow, agentRunner: runner, agentRunners: { other: runner } });
+
+  expect(result.node).toMatchObject({
+    phase: "crashed",
+    reason: { kind: "invalid-workflow", errors: [{ kind: "missing-model", state: "Build" }] },
+  });
+  expect(calls).toEqual([]);
+});
+
+test("every running status of an agent dispatch records the selected runner and its kind", async () => {
+  const agent = { model: "test-model" };
+  const workflow: WorkflowDef = {
+    initial: "Default",
+    states: {
+      Default: { type: "agent", agent, prompt: "p", next: "Named" },
+      Named: { type: "agent", agent, prompt: "p", runner: "claude", next: "Kindless" },
+      Kindless: { type: "agent", agent, prompt: "p", runner: "custom", next: "BareDefault" },
+      BareDefault: { type: "script", file: "a.ts", next: EXIT },
+    },
+  };
+  const slow: AgentRunner["run"] = async () => {
+    await new Promise((r) => setTimeout(r, 120));
+    return {};
+  };
+  const events: NodeEvent[] = [];
+
+  const result = await run({
+    workflow,
+    agentRunner: { kind: "opencode", run: slow },
+    agentRunners: { claude: { kind: "claude-code", run: slow }, custom: { run: slow } },
+    scriptRunner: noopScript,
+    heartbeatMs: 25,
+    onEvent: (e) => events.push(e),
+  });
+
+  expect(result.node.phase).toBe("succeeded");
+  const recorded = (state: string) =>
+    events.flatMap((e) =>
+      e.state === state && e.status.phase === "running"
+        ? [{ runner: e.status.runner, runnerKind: e.status.runnerKind }]
+        : [],
+    );
+  const expected = {
+    Default: { runner: undefined, runnerKind: "opencode" },
+    Named: { runner: "claude", runnerKind: "claude-code" },
+    Kindless: { runner: "custom", runnerKind: undefined },
+  };
+  for (const [state, record] of Object.entries(expected)) {
+    const statuses = recorded(state);
+    expect(statuses.length).toBeGreaterThanOrEqual(2); // the open plus heartbeats
+    for (const status of statuses) expect(status).toEqual(record);
+  }
+  expect(recorded("BareDefault")[0]).toEqual({ runner: undefined, runnerKind: undefined });
 });

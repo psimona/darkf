@@ -11,11 +11,11 @@ test("reports no errors for a well-formed workflow", () => {
     initial: "A",
     states: {
       A: { type: "script", file: "a.ts", next: "B" },
-      B: { type: "agent", prompt: "b", on: { ok: DONE, bad: FAILED } },
+      B: { type: "agent", agent: { model: "m" }, prompt: "b", on: { ok: DONE, bad: FAILED } },
     },
   };
 
-  expect(validateWorkflow(registryFor(workflow), workflow.initial)).toEqual([]);
+  expect(validateWorkflow(registryFor(workflow), workflow)).toEqual([]);
 });
 
 test("flags an unresolved top-level initial, with from: null", () => {
@@ -24,7 +24,7 @@ test("flags an unresolved top-level initial, with from: null", () => {
     states: { A: { type: "script", file: "a.ts", next: DONE } },
   };
 
-  expect(validateWorkflow(registryFor(workflow), workflow.initial)).toEqual([
+  expect(validateWorkflow(registryFor(workflow), workflow)).toEqual([
     { kind: "unresolved-target", from: null, target: "Nope" },
   ]);
 });
@@ -35,7 +35,7 @@ test("flags an unresolved leaf on/next target", () => {
     states: { A: { type: "script", file: "a.ts", on: { ok: "Missing" }, next: "AlsoMissing" } },
   };
 
-  expect(validateWorkflow(registryFor(workflow), workflow.initial)).toEqual([
+  expect(validateWorkflow(registryFor(workflow), workflow)).toEqual([
     { kind: "unresolved-target", from: "A", target: "Missing" },
     { kind: "unresolved-target", from: "A", target: "AlsoMissing" },
   ]);
@@ -49,7 +49,7 @@ test("flags an unresolved composite initial", () => {
     },
   };
 
-  expect(validateWorkflow(registryFor(workflow), workflow.initial)).toEqual([
+  expect(validateWorkflow(registryFor(workflow), workflow)).toEqual([
     { kind: "unresolved-target", from: "Outer", target: "Missing" },
   ]);
 });
@@ -62,18 +62,18 @@ test("DONE/FAILED/deprecated-EXIT-alias are valid leaf on/next targets", () => {
     },
   };
 
-  expect(validateWorkflow(registryFor(workflow), workflow.initial)).toEqual([]);
+  expect(validateWorkflow(registryFor(workflow), workflow)).toEqual([]);
 });
 
 test("DONE/FAILED are never valid as a top-level initial", () => {
   const states: WorkflowDef["states"] = { A: { type: "script", file: "a.ts", next: DONE } };
 
-  expect(validateWorkflow(registryFor({ initial: DONE, states }), DONE)).toEqual([
-    { kind: "unresolved-target", from: null, target: DONE },
-  ]);
-  expect(validateWorkflow(registryFor({ initial: FAILED, states }), FAILED)).toEqual([
-    { kind: "unresolved-target", from: null, target: FAILED },
-  ]);
+  expect(
+    validateWorkflow(registryFor({ initial: DONE, states }), { initial: DONE, states }),
+  ).toEqual([{ kind: "unresolved-target", from: null, target: DONE }]);
+  expect(
+    validateWorkflow(registryFor({ initial: FAILED, states }), { initial: FAILED, states }),
+  ).toEqual([{ kind: "unresolved-target", from: null, target: FAILED }]);
 });
 
 test("DONE/FAILED are never valid as a composite initial", () => {
@@ -84,7 +84,7 @@ test("DONE/FAILED are never valid as a composite initial", () => {
     },
   };
 
-  expect(validateWorkflow(registryFor(workflow), workflow.initial)).toEqual([
+  expect(validateWorkflow(registryFor(workflow), workflow)).toEqual([
     { kind: "unresolved-target", from: "Outer", target: FAILED },
   ]);
 });
@@ -95,7 +95,7 @@ test("flags a dead-end leaf with neither on nor next", () => {
     states: { A: { type: "script", file: "a.ts" } },
   };
 
-  expect(validateWorkflow(registryFor(workflow), workflow.initial)).toEqual([
+  expect(validateWorkflow(registryFor(workflow), workflow)).toEqual([
     { kind: "dead-end-leaf", state: "A" },
   ]);
 });
@@ -106,7 +106,7 @@ test("an empty on map with no next is still a dead-end leaf", () => {
     states: { A: { type: "script", file: "a.ts", on: {} } },
   };
 
-  expect(validateWorkflow(registryFor(workflow), workflow.initial)).toEqual([
+  expect(validateWorkflow(registryFor(workflow), workflow)).toEqual([
     { kind: "dead-end-leaf", state: "A" },
   ]);
 });
@@ -120,7 +120,7 @@ test("finds a two-composite initial cycle exactly once, regardless of which feed
     },
   };
 
-  expect(validateWorkflow(registryFor(workflow), workflow.initial)).toEqual([
+  expect(validateWorkflow(registryFor(workflow), workflow)).toEqual([
     { kind: "initial-cycle", cycle: ["A", "B"] },
   ]);
 });
@@ -131,7 +131,7 @@ test("finds a self-referential composite initial cycle", () => {
     states: { A: { initial: "A", states: { Leaf: { type: "script", file: "l.ts", next: DONE } } } },
   };
 
-  expect(validateWorkflow(registryFor(workflow), workflow.initial)).toEqual([
+  expect(validateWorkflow(registryFor(workflow), workflow)).toEqual([
     { kind: "initial-cycle", cycle: ["A"] },
   ]);
 });
@@ -145,7 +145,7 @@ test("a cycle mid-chain that resolves to an unresolved id reports unresolved-tar
     },
   };
 
-  expect(validateWorkflow(registryFor(workflow), workflow.initial)).toEqual([
+  expect(validateWorkflow(registryFor(workflow), workflow)).toEqual([
     { kind: "unresolved-target", from: "B", target: "Missing" },
   ]);
 });
@@ -160,7 +160,7 @@ test("collects every problem in one pass instead of stopping at the first", () =
     },
   };
 
-  const errors = validateWorkflow(registryFor(workflow), workflow.initial);
+  const errors = validateWorkflow(registryFor(workflow), workflow);
   expect(errors).toEqual(
     expect.arrayContaining([
       { kind: "unresolved-target", from: "A", target: "Missing1" },
@@ -169,4 +169,109 @@ test("collects every problem in one pass instead of stopping at the first", () =
     ]),
   );
   expect(errors.length).toBe(3);
+});
+
+const runnerWorkflow: WorkflowDef = {
+  initial: "Group",
+  states: {
+    Group: {
+      initial: "Named",
+      states: {
+        Named: { type: "agent", agent: { model: "m" }, prompt: "p", runner: "other", next: "Bare" },
+      },
+      next: DONE,
+    },
+    Bare: { type: "agent", agent: { model: "m" }, prompt: "p", next: "Script" },
+    Script: { type: "script", file: "a.ts", next: DONE },
+  },
+};
+
+function runnerErrors(names: string[], hasDefault: boolean, workflow = runnerWorkflow) {
+  return validateWorkflow(registryFor(workflow), workflow, { names, hasDefault });
+}
+
+test("accepts agent states that each resolve to a runner", () => {
+  expect(runnerErrors(["other"], true)).toEqual([]);
+});
+
+test("flags an unregistered runner name, with the known names", () => {
+  expect(runnerErrors(["a", "b"], true)).toEqual([
+    { kind: "unknown-runner", state: "Named", runner: "other", known: ["a", "b"] },
+  ]);
+});
+
+test("flags a state naming no runner when there is no default, ignoring scripts", () => {
+  expect(runnerErrors(["other"], false)).toEqual([{ kind: "missing-runner", state: "Bare" }]);
+});
+
+test("needs no default when every agent state names a registered runner", () => {
+  const workflow: WorkflowDef = {
+    initial: "A",
+    states: {
+      A: { type: "agent", agent: { model: "m" }, prompt: "p", runner: "other", next: DONE },
+    },
+  };
+
+  expect(runnerErrors(["other"], false, workflow)).toEqual([]);
+});
+
+test("reports an inherited object key such as toString as unknown", () => {
+  const workflow: WorkflowDef = {
+    initial: "A",
+    states: {
+      A: { type: "agent", agent: { model: "m" }, prompt: "p", runner: "toString", next: DONE },
+    },
+  };
+
+  expect(runnerErrors([], true, workflow)).toEqual([
+    { kind: "unknown-runner", state: "A", runner: "toString", known: [] },
+  ]);
+});
+
+test("skips the runner checks without the runners argument", () => {
+  expect(validateWorkflow(registryFor(runnerWorkflow), runnerWorkflow)).toEqual([]);
+});
+
+function modelErrors(workflow: WorkflowDef) {
+  return validateWorkflow(registryFor(workflow), workflow);
+}
+
+test("flags every agent state without a non-empty string model, ignoring scripts", () => {
+  const workflow: WorkflowDef = {
+    initial: "Group",
+    states: {
+      Group: {
+        initial: "Bare",
+        states: { Bare: { type: "agent", prompt: "p", next: "Empty" } },
+        next: DONE,
+      },
+      Empty: { type: "agent", prompt: "p", agent: { model: "" }, next: "NotString" },
+      NotString: { type: "agent", prompt: "p", agent: { model: 7 }, next: "Pinned" },
+      Pinned: { type: "agent", prompt: "p", agent: { model: "m" }, next: "Script" },
+      Script: { type: "script", file: "a.ts", next: DONE },
+    },
+  };
+
+  expect(modelErrors(workflow)).toEqual([
+    { kind: "missing-model", state: "Bare" },
+    { kind: "missing-model", state: "Empty" },
+    { kind: "missing-model", state: "NotString" },
+  ]);
+});
+
+test("takes the model from the default bag for default-runner states only", () => {
+  const workflow: WorkflowDef = {
+    initial: "Inherit",
+    agent: { model: "m" },
+    states: {
+      Inherit: { type: "agent", prompt: "p", agent: { auto: true }, next: "Cleared" },
+      Cleared: { type: "agent", prompt: "p", agent: { model: undefined }, next: "Named" },
+      Named: { type: "agent", prompt: "p", runner: "other", next: DONE },
+    },
+  };
+
+  expect(modelErrors(workflow)).toEqual([
+    { kind: "missing-model", state: "Cleared" },
+    { kind: "missing-model", state: "Named" },
+  ]);
 });

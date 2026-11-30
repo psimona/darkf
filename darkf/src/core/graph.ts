@@ -2,6 +2,7 @@
 // async. Anything that just wants to know the graph's shape (a renderer, a
 // validator, a future web viewer) depends on this, not on the execution loop.
 import {
+  type AgentStateDef,
   DONE,
   FAILED,
   isComposite,
@@ -61,20 +62,47 @@ export function resolveTarget(def: StateDef, event: string | undefined): Target 
 export type WorkflowValidationError =
   | { kind: "unresolved-target"; from: string | null; target: string }
   | { kind: "initial-cycle"; cycle: string[] }
-  | { kind: "dead-end-leaf"; state: string };
+  | { kind: "dead-end-leaf"; state: string }
+  | { kind: "unknown-runner"; state: string; runner: string; known: string[] }
+  | { kind: "missing-runner"; state: string }
+  | { kind: "missing-model"; state: string };
+
+/** The runners a workflow has available, as names only — `core` never sees the objects. */
+export interface AvailableRunners {
+  /** Names an agent state can select through `runner`. */
+  names: string[];
+  /** Whether a default runner exists for agent states that name none. */
+  hasDefault: boolean;
+}
+
+/**
+ * The `agent` bag a state dispatches with. The workflow's default bag belongs
+ * to the default runner only: a state that names a runner keeps its own bag, so
+ * no model or permission setting carries over to another harness. Always a new
+ * object, merged shallowly.
+ */
+export function effectiveAgent(
+  def: AgentStateDef,
+  defaultAgent?: WorkflowDef["agent"],
+): Record<string, unknown> {
+  return { ...(def.runner === undefined ? defaultAgent : undefined), ...def.agent };
+}
 
 /**
  * Eager, whole-graph structural check over an already-built registry — a
  * second, cheap pass over the same flat `Map` `buildRegistry` produced, not
  * a second tree-walk. Collects every problem found; never stops at the
  * first. `DONE`/`FAILED` are valid targets only for a leaf's `on`/`next`,
- * never for any `initial` (composite or top-level).
+ * never for any `initial` (composite or top-level). Without `runners`, the
+ * runner checks are skipped.
  */
 export function validateWorkflow(
   registry: Map<string, RegistryEntry>,
-  initial: string,
+  workflow: WorkflowDef,
+  runners?: AvailableRunners,
 ): WorkflowValidationError[] {
   const errors: WorkflowValidationError[] = [];
+  const { initial } = workflow;
 
   if (!registry.has(initial)) {
     errors.push({ kind: "unresolved-target", from: null, target: initial });
@@ -99,6 +127,26 @@ export function validateWorkflow(
 
     if (Object.keys(def.on ?? {}).length === 0 && def.next === undefined) {
       errors.push({ kind: "dead-end-leaf", state: id });
+    }
+
+    if (def.type === "agent") {
+      const { model } = effectiveAgent(def, workflow.agent);
+      if (typeof model !== "string" || model === "") {
+        errors.push({ kind: "missing-model", state: id });
+      }
+    }
+
+    if (runners && def.type === "agent") {
+      if (def.runner === undefined) {
+        if (!runners.hasDefault) errors.push({ kind: "missing-runner", state: id });
+      } else if (!runners.names.includes(def.runner)) {
+        errors.push({
+          kind: "unknown-runner",
+          state: id,
+          runner: def.runner,
+          known: runners.names,
+        });
+      }
     }
   }
 

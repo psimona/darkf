@@ -197,6 +197,10 @@ export interface ReportDispatch {
   phase: "succeeded" | "failed" | "crashed";
   event?: string;
   reason?: unknown;
+  /** The runner name the state selected; absent for the default runner. */
+  runner?: string;
+  /** The resolved agent runner's `kind`; absent when it declares none. */
+  runnerKind?: string;
 }
 
 export interface ReportDigest {
@@ -215,7 +219,12 @@ export function foldReport(journalText: string): ReportDigest {
   if (events.length === 0) return digest;
 
   digest.spanMs = events.at(-1)!.timestamp - events[0]!.timestamp;
-  const openAt = new Map<string, number>();
+  // The opening `running` event's timestamp and runner fields, until its
+  // terminal event turns them into a row.
+  const openAt = new Map<
+    string,
+    { startedAt: number } & Pick<ReportDispatch, "runner" | "runnerKind">
+  >();
   for (const e of events) {
     // DONE's begin/end markers are skipped — neither is a real node's
     // dispatch. FAILED's end marker is NOT skipped: it is `run_failure`'s
@@ -236,24 +245,32 @@ export function foldReport(journalText: string): ReportDigest {
       // a dispatch opens (first attempt or retry): count attempt-1 opens as
       // visits and start the duration clock
       if (attempt === 1) digest.visits[e.state] = (digest.visits[e.state] ?? 0) + 1;
-      openAt.set(key, e.timestamp);
+      openAt.set(key, {
+        startedAt: e.timestamp,
+        ...(st.runner === undefined ? {} : { runner: st.runner }),
+        ...(st.runnerKind === undefined ? {} : { runnerKind: st.runnerKind }),
+      });
     } else if (st.phase === "succeeded") {
-      const started = openAt.get(key);
-      if (started === undefined) continue;
+      const open = openAt.get(key);
+      if (open === undefined) continue;
       openAt.delete(key);
+      const { startedAt, ...ran } = open;
       digest.dispatches.push({
+        ...ran,
         state: e.state,
-        durationMs: e.timestamp - started,
+        durationMs: e.timestamp - startedAt,
         phase: "succeeded",
         event: st.result?.event,
       });
     } else if (st.phase === "crashed") {
-      const started = openAt.get(key);
-      if (started === undefined) continue;
+      const open = openAt.get(key);
+      if (open === undefined) continue;
       openAt.delete(key);
+      const { startedAt, ...ran } = open;
       digest.dispatches.push({
+        ...ran,
         state: e.state,
-        durationMs: e.timestamp - started,
+        durationMs: e.timestamp - startedAt,
         phase: "crashed",
         reason: st.reason,
       });

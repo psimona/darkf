@@ -478,6 +478,30 @@ describe("foldReport", () => {
     expect(report.visits).toEqual({ Implement: 1, Verify: 1 });
   });
 
+  test("copies the running event's runner fields onto succeeded and crashed rows", () => {
+    const ran = (state: string, ts: number, fields: { runner?: string; runnerKind?: string }) => {
+      const event = running(state, ts);
+      return { ...event, status: { ...event.status, ...fields } } as NodeEvent;
+    };
+    const journal = journalText([
+      begin(),
+      ran("Plan", 100, { runner: "claude", runnerKind: "claude-code" }),
+      succeeded("Plan", 200),
+      ran("Build", 200, { runnerKind: "opencode" }),
+      succeeded("Build", 300),
+      ran("Review", 300, { runner: "custom" }),
+      crashed("Review", 400, { kind: "malformed-result" }),
+    ]);
+
+    expect(
+      foldReport(journal).dispatches.map((d) => [d.state, d.runner, d.runnerKind, d.durationMs]),
+    ).toEqual([
+      ["Plan", "claude", "claude-code", 100],
+      ["Build", undefined, "opencode", 100],
+      ["Review", "custom", undefined, 100],
+    ]);
+  });
+
   test("a FAILED-tagged end marker is its own dispatch row, not silently dropped", () => {
     const journal = journalText([
       begin(),

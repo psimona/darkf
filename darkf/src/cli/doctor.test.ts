@@ -1,5 +1,14 @@
 import { afterAll, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { todayLocal, writeProbeState } from "./setup.ts";
@@ -160,19 +169,23 @@ import { claudeCodeRunner } from "${pkgDir}/src/kit/agents/claude-code.ts";
 export const agentRunner: AgentRunner = claudeCodeRunner;
 `;
 
-function writeFixture(env: Env, name: string, states: string): string {
+function writeFixture(env: Env, name: string, states: string, extra = ""): string {
   const dir = join(env.cwd, name);
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, "workflow.ts"),
-    `${RUNNER_IMPORTS}\nexport const workflow: WorkflowDef = {\n  initial: "A",\n  states: { ${states} },\n};\n`,
+    `${RUNNER_IMPORTS}\nexport const workflow: WorkflowDef = {\n  initial: "A",\n  ${extra}\n  states: { ${states} },\n};\n`,
   );
   return dir;
 }
 
 test("validate inherits the workflow checks: happy path, same lines, exit 0", async () => {
   const env = makeEnv();
-  const dir = writeFixture(env, "happy", `A: { type: "agent", prompt: "p", on: { done: EXIT } }`);
+  const dir = writeFixture(
+    env,
+    "happy",
+    `A: { type: "agent", agent: { model: "claude-test-model" }, prompt: "p", on: { done: EXIT } }`,
+  );
 
   const res = await runCli(["validate", dir], env);
 
@@ -182,7 +195,7 @@ test("validate inherits the workflow checks: happy path, same lines, exit 0", as
     `ok   workflow resolves — ${dir}`,
     "ok   workflow.ts loads",
     "ok   exports `workflow`",
-    "ok   exports `agentRunner` — agent states need a runner; built-ins live in src/kit/agents/",
+    "ok   agent runners",
     "ok   workflow structure",
   ]);
   expect(res.code).toBe(0);
@@ -193,16 +206,214 @@ test("validate reports unresolved targets", async () => {
   const dir = writeFixture(
     env,
     "unresolved",
-    `A: { type: "agent", prompt: "p", on: { done: "nope" } }`,
+    `A: { type: "agent", agent: { model: "claude-test-model" }, prompt: "p", on: { done: "nope" } }`,
   );
   const res = await runCli(["validate", dir], env);
   expect(lines(res.stdout)).toContain('FAIL workflow structure — A -> "nope": no such state');
   expect(res.code).toBe(1);
 });
 
+test("validate reports an agent state with no model, and accepts the workflow default", async () => {
+  const env = makeEnv();
+  const bare = writeFixture(
+    env,
+    "no-model",
+    `A: { type: "agent", prompt: "p", on: { done: EXIT } }`,
+  );
+
+  const res = await runCli(["validate", bare], env);
+
+  expect(lines(res.stdout)).toContain(
+    'FAIL workflow structure — "A": no model, pin agent: { model } on the state or, without a runner, on the workflow',
+  );
+  expect(res.code).toBe(1);
+
+  const defaulted = writeFixture(
+    env,
+    "default-model",
+    `A: { type: "agent", prompt: "p", on: { done: EXIT } }`,
+    `agent: { model: "claude-test-model" },`,
+  );
+  expect((await runCli(["validate", defaulted], env)).code).toBe(0);
+});
+
+// --- validate: per-state runners (stub runners, never dispatched) ---
+
+const STUB = `{ async run() { return { event: "done" }; } }`;
+
+/** A workflow module with exactly the runner exports given, none implied. */
+function writeRunnerFixture(env: Env, name: string, exports: string, states: string): string {
+  const dir = join(env.cwd, name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "workflow.ts"),
+    `import { EXIT, type WorkflowDef } from "${pkgDir}/src/core/index.ts";\n${exports}\nexport const workflow: WorkflowDef = {\n  initial: "A",\n  states: { ${states} },\n};\n`,
+  );
+  return dir;
+}
+
+function agentState(runner?: string, next = "EXIT"): string {
+  const selected = runner === undefined ? "" : `runner: "${runner}", `;
+  return `{ type: "agent", ${selected}agent: { model: "claude-test-model" }, prompt: "p", next: ${next} }`;
+}
+
+test("validate reports an unknown runner name with the state and the known names", async () => {
+  const env = makeEnv();
+  const dir = writeRunnerFixture(
+    env,
+    "unknown-runner",
+    `export const agentRunner = ${STUB};\nexport const agentRunners = { claude: ${STUB}, other: ${STUB} };`,
+    `A: ${agentState("typo", `"B"`)}, B: ${agentState("toString")}`,
+  );
+
+  const res = await runCli(["validate", dir], env);
+
+  const out = lines(res.stdout);
+  expect(out).toContain(
+    'FAIL workflow structure — "A": unknown runner "typo", known: claude, other',
+  );
+  expect(out).toContain(
+    'FAIL workflow structure — "B": unknown runner "toString", known: claude, other',
+  );
+  expect(res.code).toBe(1);
+});
+
+test("validate needs no default runner when every agent state names a registered one", async () => {
+  const env = makeEnv();
+  const exports = `export const agentRunners = { claude: ${STUB} };`;
+  const named = writeRunnerFixture(env, "all-named", exports, `A: ${agentState("claude")}`);
+
+  const passing = await runCli(["validate", named], env);
+
+  expect(lines(passing.stdout)).toContain("ok   agent runners");
+  expect(passing.code).toBe(0);
+
+  const bare = writeRunnerFixture(
+    env,
+    "one-bare",
+    exports,
+    `A: ${agentState("claude", `"B"`)}, B: ${agentState()}`,
+  );
+
+  const failing = await runCli(["validate", bare], env);
+
+  expect(lines(failing.stdout)).toContain(
+    'FAIL workflow structure — "B": names no runner and the workflow has no default agentRunner',
+  );
+  expect(failing.code).toBe(1);
+});
+
+test("validate needs no runner for a workflow without agent states", async () => {
+  const env = makeEnv();
+  const dir = writeRunnerFixture(
+    env,
+    "scripts-only",
+    "",
+    `A: { type: "script", file: "a.ts", next: EXIT }`,
+  );
+
+  expect((await runCli(["validate", dir], env)).code).toBe(0);
+});
+
+test("validate fails each present runner export that has no run function", async () => {
+  const env = makeEnv();
+  const dir = writeRunnerFixture(
+    env,
+    "no-run",
+    `export const agentRunner = {};\nexport const agentRunners = { good: ${STUB}, bad: { kind: "x" }, empty: undefined };`,
+    `A: ${agentState("good")}`,
+  );
+
+  const res = await runCli(["validate", dir], env);
+
+  expect(lines(res.stdout).filter((l) => l.includes("agent runners"))).toEqual([
+    "FAIL agent runners — agentRunner has no run function",
+    "FAIL agent runners — agentRunners.bad has no run function",
+    "FAIL agent runners — agentRunners.empty has no run function",
+  ]);
+  expect(res.code).toBe(1);
+});
+
+// --- validate: advisory model checks (a fake `opencode` on PATH) ---
+
+/** PATH extension holding an `opencode` stand-in that runs `script`. */
+function fakeOpencode(script: string): Record<string, string> {
+  const bin = tempDir();
+  writeFileSync(join(bin, "opencode"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  return { PATH: `${bin}:${process.env.PATH}` };
+}
+
+function writeModelFixture(env: Env): string {
+  const state = (model: string, next: string, runner = "") =>
+    `{ type: "agent", ${runner}agent: { model: "${model}" }, prompt: "p", next: ${next} }`;
+  return writeRunnerFixture(
+    env,
+    "models",
+    [
+      `import { claudeCodeRunner } from "${pkgDir}/src/kit/agents/claude-code.ts";`,
+      `import { opencodeRunner } from "${pkgDir}/src/kit/agents/opencode.ts";`,
+      "export const agentRunner = opencodeRunner;",
+      "export const agentRunners = { claude: claudeCodeRunner };",
+    ].join("\n"),
+    [
+      `A: ${state("acme/listed#high", '"B"')}`,
+      `B: ${state("acme/typo", '"C"')}`,
+      `C: ${state("acme/listed", '"D"', 'runner: "claude", ')}`,
+      `D: ${state("claude-sonnet-5-5", "EXIT", 'runner: "claude", ')}`,
+    ].join(", "),
+  );
+}
+
+test("validate warns about unrecognized models without failing", async () => {
+  const env = makeEnv();
+  const dir = writeModelFixture(env);
+
+  const res = await runCli(["validate", dir], env, fakeOpencode("echo acme/listed"));
+
+  expect(lines(res.stdout).filter((l) => l.startsWith("warn"))).toEqual([
+    'warn agent models — "B": model "acme/typo" is not in `opencode models`',
+    'warn agent models — "C": model "acme/listed" is neither a Claude Code alias nor a "claude-" id',
+  ]);
+  expect(res.code).toBe(0);
+});
+
+test("validate warns when the model list is unavailable", async () => {
+  const env = makeEnv();
+  const dir = writeModelFixture(env);
+
+  const res = await runCli(["validate", dir], env, fakeOpencode("exit 3"));
+
+  expect(lines(res.stdout)).toContain(
+    'warn agent models — "A", "B": could not check the model: `opencode models` exited 3 with 0 models',
+  );
+  expect(res.code).toBe(0);
+});
+
+test("every shipped workflow and example passes validate", async () => {
+  const env = makeEnv();
+  // Keeps the suite off the real opencode CLI.
+  const path = fakeOpencode("echo zai-coding-plan/glm-5.3-flash");
+  const dirs = ["workflows", "examples"].flatMap((root) =>
+    readdirSync(join(pkgDir, root))
+      .map((name) => join(pkgDir, root, name))
+      .filter((dir) => existsSync(join(dir, "workflow.ts"))),
+  );
+  expect(dirs.length).toBeGreaterThan(0);
+
+  const results = await Promise.all(
+    dirs.map(async (dir) => ({ dir, ...(await runCli(["validate", dir], env, path)) })),
+  );
+
+  expect(results.filter((r) => r.code !== 0).map((r) => `${r.dir}\n${r.stdout}`)).toEqual([]);
+}, 30_000);
+
 test("validate reports dead-end leaves", async () => {
   const env = makeEnv();
-  const dir = writeFixture(env, "dead-end", `A: { type: "agent", prompt: "p" }`);
+  const dir = writeFixture(
+    env,
+    "dead-end",
+    `A: { type: "agent", agent: { model: "claude-test-model" }, prompt: "p" }`,
+  );
   const res = await runCli(["validate", dir], env);
   expect(lines(res.stdout)).toContain('FAIL workflow structure — "A": dead end, no on/next');
   expect(res.code).toBe(1);
@@ -244,7 +455,7 @@ test("validate with an unresolvable ref skips the load and exports checks", asyn
   expect(out[0]).toContain("FAIL workflow resolves");
   expect(out).toContain("FAIL workflow.ts loads — skipped — no resolved workflow");
   expect(out).toContain("FAIL exports `workflow` — skipped — no resolved workflow");
-  expect(out).toContain("FAIL exports `agentRunner` — skipped — no resolved workflow");
+  expect(out).toContain("FAIL agent runners — skipped — no resolved workflow");
   expect(out).toHaveLength(4);
   expect(res.code).toBe(1);
 });
@@ -252,7 +463,11 @@ test("validate with an unresolvable ref skips the load and exports checks", asyn
 test("validate does not check skills — stale copies never touch its verdict", async () => {
   const env = makeEnv();
   seedStale(env, ".claude", "darkf-usage");
-  const dir = writeFixture(env, "happy", `A: { type: "agent", prompt: "p", on: { done: EXIT } }`);
+  const dir = writeFixture(
+    env,
+    "happy",
+    `A: { type: "agent", agent: { model: "claude-test-model" }, prompt: "p", on: { done: EXIT } }`,
+  );
 
   const res = await runCli(["validate", dir], env);
 

@@ -87,7 +87,7 @@ parallel checkpoint format.
 ## Sessions are the harness's business, not the engine's
 
 darkf never generates, stores, or interprets an agent session/thread id. A
-runner that returns one via `NodeResult.sessionId` gets it handed back on the
+runner that returns one via `NodeResult.agentSessionId` gets it handed back on the
 next retry attempt of the same node, so a stateless runner can resume its own
 native session and build its own repair turn (e.g. re-prompt with the prior
 error). The engine only relays the value; it never derives meaning from it.

@@ -134,7 +134,7 @@ export const agentRunner: AgentRunner = {
 export const workflow: WorkflowDef = {
   initial: "Plan",
   states: {
-    Plan: { type: "agent", prompt: "plan", on: { approved: "Implement" } },
+    Plan: { type: "agent", agent: { model: "test-model" }, prompt: "plan", on: { approved: "Implement" } },
     Implement: {
       initial: "Write",
       states: {
@@ -142,7 +142,7 @@ export const workflow: WorkflowDef = {
         Test: { type: "script", file: "test.ts", on: { passed: "Review" } },
       },
     },
-    Review: { type: "agent", prompt: "review", on: { done: EXIT } },
+    Review: { type: "agent", agent: { model: "test-model" }, prompt: "review", on: { done: EXIT } },
   },
 };
 `,
@@ -300,6 +300,92 @@ test("status and monitor report succeeded for a run of the haiku-readme example"
   const mon = await runCli(["monitor", "--run", runId], root);
   expect(mon.code).toBe(0);
   expect(mon.stdout).toContain("succeeded");
+});
+
+// --- per-state runners ---
+
+// Two stubs that report which one ran, and a default `kind` unlike the named one.
+const TWO_RUNNERS: Record<string, string> = {
+  "workflow.ts": `import { type AgentRunner, EXIT, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
+export const agentRunner: AgentRunner = {
+  kind: "opencode",
+  async run() { return { by: "default" }; },
+};
+export const agentRunners: Record<string, AgentRunner> = {
+  other: {
+    kind: "claude-code",
+    async run(_id, _def, handoff) { return { first: handoff.output, second: "other" }; },
+  },
+};
+export const workflow: WorkflowDef = {
+  initial: "A",
+  states: {
+    A: { type: "agent", agent: { model: "test-model" }, prompt: "a", next: "B" },
+    B: { type: "agent", runner: "other", agent: { model: "test-model" }, prompt: "b", next: EXIT },
+  },
+};
+`,
+};
+
+test("run passes agentRunners to the engine and records the default runner's kind", async () => {
+  const root = makeProjectRoot();
+  writeFixture(root, "two-runners", TWO_RUNNERS);
+
+  const res = await runCli(["run", "two-runners"], root);
+
+  expect(res.stdout).toContain("status: succeeded");
+  expect(res.stdout).toContain('by: "default"');
+  expect(res.stdout).toContain('second: "other"');
+  expect(listEntries(root)[0]?.agentRunnerKind).toBe("opencode");
+});
+
+test("the detached worker passes agentRunners and records the default runner's kind", async () => {
+  const root = makeProjectRoot();
+  writeFixture(root, "two-runners", TWO_RUNNERS);
+  // The entry exists before the worker starts, so its `kind` merge has a target.
+  const runId = randomUUID();
+  writeEntry(root, {
+    schemaVersion: SCHEMA_VERSION,
+    runId,
+    pid: process.pid,
+    rootDir: root,
+    startedAt: Date.now(),
+    status: "running",
+    finishedAt: null,
+  });
+
+  const worker = await runCli(["__worker", "two-runners", runId], root);
+
+  expect(worker.code).toBe(0);
+  expect(journalTerminalState(root, runId)).toBe("succeeded");
+  expect(readEntry(root, runId)?.agentRunnerKind).toBe("opencode");
+});
+
+test("report shows the runner name and kind of each agent dispatch", async () => {
+  const root = makeProjectRoot();
+  writeFixture(root, "two-runners", TWO_RUNNERS);
+  await runCli(["run", "two-runners"], root);
+  const runId = listEntries(root)[0]!.runId;
+
+  const res = await runCli(["report", "--run", runId], root);
+
+  expect(res.code).toBe(0);
+  expect(res.stdout).toMatch(/^ {2}A .*-> \(no event\) {2}kind=opencode$/m);
+  expect(res.stdout).toMatch(/^ {2}B .*-> \(no event\) {2}runner=other {2}kind=claude-code$/m);
+});
+
+test("run crashes on an unknown runner name before any dispatch", async () => {
+  const root = makeProjectRoot();
+  const workflow = TWO_RUNNERS["workflow.ts"]!.replace('runner: "other"', 'runner: "typo"');
+  writeFixture(root, "typo", { "workflow.ts": workflow });
+
+  const res = await runCli(["run", "typo"], root);
+
+  expect(res.stdout).toContain("status: crashed");
+  expect(res.stdout).toContain(
+    '{"kind":"unknown-runner","state":"B","runner":"typo","known":["other"]}',
+  );
+  expect(res.stdout).not.toContain("A -> event=");
 });
 
 // --- crashed ---

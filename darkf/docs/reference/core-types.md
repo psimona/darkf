@@ -10,7 +10,7 @@ the repo is built on top of them.
 export interface NodeResult {
   event?: string;
   output?: unknown;
-  sessionId?: string;
+  agentSessionId?: string;
 }
 
 export const EXIT = "[*]" as const;
@@ -19,6 +19,7 @@ export interface AgentStateDef {
   type: "agent";
   prompt: string;
   agent?: Record<string, unknown>;
+  runner?: string; // key into the workflow's `agentRunners`; absent: the default `agentRunner`
   outputType?: OutputSchema; // checks result.output, before `validate` runs
   on?: Record<string, string>;
   next?: string;
@@ -56,6 +57,7 @@ export type StateDef = AgentStateDef | ScriptStateDef | CompositeStateDef;
 export interface WorkflowDef {
   initial: string;
   states: Record<string, StateDef>;
+  agent?: Record<string, unknown>; // default `agent` bag for states on the default runner
 }
 
 export interface DispatchInfo {
@@ -63,14 +65,22 @@ export interface DispatchInfo {
   validEvents: string[];
   hasFallback: boolean;
   attempt: number;
-  sessionId?: string;
+  agentSessionId?: string;
   previousFailure?: CrashReason;
   step: number;
   rootDir: string;
 }
 
+export type AgentRunnerKind = "claude-code" | "opencode" | (string & {});
+
+export interface ModelWarning {
+  model: string;
+  message: string;
+}
+
 export interface AgentRunner {
-  kind?: string;
+  kind?: AgentRunnerKind;
+  checkModels?(models: string[], rootDir: string): Promise<ModelWarning[]>; // `darkf validate` only
   run(id: string, def: AgentStateDef, handoff: NodeResult, info: DispatchInfo): Promise<NodeResult>;
 }
 
@@ -80,7 +90,8 @@ export interface ScriptRunner {
 
 export type NodeStatus =
   | { phase: "pending" }
-  | { phase: "running"; attempt: number; startedAt: number; lastHeartbeat: number; sessionId?: string;
+  | { phase: "running"; attempt: number; startedAt: number; lastHeartbeat: number; agentSessionId?: string;
+      runner?: string; runnerKind?: AgentRunnerKind;
       limitBackoff?: { probe: number; nextAttemptAt: number; waitedMs: number } }
   | { phase: "succeeded"; result: NodeResult }
   | { phase: "crashed"; reason: CrashReason; attempt: number };
@@ -118,6 +129,15 @@ export interface RunResult {
   node: NodeStatus;
 }
 ```
+
+On a `running` agent dispatch, `runner` is the name the state selected
+(absent for the default runner) and `runnerKind` is the resolved runner's
+`kind` (absent when it declares none). Script dispatches carry neither.
+
+The runner objects are not part of a `WorkflowDef`. A workflow module
+exports them, and `run()` takes them as `RunOptions.agentRunner` (the
+default) and `RunOptions.agentRunners?: Record<string, AgentRunner>` (the
+ones a state selects by name). `RunOptions` belongs to `engine`.
 
 `NodeEvent` is the journal's own line shape — see [Journal](../../concepts/journal/).
 `StepTrace` is narrower: one entry per succeeded leaf dispatch, used
