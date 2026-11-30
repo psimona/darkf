@@ -52,8 +52,8 @@ the model name prefix. That has three costs:
   the default runner only.
 - **Choosing harness or model from the command line or at run time.** The
   graph declares both.
-- **Checking that a model id suits its runner.** darkf would have to track
-  each harness's id format.
+- **Rejecting a model id that does not suit its runner.** The check is
+  advisory (see Model warnings); darkf keeps no model list of its own.
 - **Fallback between harnesses** when one is unavailable or out of quota. See
   `docs/specs/provider-health-gate`.
 - **New adapters.** See `docs/specs/harness-adapters`.
@@ -167,11 +167,12 @@ Three new `WorkflowValidationError` kinds:
   has no non-empty string `model`. This applies to every agent state, whatever
   its runner, custom runners included.
 
-`validateWorkflow` takes an optional third argument,
-`{ names: string[]; hasDefault: boolean }`, so `core` stays free of runner
-objects. Without it, `validateWorkflow` skips both runner checks. The model
-check needs `WorkflowDef.agent` as an input and always runs. `run()`
-passes both and surfaces the errors through the existing `invalid-workflow`
+The signature is `validateWorkflow(registry, workflow, runners?)`. It reads
+`initial` and the default `agent` bag from the `WorkflowDef`, so a caller cannot
+leave the bag out. `runners` is `{ names: string[]; hasDefault: boolean }`, so
+`core` stays free of runner objects. Without it, `validateWorkflow` skips both
+runner checks. The model check always runs. `run()`
+passes it and surfaces the errors through the existing `invalid-workflow`
 crash, before any dispatch. A workflow with agent states and no default runner
 therefore fails at run start, where today it fails at dispatch as a
 `runner-error` that uses up retries.
@@ -186,6 +187,27 @@ does, so a direct caller of the runner gets the same rule.
 
 `darkf run` and the detached worker pass the module's `agentRunners` to
 `run()`.
+
+### Model warnings
+
+`AgentRunner` gains an optional method, which only `darkf validate` calls:
+
+```ts
+checkModels?(models: string[], rootDir: string): Promise<ModelWarning[]>;
+// ModelWarning = { model: string; message: string }
+```
+
+`validate` calls it once per runner with the effective models of that runner's
+states, and prints one `warn agent models` line per affected state. A thrown
+error prints a warning that the model could not be checked. Warnings never
+change the exit code. `run()` never calls the method.
+
+- `opencodeRunner` warns about an id that `opencode models`, run in the
+  invocation directory, does not list. It ignores a `#variant` suffix.
+- `claudeCodeRunner` warns about an id that is neither a Claude Code alias nor
+  starts with `claude-`. Claude Code lists no models, so a misspelled
+  `claude-` id passes.
+- A runner without the method is not checked.
 
 ### What each dispatch records
 
@@ -234,7 +256,10 @@ pins this.
     CLI.
 12. Every shipped workflow and example passes `darkf validate`.
 
-All twelve use stub runners; no LLM spend.
+13. `darkf validate` warns about an unrecognized model, and about a model list
+    it cannot read, and exits as it would without the warning.
+
+All thirteen use stub runners or a stand-in CLI; no LLM spend.
 
 ## Migration
 
@@ -279,8 +304,7 @@ Not fixed here; they matter more once a workflow can mix harnesses.
 
 - `claudeCodeRunner` does not classify usage limits, so a quota wall crashes
   the dispatch where an opencode state would wait. This was left out of
-  `_built/usage-limit-backoff` on purpose. `concepts/node-types.md` says the
-  built-in runners do that classification.
+  `_built/usage-limit-backoff` on purpose.
 - `claudeCodeRunner` defaults to `bypassPermissions`; `opencodeRunner`
   approves asks only with `agent.auto`. One state's override changes its
   permission posture.

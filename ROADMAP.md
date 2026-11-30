@@ -122,6 +122,16 @@ hidden while absent), renders rows per the spec's locked decisions, and
 highlights the file's `in-progress` row. Landed via the dev-loop workflow
 run (see `darkf/feedback/2026-10-31-task-list-json.md`).
 
+**Per-node runner override** (`docs/specs/_built/per-node-runner`, 0.8.0) — an
+agent state selects a harness by name (`runner`, a key into the workflow's
+`agentRunners` export) beside its model, and `WorkflowDef.agent` sets the
+default runner's `agent` bag. **Breaking:** every agent state must resolve to a
+model, and `validateWorkflow` takes the `WorkflowDef`. `darkf validate` warns
+about a model its runner does not recognize; the journal and `darkf report`
+record the runner. Built by a Claude Sonnet copy of the dev-loop workflow (see
+`darkf/feedback/2026-11-29-per-node-runner.md`), with the signature change and
+model warnings added afterwards.
+
 ## Not started
 
 - **Other harness adapters** — pi, codex, deepseek were named in the agent-handoff spec's non-goals as deferred; OpenCode also has a real adapter (`darkf/src/kit/agents/opencode.ts`, see "Done" above). With the package public, outsider demand is the deciding input — see `docs/specs/harness-adapters/spec.md`.
@@ -133,5 +143,5 @@ run (see `darkf/feedback/2026-10-31-task-list-json.md`).
 ## Open questions
 
 - ~~What darkf-web is actually for~~ — resolved 2026-10-29: deleted with the package merge (the package-boundaries decision); it had no source and no consumer.
-- Neither example exercises cross-retry `sessionId` resume (a runner reusing its own native session after a validation failure) — worth a third example if that path needs demonstrating.
+- Neither example exercises cross-retry `agentSessionId` resume (a runner reusing its own native session after a validation failure) — worth a third example if that path needs demonstrating.
 - ~~Whether the sibling-checkout constraint on the workspaces-based consumption model (above) is acceptable long-term~~ — resolved 2026-10-21: the consumer repo now consumes the `pack:local` tarballs (its `package.json` depends on `darkf-cli` via an absolute `file:` tarball path, no `workspaces` field, `darkf-core`/`darkf-engine` dropped and hoisted — same diamond-avoidance shape `pack-local.sh` already uses internally), not the live sibling-checkout symlink. Re-running `bun run pack:local` in this repo and `bun install` in the consumer repo is now a required step to pick up darkf changes there — they no longer show up live.
