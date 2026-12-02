@@ -165,7 +165,15 @@ alive the whole time — the supervisor can kill it at any moment, and
 the journal says exactly where the wait stopped. Classification is
 runner-side: the opencode runner recognizes limit-shaped errors
 (`usage limit`, `rate limit`, `limit exceeded`, `429`) on a non-zero
-exit; a script that calls an LLM itself owns its error handling.
+exit, and it reads the provider's `error` event that opencode prints on
+stdout. Quota and throttle types (`provider.quota`, `provider.rate-limit`,
+`provider.go-limit`, `provider.chatgpt-limit`,
+`provider.chatgpt-workspace-limit`, `provider.budget-limit`) start the wait.
+Other provider errors (`provider.auth`, `provider.no-route`,
+`provider.free-limit`, `provider.model-budget-limit`) are not waited on: the
+dispatch crashes as `runner-error` with the provider's message in `error`,
+for example `opencode exited 1: provider.auth (401): This API key has
+expired.` A script that calls an LLM itself owns its error handling.
 
 **A thrash, not (yet) a `cycle-limit` crash.** If one state's visit
 count is the run's highest and reaches 4 or more, `status` prints a

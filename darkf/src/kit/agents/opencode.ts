@@ -170,6 +170,65 @@ export function matchUsageLimit(stderr: string, stdout: string): string | undefi
   return undefined;
 }
 
+// Provider errors (docs/roadmap/run-resilience/tickets/opencode-provider-error-lost.md):
+// with `--format json`, opencode reports a provider failure as a top-level
+// `error` event on stdout, exits 1 and writes nothing to stderr. The event is
+// opencode's own, not agent-authored, so reading it does not reopen the
+// false-positive hazard `matchUsageLimit` guards against. Re-check the type
+// table against opencode's source (core/src/session/to-session-error.ts)
+// when upgrading the supported version.
+export interface ProviderError {
+  type?: string;
+  message?: string;
+  status?: number;
+}
+
+const WAITING_ERROR_TYPES = new Set([
+  "provider.quota",
+  "provider.rate-limit",
+  "provider.go-limit",
+  "provider.chatgpt-limit",
+  "provider.chatgpt-workspace-limit",
+  "provider.budget-limit",
+]);
+
+/** The last top-level `error` event on stdout, if any. */
+export function scanProviderError(stdout: string): ProviderError | undefined {
+  let found: ProviderError | undefined;
+  for (const line of stdout.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const event = JSON.parse(line) as { type?: unknown; error?: unknown };
+      if (event.type !== "error" || event.error === null || typeof event.error !== "object") {
+        continue;
+      }
+      const err = event.error as Record<string, unknown>;
+      found = {
+        type: typeof err.type === "string" ? err.type : undefined,
+        message: typeof err.message === "string" ? err.message : undefined,
+        status: typeof err.status === "number" ? err.status : undefined,
+      };
+    } catch {
+      // ignore: not every line is guaranteed parseable
+    }
+  }
+  return found;
+}
+
+function describeProviderError(err: ProviderError): string {
+  const head = `${err.type ?? "error"}${err.status !== undefined ? ` (${err.status})` : ""}`;
+  return err.message ? `${head}: ${err.message}` : head;
+}
+
+/** A waiting limit: a known waiting type, or an untyped error whose message
+ *  holds one of the plain-text markers. Everything else is not waited on. */
+function providerLimitDetail(err: ProviderError): string | undefined {
+  const text = err.message ?? describeProviderError(err);
+  if (err.type !== undefined) return WAITING_ERROR_TYPES.has(err.type) ? text : undefined;
+  const lowered = text.toLowerCase();
+  return USAGE_LIMIT_MARKERS.some((marker) => lowered.includes(marker)) ? text : undefined;
+}
+
 // `opencode models` answers in about a second; this only bounds a hung one.
 const MODEL_LIST_TIMEOUT_MS = 20_000;
 
@@ -348,7 +407,11 @@ export const opencodeRunner: AgentRunner = {
 
     if (exitCode !== 0) {
       const stderr = await new Response(proc.stderr).text();
-      const reason = `opencode exited ${exitCode}: ${stderr.trim().slice(-400)}`;
+      const providerError = scanProviderError(stdout);
+      const detailText = [stderr.trim(), providerError ? describeProviderError(providerError) : ""]
+        .filter(Boolean)
+        .join("\n");
+      const reason = `opencode exited ${exitCode}: ${detailText.slice(-400)}`;
       lastFailures.set(dispatchKey, reason);
       const scan = scanStepFinish(stdout);
       // Usage-limit classification (docs/specs/_built/usage-limit-backoff/spec.md):
@@ -357,7 +420,9 @@ export const opencodeRunner: AgentRunner = {
       // waits it out instead of burning retries against it. The session id
       // stays evidence-gated (stepCount > 0) exactly as below. No match
       // keeps the existing runner-error throw unchanged.
-      const limitLine = matchUsageLimit(stderr, stdout);
+      const limitLine =
+        matchUsageLimit(stderr, stdout) ??
+        (providerError ? providerLimitDetail(providerError) : undefined);
       if (limitLine !== undefined) {
         throw new AgentFailure(reason, {
           agentSessionId: scan.stepCount > 0 ? scan.sessionId : undefined,

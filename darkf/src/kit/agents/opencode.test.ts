@@ -305,6 +305,81 @@ describe("opencodeRunner usage-limit classification + resume", () => {
     rmSync(rootDir, { recursive: true, force: true });
   });
 
+  async function failWith(script: string): Promise<AgentFailure> {
+    const { rootDir } = install(() => script);
+    let thrown: unknown;
+    try {
+      await opencodeRunner.run("N", def, {}, info(rootDir));
+    } catch (err) {
+      thrown = err;
+    }
+    rmSync(rootDir, { recursive: true, force: true });
+    expect(thrown).toBeInstanceOf(AgentFailure);
+    return thrown as AgentFailure;
+  }
+
+  const errorEvent = (type: string, message: string, status?: number) =>
+    `echo '${JSON.stringify({ type: "error", sessionID: "ses_1", error: { type, message, ...(status ? { status } : {}) } })}'\nexit 1`;
+
+  test("captured provider.auth event: message in the crash reason, runner-error", async () => {
+    const failure = await failWith(
+      `echo '{"type":"step_start"}'\n${errorEvent("provider.auth", "This API key has expired.", 401)}`,
+    );
+    expect(failure.crashReason).toEqual({
+      kind: "runner-error",
+      error: "opencode exited 1: provider.auth (401): This API key has expired.",
+    });
+  });
+
+  test("captured provider.no-route event: message in the crash reason, runner-error", async () => {
+    const failure = await failWith(errorEvent("provider.no-route", "Model unavailable: foo"));
+    expect(failure.crashReason).toEqual({
+      kind: "runner-error",
+      error: "opencode exited 1: provider.no-route: Model unavailable: foo",
+    });
+  });
+
+  for (const type of [
+    "provider.quota",
+    "provider.rate-limit",
+    "provider.go-limit",
+    "provider.chatgpt-limit",
+    "provider.chatgpt-workspace-limit",
+    "provider.budget-limit",
+  ]) {
+    test(`${type} error event classifies usage-limit`, async () => {
+      const failure = await failWith(
+        `echo '{"type":"step_finish","part":{"reason":"stop","sessionID":"sess-q"}}'\n${errorEvent(type, "Plan exhausted, wait.")}`,
+      );
+      expect(failure.crashReason).toEqual({ kind: "usage-limit", detail: "Plan exhausted, wait." });
+      expect(failure.agentSessionId).toBe("sess-q");
+    });
+  }
+
+  for (const type of ["provider.free-limit", "provider.model-budget-limit", "provider.mystery"]) {
+    test(`${type} error event does not wait`, async () => {
+      const failure = await failWith(errorEvent(type, "usage limit hit, switch models"));
+      expect(failure.crashReason?.kind).toBe("runner-error");
+    });
+  }
+
+  test("an untyped error event with a limit marker classifies usage-limit", async () => {
+    const failure = await failWith(
+      `echo '{"type":"error","error":{"message":"Usage limit reached for 5 hour."}}'\nexit 1`,
+    );
+    expect(failure.crashReason).toEqual({
+      kind: "usage-limit",
+      detail: "Usage limit reached for 5 hour.",
+    });
+  });
+
+  test("a non-error JSON event mentioning a limit never matches on a non-zero exit", async () => {
+    const failure = await failWith(
+      `echo '{"type":"text","part":{"text":"usage limit reached"}}'\nexit 1`,
+    );
+    expect(failure.crashReason?.kind).toBe("runner-error");
+  });
+
   test("an exit-0 + missing-handoff output with a limit string inside an agent JSON line stays handoff-missing", async () => {
     const { rootDir } = install((_rootDir, _argvFile) =>
       [

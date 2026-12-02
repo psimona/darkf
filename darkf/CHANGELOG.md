@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.2
+
+### Fixed
+
+- The opencode runner reads opencode's `step_finish` events (the outer event type
+  uses an underscore), so session ids and finish reasons are captured again. It
+  also reads provider `error` events from stdout: a crash now carries the
+  provider's message (for example `provider.auth (401): This API key has
+  expired.`) instead of an empty reason, and quota or rate-limit errors
+  (`provider.quota`, `provider.rate-limit`, `provider.go-limit`,
+  `provider.chatgpt-limit`, `provider.chatgpt-workspace-limit`,
+  `provider.budget-limit`) now start the usage-limit wait. Auth, routing and
+  free-tier errors stay plain crashes.
+
 ## 0.8.1
 
 ### Changed
