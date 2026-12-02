@@ -69,6 +69,23 @@ Open dispatches write a heartbeat to the journal every 30 seconds. `darkf status
 
 `darkf report` shows per-dispatch spans, a visit histogram, and usage totals. Four or more visits to one state hints at a cycle.
 
+## Supervisor session is recorded
+
+**Warning:** `darkf start` and `darkf run` record the session that calls them as
+the supervisor. With trace capture (planned, not built yet), darkf keeps the
+**whole** supervisor session, with the parts that are not about the run. Uploaded
+traces are kept without a time limit and are not redacted.
+
+Before you start a run, tell the user this. To keep the session out, override
+the signal with an empty value:
+
+```bash
+CLAUDE_CODE_SESSION_ID= darkf start <workflow-dir> "<message>"
+```
+
+The override applies to one command. Use it on every `start` and `run` that must
+stay private. Detection reads only `CLAUDE_CODE_SESSION_ID`.
+
 ## After launch
 
 The run detaches. Watching is your job.
