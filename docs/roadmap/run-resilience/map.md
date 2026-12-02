@@ -117,6 +117,14 @@ to diagnose it without opening opencode's server log.
 
 ## Open tickets
 
+- **opencode-provider-error-lost** — live incident (2026-12-02, consumer
+  runs `8eff551c`, `391ba127`): a 5-hour quota stop crashed the run as
+  `opencode exited 1: ` with no text and was never waited out. Root cause:
+  with `--format json` opencode reports the provider error as a JSON `error`
+  event on stdout; the runner reads only stderr and `matchUsageLimit` skips
+  JSON lines. Fix: read `error` events, put their message in the crash, and
+  classify `provider.quota` as the existing usage limit.
+  `tickets/opencode-provider-error-lost.md`.
 - **stalled-stream-outruns-stall-warn** — live incident (2026-11-11,
   consumer run `b5f76215`): a provider stream stalled silently for 4.5+
   minutes with a green heartbeat; the 15-minute placeholder threshold
