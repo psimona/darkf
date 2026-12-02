@@ -117,7 +117,7 @@ to diagnose it without opening opencode's server log.
 
 ## Open tickets
 
-- **opencode-provider-error-lost** — live incident (2026-12-02, consumer
+- **opencode-provider-error-lost** — built in 0.8.2. Live incident (2026-12-02, consumer
   runs `8eff551c`, `391ba127`): a 5-hour quota stop crashed the run as
   `opencode exited 1: ` with no text and was never waited out. Root cause:
   with `--format json` opencode reports the provider error as a JSON `error`

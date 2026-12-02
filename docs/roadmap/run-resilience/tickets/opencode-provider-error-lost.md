@@ -139,4 +139,6 @@ nothing
 
 ## Status
 
-open
+Built in 0.8.2 (dev-loop run `cb944d27`). The wait, reset-time handling and
+out-of-scope items are unchanged. Re-capture a live `provider.quota` event
+when one is next seen and add it to the tests.
