@@ -16,7 +16,7 @@
     },
     "darkf": {
       "name": "@psimona/darkf",
-      "version": "0.8.1",
+      "version": "0.8.2",
       "bin": {
         "darkf": "src/cli/index.ts",
       },
