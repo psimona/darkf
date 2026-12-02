@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.1
+
+### Changed
+
+- The bundled `darkf-usage` skill warns that `darkf start` and `darkf run` record
+  the calling session as the supervisor, and shows how to keep it out. Run
+  `darkf setup` to update an installed copy.
+
 ## 0.8.0
 
 ### Breaking: every agent state needs a model
