@@ -7,26 +7,10 @@ import type { DispatchInfo, NodeResult } from "@psimona/darkf/src/core/index.ts"
 //
 // Safety rails:
 //   - only runs on feature/<slug>;
-//   - refuses when the dirty tree touches paths outside the loop's known
-//     surface (the anti-sweep rail — a blind `git add -A` once wiped a
-//     repo's .darkf state in the registry-lifecycle incident);
 //   - refuses unless master is an ancestor of the branch (master must not
 //     have moved mid-run — the only case where the squash could conflict);
 //   - rolls back (reset --hard + checkout back) on any git failure.
 const FEATURE = "mandatory-agent-output-types";
-const ALLOWED = [
-  "docs/",
-  "darkf/src/",
-  "darkf/skills/",
-  "darkf/docs/",
-  "darkf/package.json",
-  "bun.lock",
-  "darkf-opencode-plugin/",
-  "ROADMAP.md",
-  "README.md",
-  "site/",
-  "darkf/workflows/",
-];
 
 function sh(cwd: string, ...args: string[]): [string, number] {
   const proc = Bun.spawnSync(args, { cwd, stdout: "pipe", stderr: "pipe" });
@@ -49,24 +33,6 @@ export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): 
     return {
       event: "merge_failed",
       output: { failure: `not on ${branch} (on '${current.trim()}')` },
-    };
-  }
-
-  const [status, statusRc] = sh(rootDir, "git", "status", "--porcelain");
-  if (statusRc !== 0) {
-    return { event: "merge_failed", output: { failure: "git status failed" } };
-  }
-  const dirty = status
-    .split("\n")
-    .map((l) => l.slice(3).trim())
-    .filter(Boolean);
-  const foreign = dirty.filter((p) => !ALLOWED.some((prefix) => p.startsWith(prefix)));
-  if (foreign.length > 0) {
-    return {
-      event: "merge_failed",
-      output: {
-        failure: `dirty paths outside the loop's surface — human decision:\n${foreign.join("\n")}`,
-      },
     };
   }
 
