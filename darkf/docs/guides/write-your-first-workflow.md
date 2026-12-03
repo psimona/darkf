@@ -59,13 +59,28 @@ and `scriptRunner` (optional — only needed if a script needs run-aware
 
 ### Adding an agent state
 
-An `agent` state needs a `prompt`, a model, and a configured `agentRunner`:
+An `agent` state needs a `prompt`, a model, an `outputType`, and a
+configured `agentRunner`. Define the schema first — the `outputType`
+declares the shape of the state's handoff output. Put it in its own
+file, built with `zodOutputType()`, and import only the built value:
+
+```ts
+// output-types.ts
+import { z } from "zod";
+import { zodOutputType } from "@psimona/darkf/src/kit/validation/zod.ts";
+
+const GreetOutputSchema = z.object({ greeting: z.string() });
+export const greetOutput = zodOutputType(GreetOutputSchema);
+```
+
+Then add the agent state, pointing `outputType` at the built value:
 
 ```ts
 Greet: {
   type: "agent",
   agent: { model: "claude-haiku-5-5" }, // required: every agent state needs a model
   prompt: "Write a one-sentence greeting.",
+  outputType: greetOutput, // required: validateWorkflow rejects an agent leaf without one
   on: { done: EXIT },
 },
 ```
@@ -90,8 +105,9 @@ built-in options and for choosing a runner per state.
   after 24 hours). A wait consumes no retry attempt and no `timeoutMs`
   budget; see [Failure modes](../../concepts/failure-modes/).
 - `outputType` checks the shape of an agent's `output` payload before
-  `validate` runs — build one from a Zod schema with `zodOutputType()`
-  (`@psimona/darkf/src/kit/validation/zod.ts`); see
+  `validate` runs — every agent leaf must declare one (`darkf validate`
+  rejects the workflow otherwise); build one from a Zod schema with
+  `zodOutputType()` (`@psimona/darkf/src/kit/validation/zod.ts`); see
   [Node types](../../concepts/node-types/).
 - `validate(result, handoff)` runs a plain code check against a result
   before it's accepted as `succeeded`; returning a string rejects it as

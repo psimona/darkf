@@ -31,6 +31,10 @@ the agent is instructed to fill in, and reads that file back as the
 ```ts
 import { DONE, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
 import { claudeCodeRunner } from "@psimona/darkf/src/kit/agents/claude-code.ts";
+import { zodOutputType } from "@psimona/darkf/src/kit/validation/zod.ts";
+import { z } from "zod";
+
+const greetOutput = zodOutputType(z.object({ greeting: z.string() }));
 
 export const agentRunner = claudeCodeRunner;
 
@@ -38,7 +42,7 @@ export const workflow: WorkflowDef = {
   initial: "Greet",
   agent: { model: "claude-sonnet-5-5" },
   states: {
-    Greet: { type: "agent", prompt: "Write a one-sentence greeting.", next: DONE },
+    Greet: { type: "agent", outputType: greetOutput, prompt: "Write a one-sentence greeting.", next: DONE },
   },
 };
 ```
@@ -56,6 +60,10 @@ a missing handoff file.
 ```ts
 import { DONE, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
 import { opencodeRunner } from "@psimona/darkf/src/kit/agents/opencode.ts";
+import { zodOutputType } from "@psimona/darkf/src/kit/validation/zod.ts";
+import { z } from "zod";
+
+const greetOutput = zodOutputType(z.object({ greeting: z.string() }));
 
 export const agentRunner = opencodeRunner;
 
@@ -63,7 +71,7 @@ export const workflow: WorkflowDef = {
   initial: "Greet",
   agent: { model: "zai-coding-plan/glm-5.3-flash" },
   states: {
-    Greet: { type: "agent", prompt: "Write a one-sentence greeting.", next: DONE },
+    Greet: { type: "agent", outputType: greetOutput, prompt: "Write a one-sentence greeting.", next: DONE },
   },
 };
 ```
@@ -78,9 +86,16 @@ another one, register it by name in an `agentRunners` export and set
 import { DONE, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
 import { claudeCodeRunner } from "@psimona/darkf/src/kit/agents/claude-code.ts";
 import { opencodeRunner } from "@psimona/darkf/src/kit/agents/opencode.ts";
+import { zodOutputType } from "@psimona/darkf/src/kit/validation/zod.ts";
+import { z } from "zod";
 
 export const agentRunner = opencodeRunner;                // default
 export const agentRunners = { claude: claudeCodeRunner }; // selectable by name
+
+// One outputType per agent state — shapes elided, this guide is about runners.
+const planOutput = zodOutputType(z.unknown());
+const buildOutput = zodOutputType(z.unknown());
+const reviewOutput = zodOutputType(z.unknown());
 
 export const workflow: WorkflowDef = {
   initial: "plan",
@@ -90,17 +105,20 @@ export const workflow: WorkflowDef = {
       type: "agent",
       runner: "claude",
       agent: { model: "claude-sonnet-5-5" },
+      outputType: planOutput,
       prompt: "Plan the change.",
       next: "build",
     },
     build: {
       type: "agent", // inherits the default runner, model and auto
+      outputType: buildOutput,
       prompt: "Implement the plan.",
       next: "review",
     },
     review: {
       type: "agent",
       agent: { model: "zai-coding-plan/glm-5.3" }, // new model, keeps auto
+      outputType: reviewOutput,
       prompt: "Review the change.",
       next: DONE,
     },
@@ -134,6 +152,7 @@ another runner can change what its agent may do.
 | `unknown-runner` | A state names a runner that is not an own key of `agentRunners`. It never falls back to the default. |
 | `missing-runner` | A state names no runner and the workflow has no `agentRunner`. A workflow whose agent states all name one needs no default. |
 | `missing-model` | A state's effective bag has no non-empty string `model`. This applies to custom runners too. |
+| `missing-output-type` | An agent state has no `outputType`, or its value has no `safeParse` method. Scripts don't need one. |
 
 `darkf validate` also fails on an `agentRunner` or `agentRunners` entry with
 no `run` function. If you call `run()` yourself, pass both as
@@ -172,4 +191,6 @@ in core or engine is specific to either shipped adapter.
 For demos and tests, skip a real harness entirely — a plain object
 satisfying `AgentRunner` is enough, as the `haiku-readme` example's stub
 runner shows (see [Quickstart](../../start-here/quickstart/)). Its states still
-need a `model` value, such as `agent: { model: "stub" }`.
+need a `model` value, such as `agent: { model: "stub" }`, and an
+`outputType` on every agent state — validateWorkflow doesn't care that
+the runner is a stub.

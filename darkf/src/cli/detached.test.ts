@@ -40,6 +40,10 @@ function makeProjectRoot(): string {
   mkdirSync(join(root, ".git"));
   mkdirSync(join(root, "node_modules", "@psimona"), { recursive: true });
   symlinkSync(join(repoRoot, "darkf"), join(root, "node_modules", "@psimona", "darkf"));
+  // A real install of @psimona/darkf pulls its one runtime dependency (zod)
+  // into the project's node_modules; the shipped examples' schema files
+  // import it, so the simulated root needs it too.
+  symlinkSync(join(repoRoot, "darkf", "node_modules", "zod"), join(root, "node_modules", "zod"));
   return root;
 }
 
@@ -134,7 +138,7 @@ export const agentRunner: AgentRunner = {
 export const workflow: WorkflowDef = {
   initial: "Plan",
   states: {
-    Plan: { type: "agent", agent: { model: "test-model" }, prompt: "plan", on: { approved: "Implement" } },
+    Plan: { type: "agent", agent: { model: "test-model" }, prompt: "plan", outputType: { safeParse: () => ({ success: true }) }, on: { approved: "Implement" } },
     Implement: {
       initial: "Write",
       states: {
@@ -142,7 +146,7 @@ export const workflow: WorkflowDef = {
         Test: { type: "script", file: "test.ts", on: { passed: "Review" } },
       },
     },
-    Review: { type: "agent", agent: { model: "test-model" }, prompt: "review", on: { done: EXIT } },
+    Review: { type: "agent", agent: { model: "test-model" }, prompt: "review", outputType: { safeParse: () => ({ success: true }) }, on: { done: EXIT } },
   },
 };
 `,
@@ -320,8 +324,8 @@ export const agentRunners: Record<string, AgentRunner> = {
 export const workflow: WorkflowDef = {
   initial: "A",
   states: {
-    A: { type: "agent", agent: { model: "test-model" }, prompt: "a", next: "B" },
-    B: { type: "agent", runner: "other", agent: { model: "test-model" }, prompt: "b", next: EXIT },
+    A: { type: "agent", agent: { model: "test-model" }, prompt: "a", outputType: { safeParse: () => ({ success: true }) }, next: "B" },
+    B: { type: "agent", runner: "other", agent: { model: "test-model" }, prompt: "b", outputType: { safeParse: () => ({ success: true }) }, next: EXIT },
   },
 };
 `,

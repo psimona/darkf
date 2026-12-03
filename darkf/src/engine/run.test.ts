@@ -14,6 +14,7 @@ import {
   type ScriptRunner,
   type WorkflowDef,
 } from "../core/index.ts";
+import { okOutputType } from "../test/ok-output.ts";
 import { run as engineRun, type RunOptions } from "./run.ts";
 
 const noopAgent: AgentRunner = { run: async () => ({}) };
@@ -34,6 +35,7 @@ test("runs a flat workflow to completion via on/next", async () => {
     states: {
       Plan: {
         type: "agent",
+        outputType: okOutputType,
         agent: { model: "test-model" },
         prompt: "plan",
         on: { approved: "Build" },
@@ -41,6 +43,7 @@ test("runs a flat workflow to completion via on/next", async () => {
       Build: { type: "script", file: "build.ts", next: "Review" },
       Review: {
         type: "agent",
+        outputType: okOutputType,
         agent: { model: "test-model" },
         prompt: "review",
         on: { done: EXIT, changes_requested: "Build" },
@@ -69,6 +72,7 @@ test("supports a cross-scope edge directly out of a composite", async () => {
     states: {
       Plan: {
         type: "agent",
+        outputType: okOutputType,
         agent: { model: "test-model" },
         prompt: "plan",
         on: { approved: "Implement" },
@@ -82,6 +86,7 @@ test("supports a cross-scope edge directly out of a composite", async () => {
       },
       Review: {
         type: "agent",
+        outputType: okOutputType,
         agent: { model: "test-model" },
         prompt: "review",
         on: { done: EXIT },
@@ -115,6 +120,7 @@ test("supports re-entry into a leaf inside a different composite", async () => {
       },
       Review: {
         type: "agent",
+        outputType: okOutputType,
         agent: { model: "test-model" },
         prompt: "review",
         on: { done: EXIT, changes_requested: "Write" },
@@ -228,6 +234,31 @@ test("crashes eagerly with invalid-workflow for a composite initial-cycle, inste
     expect(result.node.reason).toEqual({
       kind: "invalid-workflow",
       errors: [{ kind: "initial-cycle", cycle: ["A", "B"] }],
+    });
+  }
+});
+
+test("crashes eagerly with invalid-workflow for an agent leaf without an outputType, before any dispatch", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Solo",
+    states: { Solo: { type: "agent", agent: { model: "test-model" }, prompt: "p", next: EXIT } },
+  };
+  let calls = 0;
+  const agentRunner: AgentRunner = {
+    run: async () => {
+      calls++;
+      return {};
+    },
+  };
+
+  const result = await run({ workflow, agentRunner, scriptRunner: noopScript });
+
+  expect(calls).toBe(0); // never dispatched — caught before the first enter()
+  expect(result.node.phase).toBe("crashed");
+  if (result.node.phase === "crashed") {
+    expect(result.node.reason).toEqual({
+      kind: "invalid-workflow",
+      errors: [{ kind: "missing-output-type", state: "Solo" }],
     });
   }
 });
@@ -611,6 +642,7 @@ test("threads agentSessionId and previousFailure into DispatchInfo across nudges
     states: {
       Agentic: {
         type: "agent",
+        outputType: okOutputType,
         agent: { model: "test-model" },
         prompt: "do it",
         retries: 1,
@@ -663,6 +695,7 @@ test("threads step and rootDir into DispatchInfo, step constant across retries o
     states: {
       Plan: {
         type: "agent",
+        outputType: okOutputType,
         agent: { model: "test-model" },
         prompt: "plan",
         retries: 1,
@@ -821,7 +854,13 @@ test("an agent runner's onProgress is folded into the running heartbeat as agent
   const workflow: WorkflowDef = {
     initial: "Agentic",
     states: {
-      Agentic: { type: "agent", agent: { model: "test-model" }, prompt: "go", next: EXIT },
+      Agentic: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "go",
+        next: EXIT,
+      },
     },
   };
   const agentRunner: AgentRunner = {
@@ -884,7 +923,13 @@ test("nudges a handoff-missing AgentFailure in-session, consuming no retry", asy
   const workflow: WorkflowDef = {
     initial: "Agentic",
     states: {
-      Agentic: { type: "agent", agent: { model: "test-model" }, prompt: "do it", on: { ok: EXIT } },
+      Agentic: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "do it",
+        on: { ok: EXIT },
+      },
     },
   };
 
@@ -923,7 +968,13 @@ test("nudges no-transition when an unroutable event comes back in a returned Nod
   const workflow: WorkflowDef = {
     initial: "Agentic",
     states: {
-      Agentic: { type: "agent", agent: { model: "test-model" }, prompt: "do it", on: { ok: EXIT } },
+      Agentic: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "do it",
+        on: { ok: EXIT },
+      },
     },
   };
 
@@ -953,6 +1004,7 @@ test("exhausts the 3-nudge budget, then falls through and spends one def.retries
     states: {
       Agentic: {
         type: "agent",
+        outputType: okOutputType,
         agent: { model: "test-model" },
         prompt: "do it",
         retries: 1,
@@ -989,7 +1041,13 @@ test("a nudge that fails with runner-error ends the nudge loop without spending 
   const workflow: WorkflowDef = {
     initial: "Agentic",
     states: {
-      Agentic: { type: "agent", agent: { model: "test-model" }, prompt: "do it", on: { ok: EXIT } },
+      Agentic: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "do it",
+        on: { ok: EXIT },
+      },
     },
   };
 
@@ -1020,7 +1078,13 @@ test("nudge-start is emitted immediately with nudgeAttempt/nudgeReason, not gate
   const workflow: WorkflowDef = {
     initial: "Agentic",
     states: {
-      Agentic: { type: "agent", agent: { model: "test-model" }, prompt: "do it", on: { ok: EXIT } },
+      Agentic: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "do it",
+        on: { ok: EXIT },
+      },
     },
   };
 
@@ -1058,6 +1122,7 @@ test("a shared per-attempt deadline bounds the whole nudge sequence, not a fresh
     states: {
       Agentic: {
         type: "agent",
+        outputType: okOutputType,
         agent: { model: "test-model" },
         prompt: "do it",
         timeoutMs: 100,
@@ -1155,6 +1220,7 @@ test("a failing validate nudges in-session with the script's message in previous
     states: {
       Picky: {
         type: "agent",
+        outputType: okOutputType,
         agent: { model: "test-model" },
         prompt: "be good",
         retries: 1,
@@ -1207,6 +1273,7 @@ test("regression: a validate-only leaf still rejects the same inputs, now nudgin
     states: {
       Picky: {
         type: "agent",
+        outputType: okOutputType,
         agent: { model: "test-model" },
         prompt: "be good",
         retries: 1,
@@ -1306,6 +1373,7 @@ test("a usage-limit failure waits the interval, then re-dispatches the SAME atte
     states: {
       Agentic: {
         type: "agent",
+        outputType: okOutputType,
         agent: { model: "test-model" },
         prompt: "do it",
         usageLimitRetryMs: 100,
@@ -1348,6 +1416,7 @@ test("while waiting, running heartbeats carry limitBackoff (probe, nextAttemptAt
     states: {
       Agentic: {
         type: "agent",
+        outputType: okOutputType,
         agent: { model: "test-model" },
         prompt: "do it",
         usageLimitRetryMs: 100,
@@ -1401,6 +1470,7 @@ test("exhausting usageLimitMaxWaitMs crashes with the last usage-limit reason; p
     states: {
       Agentic: {
         type: "agent",
+        outputType: okOutputType,
         agent: { model: "test-model" },
         prompt: "do it",
         usageLimitRetryMs: 50,
@@ -1455,6 +1525,7 @@ test("the attempt deadline is recomputed after each usage-limit wait, so a slept
     states: {
       Agentic: {
         type: "agent",
+        outputType: okOutputType,
         agent: { model: "test-model" },
         prompt: "do it",
         timeoutMs: 80,
@@ -1492,7 +1563,13 @@ test("wraps an event-less agent result as { output: payload }", async () => {
   const workflow: WorkflowDef = {
     initial: "Work",
     states: {
-      Work: { type: "agent", agent: { model: "test-model" }, prompt: "work", next: "Gate" },
+      Work: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "work",
+        next: "Gate",
+      },
       Gate: { type: "script", file: "gate.ts", next: EXIT },
     },
   };
@@ -1519,7 +1596,13 @@ test("hybrid payload: flat claim plus nested output survives to handoff.output",
   const workflow: WorkflowDef = {
     initial: "Verify",
     states: {
-      Verify: { type: "agent", agent: { model: "test-model" }, prompt: "verify", next: "Gate" },
+      Verify: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "verify",
+        next: "Gate",
+      },
       Gate: { type: "script", file: "gate.ts", next: EXIT },
     },
   };
@@ -1551,7 +1634,13 @@ test("envelope results (event present) are passed through untouched", async () =
   const workflow: WorkflowDef = {
     initial: "Work",
     states: {
-      Work: { type: "agent", agent: { model: "test-model" }, prompt: "work", on: { done: "Gate" } },
+      Work: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "work",
+        on: { done: "Gate" },
+      },
       Gate: { type: "script", file: "gate.ts", next: EXIT },
     },
   };
@@ -1615,12 +1704,19 @@ test("dispatches each state to the runner it resolves to, with that state's agen
     states: {
       Plan: {
         type: "agent",
+        outputType: okOutputType,
         prompt: "plan",
         runner: "other",
         agent: { model: "model-a" },
         next: "Build",
       },
-      Build: { type: "agent", prompt: "build", agent: { model: "model-b" }, next: EXIT },
+      Build: {
+        type: "agent",
+        outputType: okOutputType,
+        prompt: "build",
+        agent: { model: "model-b" },
+        next: EXIT,
+      },
     },
   };
   const calls: Parameters<typeof recordingRunner>[1] = [];
@@ -1644,6 +1740,7 @@ test("a workflow whose agent states all name a runner needs no agentRunner", asy
     states: {
       Plan: {
         type: "agent",
+        outputType: okOutputType,
         agent: { model: "test-model" },
         prompt: "plan",
         runner: "other",
@@ -1663,6 +1760,7 @@ test.each(["typo", "toString"])("runner %p never falls back to the default", asy
     states: {
       Plan: {
         type: "agent",
+        outputType: okOutputType,
         agent: { model: "test-model" },
         prompt: "plan",
         runner: name,
@@ -1692,9 +1790,16 @@ test("an unknown runner on a later state crashes before the first dispatch", asy
   const workflow: WorkflowDef = {
     initial: "Plan",
     states: {
-      Plan: { type: "agent", agent: { model: "test-model" }, prompt: "p", next: "Build" },
+      Plan: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "p",
+        next: "Build",
+      },
       Build: {
         type: "agent",
+        outputType: okOutputType,
         agent: { model: "test-model" },
         prompt: "p",
         runner: "typo",
@@ -1723,13 +1828,21 @@ test("without a default runner, a state naming none crashes before any dispatch"
     states: {
       Plan: {
         type: "agent",
+        outputType: okOutputType,
         agent: { model: "test-model" },
         prompt: "p",
         runner: "other",
         retries: 2,
         next: "Build",
       },
-      Build: { type: "agent", agent: { model: "test-model" }, prompt: "p", retries: 2, next: EXIT },
+      Build: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "p",
+        retries: 2,
+        next: EXIT,
+      },
     },
   };
   const calls: Parameters<typeof recordingRunner>[1] = [];
@@ -1753,15 +1866,17 @@ test("merges the workflow's agent bag under default-runner states only, without 
     initial: "Inherit",
     agent: shared,
     states: {
-      Inherit: { type: "agent", prompt: "p", next: "Override" },
+      Inherit: { type: "agent", outputType: okOutputType, prompt: "p", next: "Override" },
       Override: {
         type: "agent",
+        outputType: okOutputType,
         prompt: "p",
         agent: { model: "own-model", extra: { b: 2 } },
         next: "Named",
       },
       Named: {
         type: "agent",
+        outputType: okOutputType,
         prompt: "p",
         runner: "same",
         agent: { model: "named-model" },
@@ -1769,7 +1884,13 @@ test("merges the workflow's agent bag under default-runner states only, without 
       },
     },
   };
-  const before = structuredClone(workflow);
+  // structuredClone cannot carry outputType's safeParse function — the one
+  // function every agent leaf now declares. Serialize with functions stubbed
+  // instead: the assertion is about def.agent mutation, and any other change
+  // to the def still changes the string.
+  const snapshot = (value: unknown) =>
+    JSON.stringify(value, (_key, v) => (typeof v === "function" ? "fn" : v));
+  const before = snapshot(workflow);
   const calls: Parameters<typeof recordingRunner>[1] = [];
   // The named runner is the very same object as the default one.
   const runner = recordingRunner("same", calls);
@@ -1782,7 +1903,7 @@ test("merges the workflow's agent bag under default-runner states only, without 
     { model: "own-model", auto: true, extra: { b: 2 } },
     { model: "named-model" },
   ]);
-  expect(workflow).toStrictEqual(before);
+  expect(snapshot(workflow)).toBe(before);
 });
 
 test("a runner writing to its def.agent reaches neither the workflow nor the next attempt", async () => {
@@ -1792,6 +1913,7 @@ test("a runner writing to its def.agent reaches neither the workflow nor the nex
     states: {
       Plan: {
         type: "agent",
+        outputType: okOutputType,
         prompt: "p",
         runner: "other",
         agent: { model: "own" },
@@ -1823,12 +1945,19 @@ test("a session id from one runner never reaches the next state's runner", async
     states: {
       Plan: {
         type: "agent",
+        outputType: okOutputType,
         agent: { model: "test-model" },
         prompt: "p",
         runner: "first",
         next: "Build",
       },
-      Build: { type: "agent", agent: { model: "test-model" }, prompt: "p", next: EXIT },
+      Build: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "p",
+        next: EXIT,
+      },
     },
   };
   const calls: Parameters<typeof recordingRunner>[1] = [];
@@ -1851,8 +1980,21 @@ test.each([undefined, "", 7])("a model of %p crashes before any dispatch", async
   const workflow: WorkflowDef = {
     initial: "Plan",
     states: {
-      Plan: { type: "agent", agent: { model: "test-model" }, prompt: "p", next: "Build" },
-      Build: { type: "agent", agent: { model }, prompt: "p", retries: 2, next: EXIT },
+      Plan: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "p",
+        next: "Build",
+      },
+      Build: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model },
+        prompt: "p",
+        retries: 2,
+        next: EXIT,
+      },
     },
   };
   const calls: Parameters<typeof recordingRunner>[1] = [];
@@ -1872,8 +2014,8 @@ test("the default bag's model satisfies default-runner states only", async () =>
     initial: "Plan",
     agent: { model: "default-model" },
     states: {
-      Plan: { type: "agent", prompt: "p", next: "Build" },
-      Build: { type: "agent", prompt: "p", runner: "other", next: EXIT },
+      Plan: { type: "agent", outputType: okOutputType, prompt: "p", next: "Build" },
+      Build: { type: "agent", outputType: okOutputType, prompt: "p", runner: "other", next: EXIT },
     },
   };
   const calls: Parameters<typeof recordingRunner>[1] = [];
@@ -1893,9 +2035,23 @@ test("every running status of an agent dispatch records the selected runner and 
   const workflow: WorkflowDef = {
     initial: "Default",
     states: {
-      Default: { type: "agent", agent, prompt: "p", next: "Named" },
-      Named: { type: "agent", agent, prompt: "p", runner: "claude", next: "Kindless" },
-      Kindless: { type: "agent", agent, prompt: "p", runner: "custom", next: "BareDefault" },
+      Default: { type: "agent", outputType: okOutputType, agent, prompt: "p", next: "Named" },
+      Named: {
+        type: "agent",
+        outputType: okOutputType,
+        agent,
+        prompt: "p",
+        runner: "claude",
+        next: "Kindless",
+      },
+      Kindless: {
+        type: "agent",
+        outputType: okOutputType,
+        agent,
+        prompt: "p",
+        runner: "custom",
+        next: "BareDefault",
+      },
       BareDefault: { type: "script", file: "a.ts", next: EXIT },
     },
   };

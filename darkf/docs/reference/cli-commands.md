@@ -93,6 +93,8 @@ graph structure validates. Structure includes, for each agent state:
 - its `runner` is a key of `agentRunners`
 - without a `runner`, the module exports `agentRunner`
 - its effective `agent` bag has a non-empty string `model`
+- it declares a usable `outputType` — an object with a `safeParse`
+  method — naming the schema of its handoff output (`missing-output-type`)
 
 A runner can also report models it does not recognize, as `warn agent models`
 lines. Warnings never change the exit code. `opencodeRunner` compares against

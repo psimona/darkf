@@ -1,5 +1,13 @@
 import { DONE, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
 import { opencodeRunner } from "@psimona/darkf/src/kit/agents/opencode.ts";
+import {
+  documentOutput,
+  feedbackOutput,
+  fixOutput,
+  implementOutput,
+  planOutput,
+  reviewOutput,
+} from "./output-types.ts";
 
 // dev-loop — begin → PlanPhase{plan → validate} → (dispatch →
 // Task{implement → test → [fix → test]* → review → mark done})* →
@@ -98,8 +106,8 @@ import { opencodeRunner } from "@psimona/darkf/src/kit/agents/opencode.ts";
 export const agentRunner = opencodeRunner;
 
 const MODEL = "zai-coding-plan/glm-5.3-flash";
-const RUN_DATE = "2026-11-19";
-const FEATURE = "opencode-overlay-tiles";
+const RUN_DATE = "2026-12-03";
+const FEATURE = "mandatory-agent-output-types";
 
 export const workflow: WorkflowDef = {
   initial: "Begin",
@@ -119,6 +127,7 @@ export const workflow: WorkflowDef = {
       states: {
         Plan: {
           type: "agent",
+          outputType: planOutput,
           agent: { model: MODEL },
           retries: 1,
           prompt: `You are planning the ${FEATURE} run. Do not write or modify any code.
@@ -161,6 +170,7 @@ Finish with event "planned". If the contract is missing, contradictory, or too v
       states: {
         Implement: {
           type: "agent",
+          outputType: implementOutput,
           agent: { model: MODEL },
           retries: 1,
           prompt: `Implement exactly the one task you were handed for the ${FEATURE} feature — see "Input from the previous step" below for its id, title, and which requirements it satisfies. Nothing else.
@@ -182,6 +192,7 @@ Finish with event "implemented". If the task cannot be implemented as specified,
         },
         Fix: {
           type: "agent",
+          outputType: fixOutput,
           agent: { model: MODEL },
           retries: 1,
           prompt: `You are repairing the ${FEATURE} implementation after a failed gate.
@@ -193,6 +204,7 @@ Finish with event "fixed". If the failure exposes a spec defect you cannot resol
         },
         Review: {
           type: "agent",
+          outputType: reviewOutput,
           agent: { model: MODEL },
           retries: 1,
           prompt: `You are an independent reviewer. Do not modify any files.
@@ -218,6 +230,7 @@ Finish with event "approved" or event "changes_requested".`,
     },
     Document: {
       type: "agent",
+      outputType: documentOutput,
       agent: { model: MODEL },
       retries: 1,
       prompt: `You are updating user-facing documentation for the ${FEATURE} feature, after every task in its plan was implemented and independently reviewed. Do not modify code or tests.
@@ -245,6 +258,7 @@ If nothing user-facing changed and no doc drifted, finish with event "skipped" a
     },
     Feedback: {
       type: "agent",
+      outputType: feedbackOutput,
       agent: { model: MODEL },
       retries: 1,
       prompt: `Write the run retrospective for the ${FEATURE} dev-loop run, in the style of a post-run feedback note.

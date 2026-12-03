@@ -54,6 +54,7 @@ flowchart LR
 // workflow.ts
 import { EXIT, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
 import { claudeCodeRunner } from "@psimona/darkf/src/kit/agents/claude-code.ts";
+import { writeOutput } from "./output-types.ts";
 
 export const agentRunner = claudeCodeRunner;
 
@@ -63,6 +64,7 @@ export const workflow: WorkflowDef = {
   states: {
     Write: {
       type: "agent",
+      outputType: writeOutput,
       prompt:
         "Add a haiku about darkf to README.md, wrapped in HTML comments " +
         "<!-- haiku:start --> and <!-- haiku:end --> on their own lines, " +
@@ -78,6 +80,23 @@ export const workflow: WorkflowDef = {
     },
   },
 };
+```
+
+Every agent leaf must declare an `outputType` — the schema of its
+handoff output. `darkf validate` rejects the workflow without one
+(`missing-output-type`), and a run crashes `invalid-workflow` before the
+first dispatch. The declaration lives in its own file, built from a Zod
+schema with `zodOutputType()`:
+
+```ts
+// output-types.ts
+import { zodOutputType } from "@psimona/darkf/src/kit/validation/zod.ts";
+import { z } from "zod";
+
+// Check judges the README by reading the file from disk, not the handoff
+// output. The declaration stays permissive — the rule guarantees a
+// declaration, not a good one.
+export const writeOutput = zodOutputType(z.unknown());
 ```
 
 `check.ts` is plain code — no LLM involved in deciding whether the job is

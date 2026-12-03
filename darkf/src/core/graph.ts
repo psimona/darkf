@@ -65,7 +65,8 @@ export type WorkflowValidationError =
   | { kind: "dead-end-leaf"; state: string }
   | { kind: "unknown-runner"; state: string; runner: string; known: string[] }
   | { kind: "missing-runner"; state: string }
-  | { kind: "missing-model"; state: string };
+  | { kind: "missing-model"; state: string }
+  | { kind: "missing-output-type"; state: string };
 
 /** The runners a workflow has available, as names only — `core` never sees the objects. */
 export interface AvailableRunners {
@@ -93,8 +94,9 @@ export function effectiveAgent(
  * second, cheap pass over the same flat `Map` `buildRegistry` produced, not
  * a second tree-walk. Collects every problem found; never stops at the
  * first. `DONE`/`FAILED` are valid targets only for a leaf's `on`/`next`,
- * never for any `initial` (composite or top-level). Without `runners`, the
- * runner checks are skipped.
+ * never for any `initial` (composite or top-level). Every agent leaf must
+ * declare an `outputType` (docs/specs/mandatory-agent-output-types/). Without
+ * `runners`, the runner checks are skipped.
  */
 export function validateWorkflow(
   registry: Map<string, RegistryEntry>,
@@ -133,6 +135,14 @@ export function validateWorkflow(
       const { model } = effectiveAgent(def, workflow.agent);
       if (typeof model !== "string" || model === "") {
         errors.push({ kind: "missing-model", state: id });
+      }
+      const { outputType } = def;
+      if (
+        typeof outputType !== "object" ||
+        outputType === null ||
+        typeof outputType.safeParse !== "function"
+      ) {
+        errors.push({ kind: "missing-output-type", state: id });
       }
     }
 

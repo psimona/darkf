@@ -37,6 +37,7 @@ in memory.
 // workflow.ts
 import { EXIT, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
 import { claudeCodeRunner } from "../../src/kit/agents/claude-code.ts";
+import { workOutput } from "./output-types.ts";
 
 export const agentRunner = claudeCodeRunner;
 
@@ -51,6 +52,7 @@ export const workflow: WorkflowDef = {
     },
     Work: {
       type: "agent",
+      outputType: workOutput,
       prompt:
         'Do the task named in the handoff\'s "title" field: append one ' +
         "sentence to notes.md describing what you did, creating the file " +
@@ -64,6 +66,19 @@ export const workflow: WorkflowDef = {
     },
   },
 };
+```
+
+`Work` is an agent state, so it needs an `outputType` — every agent leaf
+does; `darkf validate` rejects the workflow without one. `Record` reads
+`tasks.json` from disk, not the handoff, so the declaration stays
+permissive on purpose:
+
+```ts
+// output-types.ts
+import { zodOutputType } from "@psimona/darkf/src/kit/validation/zod.ts";
+import { z } from "zod";
+
+export const workOutput = zodOutputType(z.unknown());
 ```
 
 `next.ts` and `record.ts` are the only two places that touch `tasks.json`,

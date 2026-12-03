@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
+import { okOutputType } from "../test/ok-output.ts";
 import { buildRegistry, validateWorkflow } from "./graph.ts";
-import { DONE, EXIT, FAILED, type WorkflowDef } from "./types.ts";
+import { DONE, EXIT, FAILED, type OutputSchema, type WorkflowDef } from "./types.ts";
 
 function registryFor(workflow: WorkflowDef) {
   return buildRegistry(workflow);
@@ -11,7 +12,13 @@ test("reports no errors for a well-formed workflow", () => {
     initial: "A",
     states: {
       A: { type: "script", file: "a.ts", next: "B" },
-      B: { type: "agent", agent: { model: "m" }, prompt: "b", on: { ok: DONE, bad: FAILED } },
+      B: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "m" },
+        prompt: "b",
+        on: { ok: DONE, bad: FAILED },
+      },
     },
   };
 
@@ -177,11 +184,24 @@ const runnerWorkflow: WorkflowDef = {
     Group: {
       initial: "Named",
       states: {
-        Named: { type: "agent", agent: { model: "m" }, prompt: "p", runner: "other", next: "Bare" },
+        Named: {
+          type: "agent",
+          outputType: okOutputType,
+          agent: { model: "m" },
+          prompt: "p",
+          runner: "other",
+          next: "Bare",
+        },
       },
       next: DONE,
     },
-    Bare: { type: "agent", agent: { model: "m" }, prompt: "p", next: "Script" },
+    Bare: {
+      type: "agent",
+      outputType: okOutputType,
+      agent: { model: "m" },
+      prompt: "p",
+      next: "Script",
+    },
     Script: { type: "script", file: "a.ts", next: DONE },
   },
 };
@@ -208,7 +228,14 @@ test("needs no default when every agent state names a registered runner", () => 
   const workflow: WorkflowDef = {
     initial: "A",
     states: {
-      A: { type: "agent", agent: { model: "m" }, prompt: "p", runner: "other", next: DONE },
+      A: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "m" },
+        prompt: "p",
+        runner: "other",
+        next: DONE,
+      },
     },
   };
 
@@ -219,7 +246,14 @@ test("reports an inherited object key such as toString as unknown", () => {
   const workflow: WorkflowDef = {
     initial: "A",
     states: {
-      A: { type: "agent", agent: { model: "m" }, prompt: "p", runner: "toString", next: DONE },
+      A: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "m" },
+        prompt: "p",
+        runner: "toString",
+        next: DONE,
+      },
     },
   };
 
@@ -242,12 +276,30 @@ test("flags every agent state without a non-empty string model, ignoring scripts
     states: {
       Group: {
         initial: "Bare",
-        states: { Bare: { type: "agent", prompt: "p", next: "Empty" } },
+        states: { Bare: { type: "agent", outputType: okOutputType, prompt: "p", next: "Empty" } },
         next: DONE,
       },
-      Empty: { type: "agent", prompt: "p", agent: { model: "" }, next: "NotString" },
-      NotString: { type: "agent", prompt: "p", agent: { model: 7 }, next: "Pinned" },
-      Pinned: { type: "agent", prompt: "p", agent: { model: "m" }, next: "Script" },
+      Empty: {
+        type: "agent",
+        outputType: okOutputType,
+        prompt: "p",
+        agent: { model: "" },
+        next: "NotString",
+      },
+      NotString: {
+        type: "agent",
+        outputType: okOutputType,
+        prompt: "p",
+        agent: { model: 7 },
+        next: "Pinned",
+      },
+      Pinned: {
+        type: "agent",
+        outputType: okOutputType,
+        prompt: "p",
+        agent: { model: "m" },
+        next: "Script",
+      },
       Script: { type: "script", file: "a.ts", next: DONE },
     },
   };
@@ -264,14 +316,103 @@ test("takes the model from the default bag for default-runner states only", () =
     initial: "Inherit",
     agent: { model: "m" },
     states: {
-      Inherit: { type: "agent", prompt: "p", agent: { auto: true }, next: "Cleared" },
-      Cleared: { type: "agent", prompt: "p", agent: { model: undefined }, next: "Named" },
-      Named: { type: "agent", prompt: "p", runner: "other", next: DONE },
+      Inherit: {
+        type: "agent",
+        outputType: okOutputType,
+        prompt: "p",
+        agent: { auto: true },
+        next: "Cleared",
+      },
+      Cleared: {
+        type: "agent",
+        outputType: okOutputType,
+        prompt: "p",
+        agent: { model: undefined },
+        next: "Named",
+      },
+      Named: { type: "agent", outputType: okOutputType, prompt: "p", runner: "other", next: DONE },
     },
   };
 
   expect(modelErrors(workflow)).toEqual([
     { kind: "missing-model", state: "Cleared" },
     { kind: "missing-model", state: "Named" },
+  ]);
+});
+
+// --- mandatory outputType on agent leaves (docs/specs/mandatory-agent-output-types/) ---
+
+function outputTypeErrors(workflow: WorkflowDef) {
+  return validateWorkflow(registryFor(workflow), workflow);
+}
+
+test("flags an agent leaf without an outputType, ignoring scripts", () => {
+  const workflow: WorkflowDef = {
+    initial: "Script",
+    states: {
+      Script: { type: "script", file: "a.ts", next: "Bare" },
+      Bare: { type: "agent", agent: { model: "m" }, prompt: "p", next: DONE },
+    },
+  };
+
+  expect(outputTypeErrors(workflow)).toEqual([{ kind: "missing-output-type", state: "Bare" }]);
+});
+
+test("flags an outputType that is not an object with a safeParse function", () => {
+  const malformed = (value: unknown) => value as OutputSchema;
+  const workflow: WorkflowDef = {
+    initial: "NotAnObject",
+    states: {
+      NotAnObject: {
+        type: "agent",
+        agent: { model: "m" },
+        prompt: "p",
+        outputType: malformed("schema"),
+        next: "NoSafeParse",
+      },
+      NoSafeParse: {
+        type: "agent",
+        agent: { model: "m" },
+        prompt: "p",
+        outputType: malformed({}),
+        next: DONE,
+      },
+    },
+  };
+
+  expect(outputTypeErrors(workflow)).toEqual([
+    { kind: "missing-output-type", state: "NotAnObject" },
+    { kind: "missing-output-type", state: "NoSafeParse" },
+  ]);
+});
+
+test("flags an agent leaf nested in a composite", () => {
+  const workflow: WorkflowDef = {
+    initial: "Outer",
+    states: {
+      Outer: {
+        initial: "Bare",
+        states: { Bare: { type: "agent", agent: { model: "m" }, prompt: "p", next: DONE } },
+        next: DONE,
+      },
+    },
+  };
+
+  expect(outputTypeErrors(workflow)).toEqual([{ kind: "missing-output-type", state: "Bare" }]);
+});
+
+test("collects every agent leaf without an outputType in one pass", () => {
+  const workflow: WorkflowDef = {
+    initial: "A",
+    states: {
+      A: { type: "agent", agent: { model: "m" }, prompt: "p", next: "B" },
+      B: { type: "agent", agent: { model: "m" }, prompt: "p", next: "Script" },
+      Script: { type: "script", file: "a.ts", next: DONE },
+    },
+  };
+
+  expect(outputTypeErrors(workflow)).toEqual([
+    { kind: "missing-output-type", state: "A" },
+    { kind: "missing-output-type", state: "B" },
   ]);
 });

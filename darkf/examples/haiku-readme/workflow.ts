@@ -1,4 +1,5 @@
 import { type AgentRunner, DONE, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
+import { planOutput, reviewOutput } from "./output-types.ts";
 
 let reviewCalls = 0;
 
@@ -18,6 +19,7 @@ export const workflow: WorkflowDef = {
   states: {
     Plan: {
       type: "agent",
+      outputType: planOutput,
       // The goal is a durable fact about this workflow, not per-run data —
       // it belongs in the prompt an author wrote, not in a data channel.
       prompt: "Plan the change needed to add a haiku to the README.",
@@ -36,6 +38,7 @@ export const workflow: WorkflowDef = {
     },
     Review: {
       type: "agent",
+      outputType: reviewOutput,
       prompt: "Review the implementation against the goal.",
       on: { done: DONE, changes_requested: "Write" },
     },

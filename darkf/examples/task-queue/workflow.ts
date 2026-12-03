@@ -1,5 +1,6 @@
 import { DONE, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
 import { claudeCodeRunner } from "@psimona/darkf/src/kit/agents/claude-code.ts";
+import { workOutput } from "./output-types.ts";
 
 // The durable-queue version of the Next/Work/Record loop: article-classifier
 // (../article-classifier) tracks its queue in in-memory module state, fine
@@ -19,6 +20,7 @@ export const workflow: WorkflowDef = {
     },
     Work: {
       type: "agent",
+      outputType: workOutput,
       prompt:
         'Do the task named in the handoff\'s "title" field: append one ' +
         "sentence to notes.md describing what you did, creating the file " +

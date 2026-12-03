@@ -248,6 +248,8 @@ function describeValidationError(err: WorkflowValidationError): string {
       return `"${err.state}": names no runner and the workflow has no default agentRunner`;
     case "missing-model":
       return `"${err.state}": no model, pin agent: { model } on the state or, without a runner, on the workflow`;
+    case "missing-output-type":
+      return `"${err.state}": agent leaf has no outputType — declare the schema of its handoff output (OutputSchema, see output-validation)`;
   }
 }
 

@@ -184,7 +184,7 @@ test("validate inherits the workflow checks: happy path, same lines, exit 0", as
   const dir = writeFixture(
     env,
     "happy",
-    `A: { type: "agent", agent: { model: "claude-test-model" }, prompt: "p", on: { done: EXIT } }`,
+    `A: { type: "agent", agent: { model: "claude-test-model" }, prompt: "p", outputType: { safeParse: () => ({ success: true }) }, on: { done: EXIT } }`,
   );
 
   const res = await runCli(["validate", dir], env);
@@ -206,7 +206,7 @@ test("validate reports unresolved targets", async () => {
   const dir = writeFixture(
     env,
     "unresolved",
-    `A: { type: "agent", agent: { model: "claude-test-model" }, prompt: "p", on: { done: "nope" } }`,
+    `A: { type: "agent", agent: { model: "claude-test-model" }, prompt: "p", outputType: { safeParse: () => ({ success: true }) }, on: { done: "nope" } }`,
   );
   const res = await runCli(["validate", dir], env);
   expect(lines(res.stdout)).toContain('FAIL workflow structure — A -> "nope": no such state');
@@ -218,7 +218,7 @@ test("validate reports an agent state with no model, and accepts the workflow de
   const bare = writeFixture(
     env,
     "no-model",
-    `A: { type: "agent", prompt: "p", on: { done: EXIT } }`,
+    `A: { type: "agent", prompt: "p", outputType: { safeParse: () => ({ success: true }) }, on: { done: EXIT } }`,
   );
 
   const res = await runCli(["validate", bare], env);
@@ -231,7 +231,7 @@ test("validate reports an agent state with no model, and accepts the workflow de
   const defaulted = writeFixture(
     env,
     "default-model",
-    `A: { type: "agent", prompt: "p", on: { done: EXIT } }`,
+    `A: { type: "agent", prompt: "p", outputType: { safeParse: () => ({ success: true }) }, on: { done: EXIT } }`,
     `agent: { model: "claude-test-model" },`,
   );
   expect((await runCli(["validate", defaulted], env)).code).toBe(0);
@@ -254,7 +254,7 @@ function writeRunnerFixture(env: Env, name: string, exports: string, states: str
 
 function agentState(runner?: string, next = "EXIT"): string {
   const selected = runner === undefined ? "" : `runner: "${runner}", `;
-  return `{ type: "agent", ${selected}agent: { model: "claude-test-model" }, prompt: "p", next: ${next} }`;
+  return `{ type: "agent", ${selected}agent: { model: "claude-test-model" }, prompt: "p", outputType: { safeParse: () => ({ success: true }) }, next: ${next} }`;
 }
 
 test("validate reports an unknown runner name with the state and the known names", async () => {
@@ -345,7 +345,7 @@ function fakeOpencode(script: string): Record<string, string> {
 
 function writeModelFixture(env: Env): string {
   const state = (model: string, next: string, runner = "") =>
-    `{ type: "agent", ${runner}agent: { model: "${model}" }, prompt: "p", next: ${next} }`;
+    `{ type: "agent", ${runner}agent: { model: "${model}" }, prompt: "p", outputType: { safeParse: () => ({ success: true }) }, next: ${next} }`;
   return writeRunnerFixture(
     env,
     "models",
@@ -412,7 +412,7 @@ test("validate reports dead-end leaves", async () => {
   const dir = writeFixture(
     env,
     "dead-end",
-    `A: { type: "agent", agent: { model: "claude-test-model" }, prompt: "p" }`,
+    `A: { type: "agent", agent: { model: "claude-test-model" }, prompt: "p", outputType: { safeParse: () => ({ success: true }) } }`,
   );
   const res = await runCli(["validate", dir], env);
   expect(lines(res.stdout)).toContain('FAIL workflow structure — "A": dead end, no on/next');
@@ -466,7 +466,7 @@ test("validate does not check skills — stale copies never touch its verdict", 
   const dir = writeFixture(
     env,
     "happy",
-    `A: { type: "agent", agent: { model: "claude-test-model" }, prompt: "p", on: { done: EXIT } }`,
+    `A: { type: "agent", agent: { model: "claude-test-model" }, prompt: "p", outputType: { safeParse: () => ({ success: true }) }, on: { done: EXIT } }`,
   );
 
   const res = await runCli(["validate", dir], env);

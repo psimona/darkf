@@ -69,7 +69,11 @@ artifacts. No in-memory visit map of its own required.
 ## What's needed, what's handled
 
 Your own code decides, every single time, what belongs in `output` for
-the next node to see. darkf never infers this. A value not re-emitted
+the next node to see. darkf never infers this. For an agent leaf, the
+shape you decided on is declared up front as the state's `outputType` —
+required, checked by `darkf validate` — so the next node can read
+`handoff.output` as that schema's type instead of guessing; see
+[Node types](../node-types/). A value not re-emitted
 this hop simply isn't there next hop — even a value the node itself
 just received.
 

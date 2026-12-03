@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.0
+
+### Breaking: every agent state needs an `outputType`
+
+An agent state with no `outputType` now fails `darkf validate` and `run()` with
+`missing-output-type`, before any dispatch. The check also fails an
+`outputType` that has no `safeParse` function. Script states are unchanged.
+Declare the shape of the handoff output on each agent state, for example with
+`zodOutputType(schema)`. A shape mismatch then becomes a same-session
+correction instead of a full re-dispatch. The bundled `darkf-writing-workflows`
+skill no longer teaches scanning candidate claim shapes; run `darkf setup` to
+update an installed copy.
+
 ## 0.8.2
 
 ### Fixed

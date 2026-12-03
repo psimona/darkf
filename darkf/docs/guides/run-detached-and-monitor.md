@@ -69,7 +69,8 @@ bunx darkf validate my-workflow
 
 Checks that the workflow resolves, that `workflow.ts` loads and exports
 `workflow`, that the state graph is sound, and that every agent state
-resolves to a runner and a model. For the machine side, run `bunx darkf doctor`: the `claude` and `opencode` binaries on
+resolves to a runner and a model and declares an `outputType` for its
+handoff output. For the machine side, run `bunx darkf doctor`: the `claude` and `opencode` binaries on
 `PATH`, and that you're not accidentally running from inside the darkf
 checkout itself (a workflow's agent runner uses the invocation `cwd` as
 its working directory — a common mistake when first wiring a workflow

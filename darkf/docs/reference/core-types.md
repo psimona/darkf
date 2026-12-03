@@ -20,7 +20,7 @@ export interface AgentStateDef {
   prompt: string;
   agent?: Record<string, unknown>;
   runner?: string; // key into the workflow's `agentRunners`; absent: the default `agentRunner`
-  outputType?: OutputSchema; // checks result.output, before `validate` runs
+  outputType?: OutputSchema; // checks result.output, before `validate` runs; required by validateWorkflow — an agent leaf without a usable one is rejected (missing-output-type)
   on?: Record<string, string>;
   next?: string;
   retries?: number;
@@ -106,7 +106,18 @@ export type CrashReason =
   | { kind: "unresolved-target"; from: string; target: string }
   | { kind: "duplicate-id"; id: string }
   | { kind: "max-steps"; steps: number; state: string }
-  | { kind: "cycle-limit"; composite: string; cycles: number };
+  | { kind: "cycle-limit"; composite: string; cycles: number }
+  | { kind: "invalid-workflow"; errors: WorkflowValidationError[] };
+
+// from graph.ts — the problems `validateWorkflow` collects, one per state
+export type WorkflowValidationError =
+  | { kind: "unresolved-target"; from: string | null; target: string }
+  | { kind: "initial-cycle"; cycle: string[] }
+  | { kind: "dead-end-leaf"; state: string }
+  | { kind: "unknown-runner"; state: string; runner: string; known: string[] }
+  | { kind: "missing-runner"; state: string }
+  | { kind: "missing-model"; state: string }
+  | { kind: "missing-output-type"; state: string };
 
 export interface StepTrace {
   state: string;
@@ -133,6 +144,10 @@ export interface RunResult {
 On a `running` agent dispatch, `runner` is the name the state selected
 (absent for the default runner) and `runnerKind` is the resolved runner's
 `kind` (absent when it declares none). Script dispatches carry neither.
+
+An `invalid-workflow` crash means `validateWorkflow` rejected the
+workflow before the first dispatch — see [Failure
+modes](../../concepts/failure-modes/) for when that happens.
 
 The runner objects are not part of a `WorkflowDef`. A workflow module
 exports them, and `run()` takes them as `RunOptions.agentRunner` (the

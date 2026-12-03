@@ -13,8 +13,14 @@ const pkgDir = resolve(import.meta.dir, "..", "..");
 
 test("tarball smoke: allowlist ships the runtime dirs and the installed CLI works", async () => {
   const npm = Bun.which("npm");
-  if (!npm) {
-    console.warn("npm not on PATH — skipping tarball smoke test");
+  // Some boxes carry an npm shim that only forwards run/test/build to bun
+  // (node/npm not installed). The smoke test needs a real `npm pack`, so a
+  // shim that cannot even report a version skips it, same as no npm.
+  const probe = npm
+    ? Bun.spawnSync([npm, "--version"], { stdout: "pipe", stderr: "pipe" })
+    : undefined;
+  if (!npm || probe?.exitCode !== 0) {
+    console.warn("npm not usable — skipping tarball smoke test");
     return;
   }
 

@@ -32,7 +32,7 @@ export interface AgentStateDef {
   prompt: string;
   agent?: Record<string, unknown>;
   runner?: string;
-  outputType?: OutputSchema;
+  outputType?: OutputSchema; // optional to the compiler; required by validateWorkflow
   on?: Record<string, string>;
   next?: string;
   retries?: number;
@@ -55,10 +55,10 @@ export interface AgentStateDef {
 | `timeoutMs` | No | 1 hour | Ceiling on a single dispatch attempt. Exceeding it is a `timeout` crash, consuming a retry attempt like any other. |
 | `usageLimitRetryMs` | No | 30 minutes | Interval between re-probes after a dispatch fails on the provider's usage limit. The wait runs outside `timeoutMs` — each re-probe starts with a fresh per-attempt budget — and consumes no retry attempt. |
 | `usageLimitMaxWaitMs` | No | 24 hours | Total wait budget per node visit for usage-limit backoff. Spending it crashes the run with a `usage-limit` crash — see [Failure modes](../failure-modes/). |
-| `outputType` | No | — | Shape check on the reply's `output`, run before `validate`. Any object with a `safeParse(value)` method returning `{ success: true }` or `{ success: false, message }` — build one from a Zod schema with `zodOutputType()` (`src/kit/validation/zod.ts`) and import only that built value, never Zod itself. Agent leaves only — an agent's `output` comes from text an LLM wrote, a script's from code you already control. A failure rejects the dispatch exactly like a failed `validate` — see [Failure modes](../failure-modes/). |
+| `outputType` | Yes | — | Shape check on the reply's `output`, run before `validate`. Any object with a `safeParse(value)` method returning `{ success: true }` or `{ success: false, message }` — build one from a Zod schema with `zodOutputType()` (`src/kit/validation/zod.ts`) and import only that built value, never Zod itself. Required with a validation error: `validateWorkflow` rejects an agent leaf without a usable `outputType` as `missing-output-type`, so `darkf validate` fails and a run crashes `invalid-workflow` before the first dispatch — even though the TypeScript field stays optional. Agent leaves only — an agent's `output` comes from text an LLM wrote, a script's from code you already control. A failure rejects the dispatch exactly like a failed `validate` — see [Failure modes](../failure-modes/). |
 | `validate` | No | — | `(result, handoff) => string \| undefined`, run after the reply already parses as a well-formed `NodeResult` — and after `outputType`, when set. Return a string to reject it as `validation-failed`, or `undefined` to accept. A rejection nudges before it retries — up to three corrective prompts in the live session, none costing a retry — then falls back to a fresh attempt like any crash; see [Failure modes](../failure-modes/). |
 
-A workflow author must always supply `prompt`, and a `model` — in the state's own `agent` bag or, for a state with no `runner`, in `WorkflowDef.agent`. Everything else is safe to omit.
+A workflow author must always supply `prompt`, a `model` — in the state's own `agent` bag or, for a state with no `runner`, in `WorkflowDef.agent` — and an `outputType` declaring the shape of the handoff output. Everything else is safe to omit.
 
 ## Script
 
@@ -87,7 +87,7 @@ export interface ScriptStateDef {
 | `usageLimitRetryMs` / `usageLimitMaxWaitMs` | No | 30 min / 24 h | Present on both leaf kinds, but only a failure classified as `usage-limit` starts a wait — only `opencodeRunner` does that classification (`claudeCodeRunner` does not, so its quota failures are `runner-error`), and a script's own throws are `runner-error`. A script that calls an LLM itself owns its error handling. |
 | `validate` | No | — | Same contract as the agent case, minus the nudging — a script has no session to resume, so a rejection spends a retry attempt directly. Rarely needed, since a script's own result is usually correct by construction — but useful for confirming a side effect (a file actually got written) before the dispatch counts as done. |
 
-`type` and `file` are the only two a script state can't do without. Both leaf kinds leave every other field optional.
+`type` and `file` are the only two a script state can't do without — a script leaves every other field optional. An agent state additionally requires `prompt` and an `outputType`, as the agent table above shows.
 
 ## Composite
 
@@ -120,6 +120,7 @@ a top-level state. `Implement` is nested inside `Fix`. `Review`'s
 
 ```ts
 // darkf/workflows/series-ordering/workflow.ts (prompts and retries omitted)
+import { implementOutput, reviewOutput } from "./output-types.ts";
 export const workflow: WorkflowDef = {
   initial: "Fix",
   agent: { model: "claude-sonnet-5-5" },
@@ -128,12 +129,13 @@ export const workflow: WorkflowDef = {
       initial: "Implement",
       maxCycles: 8,
       states: {
-        Implement: { type: "agent", on: { implemented: "Verify", blocked: DONE, disputed: DONE } },
+        Implement: { type: "agent", outputType: implementOutput, on: { implemented: "Verify", blocked: DONE, disputed: DONE } },
         Verify: { type: "script", file: "verify.ts", on: { green: "Review", red: "Implement" } },
       },
     },
     Review: {
       type: "agent",
+      outputType: reviewOutput,
       on: { done: DONE, changes_requested: "Implement" },
     },
   },

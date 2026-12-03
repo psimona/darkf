@@ -31,7 +31,7 @@ all of them are required:
 | `running` | `runner` | No | The runner name an agent state selected. Absent for the default runner and for script dispatches. |
 | `running` | `runnerKind` | No | The resolved agent runner's `kind`. Absent when it declares none, and for script dispatches. |
 | `running` | `limitBackoff` | No | Present only while the engine is waiting out a provider usage limit — which probe this is, when the next one fires, and the total waited so far. |
-| `crashed` | `reason` | Yes | A `CrashReason` — which of the ten shapes below. |
+| `crashed` | `reason` | Yes | A `CrashReason` — which of the eleven shapes below. |
 | `crashed` | `attempt` | Yes | Which attempt number crashed. |
 
 A **crash** means the mechanism itself failed. It doesn't mean the
@@ -48,7 +48,8 @@ export type CrashReason =
   | { kind: "unresolved-target"; from: string; target: string }
   | { kind: "duplicate-id"; id: string }
   | { kind: "max-steps"; steps: number; state: string }
-  | { kind: "cycle-limit"; composite: string; cycles: number };
+  | { kind: "cycle-limit"; composite: string; cycles: number }
+  | { kind: "invalid-workflow"; errors: WorkflowValidationError[] };
 ```
 
 Every variant's `kind` is required — it's the discriminant. The rest
@@ -66,6 +67,7 @@ of each variant's payload is required too, with one exception:
 | `duplicate-id` | `id` (required) | `buildRegistry` found two states sharing an id. |
 | `max-steps` | `steps` (required), `state` (required) | The engine-wide `maxSteps` backstop tripped. |
 | `cycle-limit` | `composite` (required), `cycles` (required) | A composite's own `maxCycles` tripped. |
+| `invalid-workflow` | `errors` (required) | `validateWorkflow` rejected the workflow before the first dispatch — the run crashes on the initial state at attempt 0, and no leaf ever runs. `errors` holds one entry per problem, each naming a state — e.g. `missing-output-type` for an agent leaf whose `outputType` is absent or has no `safeParse` function. |
 
 `validation-failed` nudges before it retries. When a result fails one
 of these checks, the engine keeps the same session alive and sends a

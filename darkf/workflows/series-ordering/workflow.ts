@@ -9,6 +9,7 @@
 //   darkf start <this dir> "<bug id>"
 import { type AgentRunner, DONE, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
 import { claudeCodeRunner } from "@psimona/darkf/src/kit/agents/claude-code.ts";
+import { implementOutput, reviewOutput } from "./output-types.ts";
 
 export const agentRunner: AgentRunner = claudeCodeRunner;
 
@@ -60,6 +61,7 @@ export const workflow: WorkflowDef = {
       states: {
         Implement: {
           type: "agent",
+          outputType: implementOutput,
           retries: 1,
           prompt: IMPLEMENT_PROMPT,
           on: { implemented: "Verify", blocked: DONE, disputed: DONE },
@@ -73,6 +75,7 @@ export const workflow: WorkflowDef = {
     },
     Review: {
       type: "agent",
+      outputType: reviewOutput,
       retries: 1,
       prompt: REVIEW_PROMPT,
       on: { done: DONE, changes_requested: "Implement" },

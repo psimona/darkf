@@ -24,6 +24,7 @@ Every state that can route backward must live inside ONE composite. `maxCycles` 
 ```ts
 import { DONE, type AgentRunner, type WorkflowDef } from "/abs/path/to/darkf/src/core/index.ts";
 import { claudeCodeRunner } from "/abs/path/to/darkf/src/kit/agents/claude-code.ts";
+import { implementOutputType, reviewOutputType } from "./output-types.ts";
 
 export const agentRunner: AgentRunner = claudeCodeRunner;
 
@@ -40,7 +41,7 @@ export const workflow: WorkflowDef = {
       maxCycles: 24,
       states: {
         Implement: {
-          type: "agent", retries: 1, prompt: IMPL,
+          type: "agent", retries: 1, prompt: IMPL, outputType: implementOutputType,
           on: { implemented: "Verify", disputed: DONE, blocked: DONE },
         },
         Verify: {
@@ -50,7 +51,7 @@ export const workflow: WorkflowDef = {
           on: { green: "Review", red: "Implement", blocked: DONE },
         },
         Review: {
-          type: "agent", retries: 1, prompt: REVIEW,
+          type: "agent", retries: 1, prompt: REVIEW, outputType: reviewOutputType,
           on: { done: DONE, changes_requested: "Implement" },
         },
       },
@@ -72,19 +73,16 @@ Workflows outside the darkf package use absolute paths into the package, as in t
 
 ### Reading an agent claim off the handoff
 
-Agents emit the claim in several shapes: flat at the handoff top level,
-nested under `output`, or hybrid — flat claim plus a nested summary block.
-Never read `handoff.output ?? handoff`. A truthy `output` without the claim
-field shadows a correct flat verdict (run 0a1b2ca3: a passing
-`behavior_ok: true` verdict was declared invalid, and the repair loop
-tripped the composite's cycle budget on a healthy tree). Scan the
-candidates and prefer whichever shape actually carries the claim field:
-
-```ts
-const claim = [handoff.output, handoff].find(
-  (c) => c != null && typeof (c as Claim).verdict_field === "boolean",
-);
-```
+Every agent state declares `outputType`, so a consumer knows the claim's
+shape at type-check time: read `handoff.output` as that declared schema's
+type. Do not scan candidate shapes. The scan — guessing flat vs nested vs
+hybrid at the consumer — is the historical anti-pattern (run `0a1b2ca3`: a
+hybrid verdict, a passing `behavior_ok: true` plus a nested summary block,
+was read as invalid; the verify step crashed `bad_verdict` on a healthy
+tree, and the repair loop tripped the composite's cycle budget).
+`validateWorkflow` rejects any agent leaf without `outputType`, so a
+producer that stops promising a shape fails at `darkf validate` — seconds,
+not a dispatch.
 
 Pair this with the maxCycles rule above: one false rejection costs a full
 repair round, and the budget counts dispatches, not repairs.
@@ -95,7 +93,7 @@ A script default export receives `(handoff, info)` and returns a `NodeResult`. `
 
 ## Validate agent output with `outputType`
 
-An agent state accepts an optional `outputType`: a shape check the engine runs against the node's `output` payload, before `validate`. Use it for structure ("does the output have these fields?"), keep `validate` for logic ("is the value acceptable?"). A state may set both. Type runs first, so a `validate` script can read `output.tasks[2].title` without re-checking the shape itself. `outputType` is agent-only: a script's output comes from code you already wrote and control. `validate` stays available on both agent and script states.
+Every agent state requires an `outputType`: a shape check the engine runs against the node's `output` payload, before `validate`. `validateWorkflow` rejects an agent leaf without one — `darkf validate` fails with `agent leaf has no outputType`, and a run of the same workflow crashes `invalid-workflow` before the first dispatch. Use it for structure ("does the output have these fields?"), keep `validate` for logic ("is the value acceptable?"). A state may set both. Type runs first, so a `validate` script can read `output.tasks[2].title` without re-checking the shape itself. `outputType` is agent-only: a script's output comes from code you already wrote and control, so its leaf needs no declaration. `validate` stays available on both agent and script states.
 
 ### The `OutputSchema` interface
 

@@ -1,5 +1,6 @@
 import { DONE, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
 import { claudeCodeRunner } from "@psimona/darkf/src/kit/agents/claude-code.ts";
+import { writeOutput } from "./output-types.ts";
 
 // A real LLM call, not a stub — the docs site's Quickstart example. One
 // cheap agent dispatch per attempt, so the cost is trivial; see
@@ -12,6 +13,7 @@ export const workflow: WorkflowDef = {
   states: {
     Write: {
       type: "agent",
+      outputType: writeOutput,
       prompt:
         "Add a haiku about darkf to README.md, wrapped in HTML comments " +
         "<!-- haiku:start --> and <!-- haiku:end --> on their own lines, " +

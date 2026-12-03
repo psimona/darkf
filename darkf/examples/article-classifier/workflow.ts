@@ -1,5 +1,6 @@
 import { DONE, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
 import { claudeCodeRunner } from "@psimona/darkf/src/kit/agents/claude-code.ts";
+import { classifyOutput } from "./output-types.ts";
 
 // Real LLM calls, one per article in data/articles.ts (6 by default) — this
 // example is the one demo actually wired to claudeCodeRunner. See
@@ -25,6 +26,7 @@ export const workflow: WorkflowDef = {
         },
         Classify: {
           type: "agent",
+          outputType: classifyOutput,
           prompt: "Classify the topic of the given article.",
           retries: 1,
           on: {
