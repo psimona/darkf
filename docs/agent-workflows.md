@@ -34,7 +34,7 @@ darkf start my-workflow "initial message"
 
 `darkf run|start|render <ref>` resolves `<ref>` as:
 
-1. a path (contains `/`, or an existing dir relative to cwd — back-compat),
+1. a path (contains `/`, or an existing dir relative to cwd),
 2. `<cwd>/darkf/<ref>` — project workspace,
 3. `<darkf>/workflows/<ref>` — shipped with darkf.
 

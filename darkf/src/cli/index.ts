@@ -51,6 +51,7 @@ import {
   stallWarning,
   type TerminalState,
 } from "../kit/status.ts";
+import { resolveHelp } from "./help.ts";
 import {
   describeFailure,
   failingSkills,
@@ -1152,6 +1153,15 @@ function probeDeps(): ProbeDeps {
 async function main(): Promise<void> {
   const [cmd, ...rest] = process.argv.slice(2);
 
+  // Help (docs/specs/cli-help/spec.md): answered before the gates below, so
+  // it stays offline and writes no state (REQ-4).
+  const help = resolveHelp(process.argv.slice(2));
+  if (help) {
+    if (help.stdout) process.stdout.write(help.stdout);
+    if (help.stderr) process.stderr.write(help.stderr);
+    process.exit(help.code);
+  }
+
   // Self-update gate (REQ-1..REQ-5, REQ-11): runs before every dispatch, so
   // its notice is the first line of stdout (NFR-3). The gate itself skips
   // `upgrade`, which fetches on its own. Silent by contract (REQ-4).
@@ -1224,8 +1234,16 @@ async function main(): Promise<void> {
     await workerCmd(rest[0] ?? ".", rest[1] ?? "", rest[2]);
     return;
   }
-  // back-compat: `darkf <dir>` defaults to run
-  await runCmd(resolveWorkflowDir(cmd ?? "."), undefined);
+  // A bare `darkf` keeps running the workflow in the current directory.
+  // Any other unknown word is not a workflow reference: `darkf run` is the
+  // only way to run one.
+  if (cmd === undefined) {
+    await runCmd(resolveWorkflowDir("."), undefined);
+    return;
+  }
+  console.error(`darkf: unknown command '${cmd}'. To run a workflow: darkf run ${cmd}`);
+  console.error("       list the commands: darkf --help");
+  process.exit(2);
 }
 
 // Dispatch only when this file is the process entry point — the `darkf` bin,

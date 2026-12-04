@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Added
+
+- `darkf --help`, `darkf -h`, and `darkf help` list every command.
+  `darkf help <command>` and `darkf <command> --help` print the usage of one
+  command without running it. Help runs offline and writes no state.
+
+### Changed
+
+- `darkf <dir>` no longer runs a workflow. Use `darkf run <dir>`. A word that
+  is not a command prints an error that names the `darkf run` form and exits 2.
+  A bare `darkf` still runs the workflow in the current directory.
+
 ### Fixed
 
 - The engine recognizes an `AgentFailure` from any copy of the package. A
@@ -14,6 +26,9 @@
   an earlier release is still recognized by its class name. A workflow outside
   the package that needs nudges or usage-limit waits should run on this
   release or a later one.
+- An argument that starts with `-` is no longer read as a workflow name.
+  `darkf --nope` prints `unknown option '--nope'` and exits 2, where it used to
+  print `no workflow for '--nope'`.
 
 ## 0.9.0
 
