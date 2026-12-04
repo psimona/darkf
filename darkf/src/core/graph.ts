@@ -95,7 +95,7 @@ export function effectiveAgent(
  * a second tree-walk. Collects every problem found; never stops at the
  * first. `DONE`/`FAILED` are valid targets only for a leaf's `on`/`next`,
  * never for any `initial` (composite or top-level). Every agent leaf must
- * declare an `outputType` (docs/specs/mandatory-agent-output-types/). Without
+ * declare an `outputType` (docs/specs/_built/mandatory-agent-output-types/). Without
  * `runners`, the runner checks are skipped.
  */
 export function validateWorkflow(

@@ -35,7 +35,7 @@ export const planOutput = zodOutputType(taskList);
 // The other agent leaves route by event; their consumers (Test, MarkDone,
 // Finish) read the working tree and tasks.json, never the handoff output.
 // Their declarations stay permissive — the rule guarantees a declaration,
-// not a good one (docs/specs/mandatory-agent-output-types/, NG-1).
+// not a good one (docs/specs/_built/mandatory-agent-output-types/, NG-1).
 export const implementOutput = zodOutputType(z.unknown());
 export const fixOutput = zodOutputType(z.unknown());
 export const reviewOutput = zodOutputType(z.unknown());

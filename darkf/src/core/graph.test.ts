@@ -340,7 +340,7 @@ test("takes the model from the default bag for default-runner states only", () =
   ]);
 });
 
-// --- mandatory outputType on agent leaves (docs/specs/mandatory-agent-output-types/) ---
+// --- mandatory outputType on agent leaves (docs/specs/_built/mandatory-agent-output-types/) ---
 
 function outputTypeErrors(workflow: WorkflowDef) {
   return validateWorkflow(registryFor(workflow), workflow);
