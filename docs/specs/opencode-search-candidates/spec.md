@@ -12,6 +12,10 @@ covers past runs too, mtime-memoized, so a picked run actually opens).
 Remaining: slice 1 (**durable-run-session-schema** — shipped, see
 `docs/roadmap/.../map.md` Decisions) and slice 3 (**run-session-panels**).
 
+> **Overlap (2026-11-29):** `docs/specs/run-recording/prd.md` REQ-8 owns the record of
+> the supervisor session of a run: its id and its export. This spec owns how the
+> plugin shows and reopens that session.
+
 ## Problem
 
 Started as: the overlay's picker only ever lists `store.unboundCandidates()`

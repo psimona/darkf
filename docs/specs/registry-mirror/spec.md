@@ -5,6 +5,16 @@ propose a design yet. Not reviewed, not scheduled. A spec for `darkf-cli`'s
 registry/journal storage — pure runtime-storage mechanics, no
 workflow-authoring content.
 
+## Overlap with the run recording (2026-11-29)
+
+`docs/specs/run-recording/prd.md` keeps the registry entry in the run
+recording (REQ-2). A consumer that moves the recording to another machine
+makes the copy outside the repository. What stays open here:
+
+- A machine with no such consumer has no copy.
+- A recording that is not moved yet can still be lost.
+- No spec restores a wiped `.darkf/` from a moved copy.
+
 ## How it came up
 
 Flagged as fog in `docs/roadmap/run-resilience/map.md` during the
