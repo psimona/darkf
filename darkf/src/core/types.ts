@@ -273,6 +273,8 @@ export type CrashReason =
   | { kind: "cycle-limit"; composite: string; cycles: number }
   | { kind: "invalid-workflow"; errors: WorkflowValidationError[] };
 
+const AGENT_FAILURE = Symbol.for("darkf.AgentFailure");
+
 /**
  * Thrown by an `AgentRunner` in place of a plain `Error` when the harness
  * session may still be resumable despite the failure. Carries what a plain
@@ -284,11 +286,29 @@ export type CrashReason =
 export class AgentFailure extends Error {
   agentSessionId?: string;
   crashReason?: CrashReason;
+  /** Brand that every copy of this class shares. `instanceof` fails across
+   *  module copies (a workflow that resolves its own install of the package),
+   *  so the engine tests the brand through `isAgentFailure`. */
+  readonly [AGENT_FAILURE]: true = true;
   constructor(message: string, opts?: { agentSessionId?: string; crashReason?: CrashReason }) {
     super(message);
     this.agentSessionId = opts?.agentSessionId;
     this.crashReason = opts?.crashReason;
   }
+}
+
+/**
+ * True for an `AgentFailure` from any module copy of this package: an error
+ * that carries the shared brand, or (for a runner of an earlier release, which
+ * has no brand) an `Error` whose constructor is named `AgentFailure`. Use this
+ * instead of `instanceof AgentFailure` (docs/specs/runner-failure-identity).
+ */
+export function isAgentFailure(err: unknown): err is AgentFailure {
+  if (!(err instanceof Error)) return false;
+  return (
+    (err as unknown as Record<symbol, unknown>)[AGENT_FAILURE] === true ||
+    err.constructor.name === "AgentFailure"
+  );
 }
 
 export interface StepTrace {

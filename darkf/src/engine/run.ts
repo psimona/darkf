@@ -1,7 +1,6 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  AgentFailure,
   type AgentProgress,
   type AgentRunner,
   type AgentRunnerKind,
@@ -14,6 +13,7 @@ import {
   effectiveAgent,
   enter,
   FAILED,
+  isAgentFailure,
   isComposite,
   isNodeResult,
   type NodeEvent,
@@ -382,7 +382,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
             reason = { kind: "timeout", elapsedMs: timeoutMs };
             continue attemptLoop;
           }
-          if (err instanceof AgentFailure) {
+          if (isAgentFailure(err)) {
             agentSessionId = err.agentSessionId ?? agentSessionId;
             reason = err.crashReason ?? { kind: "runner-error", error: err.message };
           } else {

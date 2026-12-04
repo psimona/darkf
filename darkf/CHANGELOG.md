@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The engine recognizes an `AgentFailure` from any copy of the package. A
+  workflow that resolves its own install of `@psimona/darkf` (a start through
+  `bun x`, or a project with its own `node_modules`) throws a class that the
+  engine's `instanceof` check did not match. The failure was recorded as a
+  plain `runner-error`, which dropped its crash reason and session id, so
+  nudges and usage-limit waits did not run. `AgentFailure` now carries a
+  shared brand, and the new `isAgentFailure` function tests it. A runner from
+  an earlier release is still recognized by its class name. A workflow outside
+  the package that needs nudges or usage-limit waits should run on this
+  release or a later one.
+
 ## 0.9.0
 
 ### Breaking: every agent state needs an `outputType`

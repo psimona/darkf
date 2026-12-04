@@ -964,6 +964,93 @@ test("nudges a handoff-missing AgentFailure in-session, consuming no retry", asy
   });
 });
 
+// --- runner-failure-identity (docs/specs/runner-failure-identity/spec.md) ---
+
+// A workflow outside the package loads its runner from its own copy of the
+// package, so the `AgentFailure` it throws is not an instance of the engine's
+// class. A query string on the specifier gives a second module instance in one
+// process, which is the same situation.
+async function secondCopyOfAgentFailure(): Promise<typeof AgentFailure> {
+  const copy = (await import(`../core/types.ts?copy=${Math.random()}`)) as {
+    AgentFailure: typeof AgentFailure;
+  };
+  expect(copy.AgentFailure).not.toBe(AgentFailure);
+  return copy.AgentFailure;
+}
+
+test("nudges an AgentFailure whose class comes from a second module copy", async () => {
+  const OtherAgentFailure = await secondCopyOfAgentFailure();
+  const workflow: WorkflowDef = {
+    initial: "Agentic",
+    states: {
+      Agentic: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "do it",
+        on: { ok: EXIT },
+      },
+    },
+  };
+
+  const infos: DispatchInfo[] = [];
+  const agentRunner: AgentRunner = {
+    run: async (_id, _def, _handoff, info) => {
+      infos.push(info);
+      if (infos.length === 1) {
+        throw new OtherAgentFailure("handoff not written", {
+          agentSessionId: "sess-1",
+          crashReason: { kind: "handoff-missing" },
+        });
+      }
+      return { event: "ok" };
+    },
+  };
+
+  const result = await run({ workflow, agentRunner, scriptRunner: noopScript });
+
+  // Same outcome as the single-copy test above: nudged in-session, no retry spent.
+  expect(result.node.phase).toBe("succeeded");
+  expect(infos.length).toBe(2);
+  expect(infos[1]).toMatchObject({
+    attempt: 1,
+    agentSessionId: "sess-1",
+    previousFailure: { kind: "handoff-missing" },
+  });
+});
+
+test("records the crash reason of an AgentFailure from a second module copy", async () => {
+  const OtherAgentFailure = await secondCopyOfAgentFailure();
+  const workflow: WorkflowDef = {
+    initial: "Agentic",
+    states: {
+      Agentic: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "do it",
+        retries: 0,
+        on: { ok: EXIT },
+      },
+    },
+  };
+  const agentRunner: AgentRunner = {
+    run: async () => {
+      throw new OtherAgentFailure("boom", {
+        agentSessionId: "sess-9",
+        crashReason: { kind: "handoff-unparseable", parseError: "bad json" },
+      });
+    },
+  };
+
+  const result = await run({ workflow, agentRunner, scriptRunner: noopScript });
+
+  expect(result.node).toMatchObject({
+    phase: "crashed",
+    reason: { kind: "handoff-unparseable", parseError: "bad json" },
+  });
+});
+
 test("nudges no-transition when an unroutable event comes back in a returned NodeResult", async () => {
   const workflow: WorkflowDef = {
     initial: "Agentic",
