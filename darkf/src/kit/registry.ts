@@ -45,6 +45,11 @@ export interface RegistryEntry {
    *  `worker.log` — the worker process's own captured stderr — so the
    *  failure self-documents without a foreground reproduction. */
   startFailureDetail?: string;
+  /** Version of the darkf engine that started this run, recorded at
+   *  `start`/`run` time. Absent on entries written before this field
+   *  existed. `darkf status` and `darkf report` print it so a postmortem
+   *  knows which engine executed the run without archaeology. */
+  engineVersion?: string;
 }
 
 // Small, extensible table of "this env var means we're running under harness

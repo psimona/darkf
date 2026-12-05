@@ -22,6 +22,11 @@ const pkgDir = resolve(import.meta.dir, "..", "..");
 const indexTs = join(pkgDir, "src", "cli", "index.ts");
 const bundledDir = join(pkgDir, "skills");
 const SKILLS = ["darkf-usage", "darkf-writing-workflows"];
+// The CLI's own version — the engine side of the doctor skew check.
+const installedVersion = (
+  JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8")) as { version: string }
+).version;
+const skewMajorMinor = installedVersion.split(".").slice(0, 2).join(".");
 
 const roots: string[] = [];
 afterAll(() => {
@@ -152,6 +157,60 @@ test("doctor reports a missing copy and fails the exit code", async () => {
   );
   expect(res.code).toBe(1);
 });
+test("doctor reports no skew line failure when the repo has no darkf dependency", async () => {
+  const env = makeEnv({ git: true });
+  const res = await runCli(["doctor"], env);
+  const line = lines(res.stdout).find((l) => l.includes("darkf version skew"));
+  expect(line).toBeDefined();
+  expect(line).toContain("no @psimona/darkf dependency here");
+});
+
+test("doctor reports matching engine and dependency versions as ok", async () => {
+  const env = makeEnv({ git: true });
+  const depDir = join(env.cwd, "node_modules", "@psimona", "darkf");
+  mkdirSync(depDir, { recursive: true });
+  writeFileSync(
+    join(depDir, "package.json"),
+    JSON.stringify({ name: "@psimona/darkf", version: `${skewMajorMinor}.99` }),
+  );
+
+  const res = await runCli(["doctor"], env);
+  const line = lines(res.stdout).find((l) => l.includes("darkf version skew"));
+  expect(line).toContain(`engine ${installedVersion}, dependency ${skewMajorMinor}.99`);
+  expect(line?.startsWith("ok")).toBe(true);
+});
+
+test("doctor FAILs when the dependency minor drifts from the engine", async () => {
+  const env = makeEnv({ git: true });
+  const depDir = join(env.cwd, "node_modules", "@psimona", "darkf");
+  mkdirSync(depDir, { recursive: true });
+  const [maj, min] = skewMajorMinor.split(".");
+  writeFileSync(
+    join(depDir, "package.json"),
+    JSON.stringify({ name: "@psimona/darkf", version: `${maj}.${Number(min) + 1}.0` }),
+  );
+
+  const res = await runCli(["doctor"], env);
+  const line = lines(res.stdout).find((l) => l.includes("darkf version skew"));
+  expect(line).toContain("engine and dependency minor versions drift");
+  expect(line?.startsWith("FAIL")).toBe(true);
+  expect(res.code).toBe(1);
+});
+
+test("doctor names a published newer release from the update record", async () => {
+  const env = makeEnv({ git: true });
+  const updateState = join(env.stateHome, "darkf", "last-update-check.json");
+  mkdirSync(join(updateState, ".."), { recursive: true });
+  writeFileSync(
+    updateState,
+    JSON.stringify({ lastCheck: new Date().toISOString(), latestSeen: "99.0.0" }),
+  );
+
+  const res = await runCli(["doctor"], env);
+  const line = lines(res.stdout).find((l) => l.includes("darkf version skew"));
+  expect(line).toContain("published 99.0.0 available — run: darkf upgrade");
+});
+
 test("doctor <ref> prints the new usage and exits 1", async () => {
   const env = makeEnv({ git: true });
   const res = await runCli(["doctor", "my-workflow"], env);

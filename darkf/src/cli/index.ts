@@ -51,6 +51,7 @@ import {
   stallWarning,
   type TerminalState,
 } from "../kit/status.ts";
+import { changelogHead } from "./changelog.ts";
 import { resolveHelp } from "./help.ts";
 import {
   describeFailure,
@@ -61,7 +62,7 @@ import {
   skillsProbeGate,
   syncAll,
 } from "./setup.ts";
-import { type UpdateDeps, updateGate, upgradeWithSkills } from "./update.ts";
+import { readState, type UpdateDeps, updateGate, upgradeWithSkills } from "./update.ts";
 
 const INDEX_PATH = fileURLToPath(import.meta.url);
 // Fixed, not yet measured against a cold `bun` import on real hosts — see
@@ -179,6 +180,7 @@ async function reportCmd(args: string[]): Promise<void> {
   const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
   console.log(`run: ${entry.runId}`);
   console.log(`message: ${entry.message ?? "(none)"}`);
+  if (entry.engineVersion) console.log(`engine: ${entry.engineVersion}`);
   console.log(`span: ${seconds(report.spanMs)}, ${report.dispatches.length} dispatches`);
   const visits = Object.entries(report.visits);
   if (visits.length) console.log(`visits: ${JSON.stringify(Object.fromEntries(visits))}`);
@@ -445,7 +447,63 @@ function doctorCmd(args: string[]): number {
     }
   }
 
+  // 4. version skew (self-update 2026-12-05): this CLI vs the @psimona/darkf
+  // this repo resolves, vs the newest release the update gate has recorded.
+  // The workflow code imports the project copy while the engine executing it
+  // is this CLI — a minor-version drift between them means validate and the
+  // run can disagree about structure rules. Offline: the published-newest
+  // side reads the recorded `latestSeen`, never the network.
+  const { installed, latestSeen } = updateVersions();
+  const published =
+    latestSeen !== undefined && Bun.semver.order(installed, latestSeen) < 0
+      ? `, published ${latestSeen} available — run: darkf upgrade`
+      : "";
+  const depVersion = readProjectDarkfVersion(projectRoot());
+  if (depVersion === undefined) {
+    check(
+      "darkf version skew",
+      true,
+      `engine ${installed}${published ? `${published}, no @psimona/darkf dependency here` : " current, no @psimona/darkf dependency here"}`,
+    );
+  } else {
+    const skew = skewBetween(installed, depVersion);
+    const detail = `engine ${installed}, dependency ${depVersion}${published}`;
+    check(
+      "darkf version skew",
+      skew === undefined,
+      skew === undefined ? detail : `${detail} — ${skew}`,
+    );
+  }
+
   return failed() ? 1 : 0;
+}
+
+/** The version of the @psimona/darkf this repo resolves, or undefined when
+ *  there is none (or its package.json is unreadable). */
+function readProjectDarkfVersion(root: string): string | undefined {
+  try {
+    const pkg = JSON.parse(
+      readFileSync(join(root, "node_modules", "@psimona", "darkf", "package.json"), "utf8"),
+    ) as { version?: unknown };
+    return typeof pkg.version === "string" ? pkg.version : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The engine's own version and the newest recorded published release. */
+function updateVersions(): { installed: string; latestSeen?: string } {
+  return {
+    installed: packageJson.version,
+    latestSeen: readState(updateStateFile()).latestSeen,
+  };
+}
+
+/** Why the engine and the dependency versions disagree, or undefined when
+ *  they agree on major.minor (patch drift is normal under a caret range). */
+function skewBetween(engine: string, dep: string): string | undefined {
+  const mm = (v: string) => v.split(".").slice(0, 2).join(".");
+  return mm(engine) === mm(dep) ? undefined : "engine and dependency minor versions drift";
 }
 
 function workflowsCmd(): void {
@@ -457,6 +515,20 @@ function workflowsCmd(): void {
     return;
   }
   for (const w of workflows) console.log(`${w.name.padEnd(24)} ${w.source}`);
+}
+
+/** The newest section of the installed package's changelog — the answer the
+ *  upgrade notice points at. Read-only; a missing file prints one line, it
+ *  never fails the command. */
+function changelogCmd(): void {
+  let text: string;
+  try {
+    text = readFileSync(installedChangelogPath(), "utf8");
+  } catch {
+    console.log(`no changelog found at ${installedChangelogPath()}`);
+    return;
+  }
+  console.log(changelogHead(text));
 }
 
 async function renderCmd(dir: string): Promise<void> {
@@ -534,6 +606,7 @@ async function runCmd(dir: string, message?: string): Promise<void> {
     status: "running",
     finishedAt: null,
     agentRunnerKind: agentRunner?.kind,
+    engineVersion: packageJson.version,
     ...detectSupervisorSignal(),
   });
 
@@ -670,6 +743,7 @@ async function startCmd(
       finishedAt: Date.now(),
       startFailureDetail: tail,
       bootId,
+      engineVersion: packageJson.version,
       ...detectSupervisorSignal(),
     });
     return 1;
@@ -699,6 +773,7 @@ async function startCmd(
     status: "running",
     finishedAt: null,
     bootId,
+    engineVersion: packageJson.version,
     ...detectSupervisorSignal(),
   });
 
@@ -802,6 +877,7 @@ function printDigest(entry: RegistryEntry, state: TerminalState, journalText: st
   console.log(`run: ${entry.runId}`);
   console.log(`root: ${entry.rootDir}`);
   if (entry.message) console.log(`message: ${entry.message}`);
+  if (entry.engineVersion) console.log(`engine: ${entry.engineVersion}`);
   console.log(`state: ${state}`);
   if (digest.current) {
     console.log(`current node: ${digest.current.state} (${digest.current.phase})`);
@@ -1128,6 +1204,21 @@ function updateStateFile(): string {
   return join(process.env.HOME ?? "", ".local", "state", "darkf", "last-update-check.json");
 }
 
+// The update cadence tunable (self-update 2026-12-05): XDG config semantics —
+// `~/.config/darkf/config.json`, `{"checkIntervalHours": 24}` restores the
+// once-per-interval check for hosts that must not pay a registry request per
+// command. Absent file = check every invocation.
+function updateConfigFile(): string {
+  const xdg = process.env.XDG_CONFIG_HOME;
+  if (xdg) return join(xdg, "darkf", "config.json");
+  return join(process.env.HOME ?? "", ".config", "darkf", "config.json");
+}
+
+// The installed package's own changelog, for `darkf changelog`.
+function installedChangelogPath(): string {
+  return resolve(dirname(INDEX_PATH), "..", "..", "CHANGELOG.md");
+}
+
 // Same XDG state scheme, for the daily skills probe (skill-setup spec).
 function skillsProbeStateFile(): string {
   const xdg = process.env.XDG_STATE_HOME;
@@ -1170,6 +1261,7 @@ async function main(): Promise<void> {
     fetchImpl: fetch,
     spawnImpl: Bun.spawnSync,
     stateFile: updateStateFile(),
+    configFile: updateConfigFile(),
     installed: packageJson.version,
   };
   await updateGate(cmd, updateDeps);
@@ -1194,6 +1286,10 @@ async function main(): Promise<void> {
   }
   if (cmd === "workflows") {
     workflowsCmd();
+    return;
+  }
+  if (cmd === "changelog") {
+    changelogCmd();
     return;
   }
   if (cmd === "report") {

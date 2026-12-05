@@ -1,14 +1,19 @@
-// CLI self-update (docs/specs/_built/self-update): a daily startup version check and
+// CLI self-update (docs/specs/_built/self-update): a startup version check and
 // the `darkf upgrade` command. Every dependency arrives via UpdateDeps, so the
 // whole module runs in tests without network, a real clock, or a real package
 // manager. No module-level mutable state.
+//
+// 2026-12-05 revision: the check runs on EVERY invocation by default (a
+// release lands, and the very next darkf command knows about it). A config
+// file can restore the old once-per-24h cadence for hosts that must not pay
+// the registry request per command (`updateCheckIntervalHours`). The notice
+// itself never needs the network — it prints from the recorded `latestSeen`.
 import { readFileSync } from "node:fs";
 import { type SkillsDeps, syncAll } from "./setup.ts";
 import { writeJsonState } from "./state-file.ts";
 
 const PACKAGE_SPEC = "@psimona/darkf";
 const REGISTRY_URL = "https://registry.npmjs.org/-/package/@psimona%2Fdarkf/dist-tags";
-const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const CHECK_TIMEOUT_MS = 2_000;
 // Design-originated: no REQ covers probe duration; the cap bounds a hung
 // package manager.
@@ -22,11 +27,19 @@ export interface UpdateState {
   latestSeen?: string; // newest version known to exist; drives the notice
 }
 
+/** The one tunable. Absent, zero, or corrupt → check every invocation.
+ *  A positive value restores the once-per-interval cadence (24 h in the
+ *  pre-2026-12-05 releases). */
+export interface UpdateConfig {
+  checkIntervalHours?: number;
+}
+
 export interface UpdateDeps {
   now(): number; // injectable clock
   fetchImpl: typeof fetch; // injectable registry access
   spawnImpl: typeof Bun.spawnSync; // injectable probes and installer
   stateFile: string; // injectable state location
+  configFile: string; // injectable config location
   installed: string; // version from the package package.json
 }
 
@@ -45,17 +58,36 @@ export function readState(file: string): UpdateState {
   }
 }
 
+/** Absent, corrupt, or wrong-shaped config reads as "no interval set". */
+export function readUpdateConfig(file: string): UpdateConfig {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (typeof parsed !== "object" || parsed === null) return {};
+    const rec = parsed as Record<string, unknown>;
+    const value = rec.checkIntervalHours;
+    return typeof value === "number" && Number.isFinite(value) && value > 0
+      ? { checkIntervalHours: value }
+      : {};
+  } catch {
+    return {};
+  }
+}
+
 /** mkdir -p on the parent; best-effort — swallow write errors (REQ-4). */
 export function writeState(file: string, state: UpdateState): void {
   writeJsonState(file, state);
 }
 
-/** True when lastCheck is missing, unparseable, or older than 24 h. */
-export function isDue(state: UpdateState, now: number): boolean {
+/** True when the check should run now. With `intervalMs` 0 (the default
+ *  config) every invocation is due. With a positive interval, the first
+ *  invocation ever, an unparseable stamp, and an interval-old stamp are due
+ *  — exactly one day is due again. */
+export function isDue(state: UpdateState, now: number, intervalMs = 0): boolean {
+  if (intervalMs <= 0) return true;
   if (state.lastCheck === undefined) return true;
   const last = Date.parse(state.lastCheck);
   if (Number.isNaN(last)) return true;
-  return now - last >= CHECK_INTERVAL_MS;
+  return now - last >= intervalMs;
 }
 
 /** Bun.semver.order(installed, latest) < 0. */
@@ -95,8 +127,10 @@ export async function updateGate(cmd: string | undefined, deps: UpdateDeps): Pro
   // Opt-out (REQ-5): no state read, no request, no print.
   if (process.env.DARKF_NO_UPDATE_CHECK) return;
 
+  const config = readUpdateConfig(deps.configFile);
+  const intervalMs = (config.checkIntervalHours ?? 0) * 60 * 60 * 1000;
   const state = readState(deps.stateFile);
-  if (isDue(state, deps.now())) {
+  if (isDue(state, deps.now(), intervalMs)) {
     const latest = await checkRegistry(deps.fetchImpl);
     // null (failed check): leave latestSeen untouched — a stale notice survives.
     if (latest !== null) {
@@ -111,7 +145,7 @@ export async function updateGate(cmd: string | undefined, deps: UpdateDeps): Pro
   // printed before dispatch so it is the first line of stdout (NFR-3).
   if (state.latestSeen !== undefined && isNewer(deps.installed, state.latestSeen)) {
     console.log(
-      `darkf ${state.latestSeen} available (installed ${deps.installed}) — run 'darkf upgrade'`,
+      `darkf ${state.latestSeen} available (installed ${deps.installed}) — run 'darkf upgrade'; 'darkf changelog' shows what changed`,
     );
   }
 }

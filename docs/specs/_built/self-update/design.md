@@ -1,7 +1,7 @@
 ---
 status: approved
 feature: self-update
-title: "CLI self-update: daily startup check and `darkf upgrade`"
+title: "CLI self-update: startup check and `darkf upgrade`"
 priority: low
 related: prd.md
 ---
@@ -12,16 +12,17 @@ related: prd.md
 
 darkf publishes to npm as `@psimona/darkf`, but installed copies never learn
 about new releases. Updating means remembering `bun install -g @psimona/darkf`.
-This feature adds a daily version check at CLI start and a `darkf upgrade`
+This feature adds a version check at CLI start (every invocation by
+default; a configured interval thins it) and a `darkf upgrade`
 command. The check is silent and bounded. The update itself stays explicit.
 Users are the human operators of darkf and the agents they drive (REQ-1,
 REQ-3, REQ-6, REQ-7).
 
 ## Success Criteria
 
-- A `darkf` command on a machine with no check in the last 24 hours triggers
-  exactly one registry request. A second command within 24 hours triggers
-  none (REQ-1, REQ-2).
+- A `darkf` command triggers at most one registry request (REQ-1). With no
+  configured interval, every command checks; with `checkIntervalHours` set
+  (REQ-2), a second command inside the interval triggers none.
 - When npm holds a newer version, every `darkf` command prints exactly one
   notice line as the first line of stdout. No registry request happens for
   that print (REQ-3, REQ-11, NFR-3).
@@ -146,8 +147,12 @@ export function readState(file: string): UpdateState;
 export function writeState(file: string, state: UpdateState): void;
 // mkdir -p on the parent; best-effort — swallow write errors (REQ-4).
 
-export function isDue(state: UpdateState, now: number): boolean;
-// True when lastCheck is missing, unparseable, or older than 24 h.
+export function isDue(state: UpdateState, now: number, intervalMs = 0): boolean;
+// True when the interval is 0 (the default config), or when lastCheck is
+// missing, unparseable, or older than the interval.
+
+export function readUpdateConfig(file: string): UpdateConfig;
+// Absent, corrupt, or wrong-shaped config reads as "no interval set".
 
 export function isNewer(installed: string, latest: string): boolean;
 // Bun.semver.order(installed, latest) < 0.
@@ -199,7 +204,8 @@ environment variable exists (NG-4).
 | `lastCheck` | yes | no | state file key `lastCheck` |
 | `latestSeen` | yes | no | state file key `latestSeen` |
 | notice-active | no | yes | recomputed: `latestSeen` newer than installed version |
-| due | no | yes | recomputed: `now - lastCheck >= 24 h` |
+| due | no | yes | recomputed: interval is unset, or `now - lastCheck >= interval` |
+| `checkIntervalHours` | yes (config file) | no | `~/.config/darkf/config.json` key `checkIntervalHours` |
 
 #### Data Lifecycle
 
@@ -242,10 +248,11 @@ path exists. A user deleting the file loses nothing but one check cycle.
    (NFR-3). A notice printed from the record needs no request (REQ-11).
 6. Return. Dispatch proceeds.
 
-The gate sends at most one registry request per invocation. `isDue()` bounds
-that to one per 24 hours across invocations (REQ-1, REQ-2). A failed check
-still stamps. A bad-network day costs one 2-second bound, not a retry per
-command.
+The gate sends at most one registry request per invocation. By default
+every invocation is due (REQ-1); a configured `checkIntervalHours` bounds
+it to one per interval across invocations (REQ-2). A failed check still
+stamps. Without a configured interval, a bad-network day costs one 2-second
+bound per command; hosts that cannot afford that set the interval.
 
 ### Install-method probe (REQ-8, REQ-9)
 

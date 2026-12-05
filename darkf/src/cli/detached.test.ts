@@ -1,6 +1,14 @@
 import { afterAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseEventLog } from "../core/index.ts";
@@ -19,6 +27,9 @@ import {
 const pkgDir = resolve(import.meta.dir, "..", "..");
 const repoRoot = resolve(pkgDir, "..");
 const indexTs = join(pkgDir, "src", "cli", "index.ts");
+const installedVersion = (
+  JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8")) as { version: string }
+).version;
 const haikuExample = join(pkgDir, "examples", "haiku-readme");
 
 const roots: string[] = [];
@@ -260,6 +271,13 @@ test("status and monitor report succeeded for a detached run", async () => {
   expect(st.code).toBe(0);
   expect(st.stdout).toContain("state: succeeded");
   expect(st.stdout).toContain(`run: ${runId}`);
+  // The engine that started the run is stamped and printed (2026-12-05).
+  expect(readEntry(root, runId)?.engineVersion).toBe(installedVersion);
+  expect(st.stdout).toContain(`engine: ${installedVersion}`);
+
+  const rep = await runCli(["report", "--run", runId], root);
+  expect(rep.code).toBe(0);
+  expect(rep.stdout).toContain(`engine: ${installedVersion}`);
 
   const mon = await runCli(["monitor", "--run", runId], root);
   expect(mon.code).toBe(0);

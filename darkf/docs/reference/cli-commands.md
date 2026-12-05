@@ -11,6 +11,18 @@ filesystem path, or a bare name resolved against
 `.darkf/` (dot-prefixed) is a different directory entirely: darkf's own
 runtime/run-storage, gitignore it wholesale.
 
+`darkf run` is the only way to run a workflow. A word that is not a command,
+as in `darkf my-workflow`, prints an error that names `darkf run my-workflow`
+and exits `2`. An option that starts with `-` and that darkf does not know
+also exits `2`.
+
+### `darkf help [command]`
+
+`darkf --help`, `darkf -h`, and `darkf help` list every command with one line
+of purpose. `darkf help <command>` and `darkf <command> --help` print the
+usage of one command and do not run it. Help runs offline and writes no state.
+Exits `0`. `darkf help <name>` for a name that is not a command exits `1`.
+
 ### `darkf render <dir>`
 
 Prints the workflow's mermaid `stateDiagram-v2` to stdout. Never executes
@@ -121,3 +133,8 @@ no-op. Takes no flags. Exits `0` on success, `1` if a copy failed.
 Lists every workflow darkf can resolve by bare name, from both
 `<cwd>/darkf/` and the darkf package's own `workflows/`,
 tagged `workspace` or `built-in`.
+
+### `darkf changelog`
+
+Prints the newest section of the installed release's changelog. The update
+notice points here. A missing changelog prints one line and does not fail.

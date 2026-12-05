@@ -72,13 +72,18 @@ export const COMMANDS: CommandHelp[] = [
   },
   {
     name: "doctor",
-    summary: "Check this machine: agent binaries, the folder, and the skills.",
+    summary: "Check this machine: agent binaries, the folder, the skills, and version skew.",
     usage: "darkf doctor",
   },
   {
     name: "workflows",
     summary: "List the workflows darkf can resolve by name.",
     usage: "darkf workflows",
+  },
+  {
+    name: "changelog",
+    summary: "Print what changed in the installed release.",
+    usage: "darkf changelog",
   },
   {
     name: "setup",

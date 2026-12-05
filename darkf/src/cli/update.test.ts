@@ -8,6 +8,7 @@ import {
   isDue,
   isNewer,
   readState,
+  readUpdateConfig,
   type UpdateDeps,
   updateGate,
   upgradeCmd,
@@ -20,6 +21,10 @@ import {
 const NOW = 1_793_000_000_000; // fixed epoch ms; every test's "today"
 const INSTALLED = "0.3.0";
 const HOUR_MS = 60 * 60 * 1000;
+
+// The one notice line (REQ-3), with the changelog pointer (2026-12-05).
+const NOTICE = (latest: string) =>
+  `darkf ${latest} available (installed ${INSTALLED}) — run 'darkf upgrade'; 'darkf changelog' shows what changed`;
 
 const roots: string[] = [];
 afterAll(() => {
@@ -60,9 +65,15 @@ function deps(overrides: Partial<UpdateDeps> = {}): UpdateDeps {
       throw new Error("unexpected spawn");
     }) as unknown as typeof Bun.spawnSync,
     stateFile: tempStateFile(),
+    configFile: join(tempDir(), "config", "darkf", "config.json"), // absent by default
     installed: INSTALLED,
     ...overrides,
   };
+}
+
+function seedConfig(file: string, body: string): void {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, body);
 }
 
 /** 200-with-body fetch unless a status is given; records the requested URLs. */
@@ -158,13 +169,43 @@ test("isNewer: older, equal, newer, prerelease", () => {
   expect(isNewer("0.3.0", "0.4.0-beta.1")).toBe(true);
 });
 
-test("isDue: missing, corrupt, fresh, and the 24h boundary", () => {
+test("isDue: no interval (default config) — every invocation is due", () => {
   expect(isDue({}, NOW)).toBe(true);
-  expect(isDue({ lastCheck: "not a timestamp" }, NOW)).toBe(true);
-  expect(isDue({ lastCheck: new Date(NOW - 23 * HOUR_MS).toISOString() }, NOW)).toBe(false);
-  // Data model: now - lastCheck >= 24h — exactly one day is due again.
-  expect(isDue({ lastCheck: new Date(NOW - 24 * HOUR_MS).toISOString() }, NOW)).toBe(true);
-  expect(isDue({ lastCheck: new Date(NOW - 24 * HOUR_MS + 1000).toISOString() }, NOW)).toBe(false);
+  const fresh = { lastCheck: new Date(NOW - 1000).toISOString() };
+  expect(isDue(fresh, NOW)).toBe(true);
+  expect(isDue(fresh, NOW, 0)).toBe(true);
+});
+
+test("isDue: with a configured interval, the 24h boundary governs", () => {
+  const day = 24 * HOUR_MS * 1000;
+  expect(isDue({}, NOW, day)).toBe(true);
+  expect(isDue({ lastCheck: "not a timestamp" }, NOW, day)).toBe(true);
+  expect(isDue({ lastCheck: new Date(NOW - 23 * HOUR_MS).toISOString() }, NOW, day)).toBe(false);
+  // Data model: now - lastCheck >= interval — exactly one day is due again.
+  expect(isDue({ lastCheck: new Date(NOW - day).toISOString() }, NOW, day)).toBe(true);
+  expect(isDue({ lastCheck: new Date(NOW - day + 1000).toISOString() }, NOW, day)).toBe(false);
+});
+
+// --- config file ---
+
+test("readUpdateConfig: absent, corrupt, and wrong-shaped files read as no interval", () => {
+  expect(readUpdateConfig(join(tempDir(), "absent.json"))).toEqual({});
+  const dir = tempDir();
+  const corrupt = join(dir, "config.json");
+  writeFileSync(corrupt, "{not json");
+  expect(readUpdateConfig(corrupt)).toEqual({});
+  const wrong = join(dir, "wrong.json");
+  writeFileSync(wrong, JSON.stringify({ checkIntervalHours: "24" }));
+  expect(readUpdateConfig(wrong)).toEqual({});
+  const zero = join(dir, "zero.json");
+  writeFileSync(zero, JSON.stringify({ checkIntervalHours: 0 }));
+  expect(readUpdateConfig(zero)).toEqual({});
+});
+
+test("readUpdateConfig: a positive interval round-trips", () => {
+  const file = join(tempDir(), "config.json");
+  seedConfig(file, JSON.stringify({ checkIntervalHours: 24 }));
+  expect(readUpdateConfig(file)).toEqual({ checkIntervalHours: 24 });
 });
 
 // --- state file ---
@@ -238,7 +279,7 @@ test("gate on a due day: one request, stamped, newer latestSeen recorded, one no
   );
 
   expect(urls).toEqual(["https://registry.npmjs.org/-/package/@psimona%2Fdarkf/dist-tags"]);
-  expect(out).toEqual([`darkf 9.9.9 available (installed ${INSTALLED}) — run 'darkf upgrade'`]);
+  expect(out).toEqual([NOTICE("9.9.9")]);
   expect(err).toEqual([]);
   expect(readState(file)).toEqual({
     lastCheck: new Date(NOW).toISOString(),
@@ -246,19 +287,32 @@ test("gate on a due day: one request, stamped, newer latestSeen recorded, one no
   });
 });
 
-test("gate same-day re-run: no request, notice still printed from the record (REQ-2, REQ-11)", async () => {
+test("gate with the default config: every invocation checks", async () => {
   const file = tempStateFile();
   const { fetchImpl, count } = fetchCounting('{"latest":"9.9.9"}');
   await captured(() => updateGate("run", deps({ stateFile: file, fetchImpl })));
   expect(count()).toBe(1);
 
   const later = await captured(() =>
-    updateGate("run", deps({ stateFile: file, fetchImpl, now: () => NOW + 3 * HOUR_MS })),
+    updateGate("run", deps({ stateFile: file, fetchImpl, now: () => NOW + 1000 })),
   );
-  expect(count()).toBe(1); // no second request within 24 h
-  expect(later.out).toEqual([
-    `darkf 9.9.9 available (installed ${INSTALLED}) — run 'darkf upgrade'`,
-  ]);
+  expect(count()).toBe(2); // no 24h gate without a configured interval
+  expect(later.out).toEqual([NOTICE("9.9.9")]);
+});
+
+test("gate with a configured 24h interval: one request per day, notice from the record between checks", async () => {
+  const file = tempStateFile();
+  const config = join(tempDir(), "config.json");
+  seedConfig(config, JSON.stringify({ checkIntervalHours: 24 }));
+  const { fetchImpl, count } = fetchCounting('{"latest":"9.9.9"}');
+  const base = deps({ stateFile: file, configFile: config, fetchImpl });
+
+  await captured(() => updateGate("run", base));
+  expect(count()).toBe(1);
+
+  const later = await captured(() => updateGate("run", { ...base, now: () => NOW + 3 * HOUR_MS }));
+  expect(count()).toBe(1); // no second request within the configured interval
+  expect(later.out).toEqual([NOTICE("9.9.9")]);
 });
 
 test("gate: a failed check still stamps and prints nothing (REQ-2, REQ-4)", async () => {
@@ -276,7 +330,7 @@ test("gate: a stale notice survives a failed check (REQ-11)", async () => {
 
   const { out } = await captured(() => updateGate("status", deps({ stateFile: file })));
 
-  expect(out).toEqual([`darkf 9.9.9 available (installed ${INSTALLED}) — run 'darkf upgrade'`]);
+  expect(out).toEqual([NOTICE("9.9.9")]);
   expect(readState(file)).toEqual({
     lastCheck: new Date(NOW).toISOString(), // restamped by the failed attempt
     latestSeen: "9.9.9", // untouched by the null result
@@ -470,21 +524,35 @@ test("real CLI with the opt-out: no notice line and no state file (REQ-5, wiring
   expect(rawFile(join(stateHome, "darkf", "last-update-check.json"))).toBeNull();
 });
 
-test("real CLI with a fresh not-due record: the notice is the first stdout line, no request (REQ-3, REQ-11, NFR-3)", async () => {
+test("real CLI, configured interval, fresh record: the notice is the first stdout line, no request (REQ-3, REQ-11, NFR-3)", async () => {
   const stateHome = tempDir();
+  const configHome = tempDir();
   seedState(join(stateHome, "darkf", "last-update-check.json"), {
     // Fresh stamp: the gate must print from the record without any registry request.
     lastCheck: new Date().toISOString(),
     latestSeen: "99.0.0",
   });
+  // The 24h interval keeps the real CLI off the network — the seeded record
+  // drives the notice. This also proves the config file wiring end to end.
+  seedConfig(join(configHome, "darkf", "config.json"), JSON.stringify({ checkIntervalHours: 24 }));
 
-  const res = await runRealCli(["workflows"], stateHome, { DARKF_NO_UPDATE_CHECK: "" });
+  const res = await runRealCli(["workflows"], stateHome, {
+    DARKF_NO_UPDATE_CHECK: "",
+    XDG_CONFIG_HOME: configHome,
+  });
 
   expect(res.code).toBe(0);
   const firstLine = res.stdout.split("\n")[0];
   expect(firstLine).toBe(
-    `darkf 99.0.0 available (installed ${installedVersion}) — run 'darkf upgrade'`,
+    `darkf 99.0.0 available (installed ${installedVersion}) — run 'darkf upgrade'; 'darkf changelog' shows what changed`,
   );
+});
+
+test("real CLI, no config: the gate checks and the record notice still names the changelog command", async () => {
+  const stateHome = tempDir();
+  const res = await runRealCli(["workflows"], stateHome, { DARKF_NO_UPDATE_CHECK: "1" });
+  expect(res.code).toBe(0);
+  expect(res.stdout.split("\n")[0]).not.toContain("available");
 });
 
 // --- upgrade + skills sync (skill-setup spec) ---

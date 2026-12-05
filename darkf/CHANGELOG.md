@@ -7,12 +7,28 @@
 - `darkf --help`, `darkf -h`, and `darkf help` list every command.
   `darkf help <command>` and `darkf <command> --help` print the usage of one
   command without running it. Help runs offline and writes no state.
+- `darkf changelog` prints the newest section of the installed release's
+  changelog, and the update notice points at it, so the notice answers "what
+  changed", not just "there is more".
+- `darkf doctor` reports version skew: the running engine against the
+  `@psimona/darkf` version this repository resolves (offline, from the
+  recorded newest published version). A minor-version drift fails the check,
+  since the workflow code imports the project copy while the engine
+  executes it.
+- Runs record the engine version on the registry entry. `darkf status` and
+  `darkf report` print it, so a postmortem knows which engine executed a run.
 
 ### Changed
 
 - `darkf <dir>` no longer runs a workflow. Use `darkf run <dir>`. A word that
   is not a command prints an error that names the `darkf run` form and exits 2.
   A bare `darkf` still runs the workflow in the current directory.
+- The startup update check runs on every invocation by default, instead of
+  once per 24 hours. A release lands, and the very next darkf command knows
+  about it. Hosts that must not pay a registry request per command set
+  `{"checkIntervalHours": 24}` in `~/.config/darkf/config.json`, which
+  restores the old cadence. The notice still prints from the recorded state
+  with no registry request.
 
 ### Fixed
 
