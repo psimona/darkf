@@ -1,11 +1,8 @@
-// The backplane spec workspace contract (D15, D16). One spec per folder under
+// The spec workspace contract (D15, D16). One spec per folder under
 // `docs/specs/`, a single ordered `backlog.json`, and a `project.json` for
 // harness and sandbox defaults. Every file is typed here, and validators reject
 // anything the format does not name — so a workflow that imports this module
-// sees the same shape the backplane does.
-//
-// Format rules live in the backplane repo at
-// `docs/specs/0001-spec-format/spec.md`. Keep this module in sync with it.
+// sees the same shape as any other tool that reads the format.
 
 export const SPEC_FORMAT_VERSION = 1;
 
@@ -61,7 +58,7 @@ export interface SpecDocument {
   body: string;
 }
 
-/** Raised when a backplane file does not match the format. */
+/** Raised when a spec workspace file does not match the format. */
 export class SpecFormatError extends Error {
   constructor(readonly issues: string[]) {
     super(`invalid spec workspace file: ${issues.join("; ")}`);

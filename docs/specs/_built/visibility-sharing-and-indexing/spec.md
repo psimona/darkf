@@ -29,10 +29,6 @@ one:
   machine-readable summary, without claiming control this repo
   doesn't actually have.
 - The npm keyword surface includes the category terms.
-- The darkf-backplane idea (chat access, cloud scheduling, trace
-  analytics — still at ideation) gets exactly one durable pointer so
-  it isn't lost, without promising a timeline or scope it doesn't have
-  yet.
 
 ## Non-goals
 
@@ -41,7 +37,6 @@ one:
   change — tracked as a follow-up below, not shipped here.
 - **A custom domain.** Flagged as the real fix for `robots.txt`'s
   authority problem (below), not undertaken.
-- **Building darkf-backplane.** Roadmap pointer only.
 - **The 30-second demo asset** and the journal-replay mechanism it
   needs. Split out to `docs/specs/demo-visibility/spec.md` — a
   genuinely open design, not a documentation change.
@@ -63,10 +58,6 @@ points:
   placed first (before "Simplicity, not options"), explicitly naming
   "Crash is not a verdict" as the mechanism this principle is the
   reason for.
-- `ROADMAP.md` — one `## Not started` bullet for darkf-backplane:
-  chat access, cloud scheduling, trace analytics (overlapping the
-  existing observability/learning-loop item), build order not
-  committed.
 
 **Crawler surface**, both under `site/public/` (Astro copies this
 directory verbatim to the build root, so these ship at

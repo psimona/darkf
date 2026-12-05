@@ -143,10 +143,10 @@ describe("parseBacklog", () => {
 describe("parseProjectConfig", () => {
   const full: ProjectConfig = {
     version: 1,
-    title: "darkf backplane",
+    title: "example project",
     harness: { runner: "opencode", model: "openai/gpt-5" },
     sandbox: {
-      image: "ghcr.io/psimona/backplane-ci:latest",
+      image: "example/ci:latest",
       runtimeClass: "gvisor",
       mounts: [{ name: "bun-cache", mountPath: "/root/.bun", size: "10Gi" }],
     },
