@@ -1,3 +1,7 @@
+---
+status: draft
+---
+
 # darkf-opencode-plugin: run history, search & session navigation (DRAFT — scope grown past the original ticket name, split pending)
 
 Roadmap: `docs/roadmap/opencode-overlay-feedback/map.md`,

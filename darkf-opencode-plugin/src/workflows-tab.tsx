@@ -387,7 +387,7 @@ export function WorkflowsTab(props: {
   // activate command below). And never `tab`: the panel container owns the
   // region cycle (overlay.tsx's `darkf.region.next`), and this layer
   // participates in the order it defines by carrying only this view's own
-  // keys (spec: docs/specs/opencode-overlay-tiles/spec.md — Cross-Component
+  // keys (spec: docs/specs/_built/opencode-overlay-tiles/spec.md — Cross-Component
   // Contracts, keymap-region-participation). `mode: "global"`, not a custom
   // mode name — see overlay.tsx's `OverlayContent` doc comment for why a
   // custom mode never activates from inside dialog/panel-hosted content.

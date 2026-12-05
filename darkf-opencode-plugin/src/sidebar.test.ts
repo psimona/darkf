@@ -5,7 +5,7 @@ import { sidebarRunForSession } from "./sidebar.tsx";
 import type { LiveStore } from "./store.ts";
 import { setPanelOpen, tileRunIds } from "./tiles.ts";
 
-// Decision 12's suppression (docs/specs/opencode-overlay-tiles/spec.md):
+// Decision 12's suppression (docs/specs/_built/opencode-overlay-tiles/spec.md):
 // `sidebar.content` shows nothing for a run the open panel currently shows
 // as a tile. The membership read (`tileRunIds`) has its own tests in
 // tiles.test.ts; these cover the sidebar-side half — session resolution and

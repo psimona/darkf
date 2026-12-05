@@ -186,7 +186,7 @@ narrow terminals.
   cap), active-runs-only membership, no pinning in v1, condensed per-tile
   summaries promoted to full detail on region-focus. Ready to build,
   still unclaimed. Spec (resolved, no longer draft):
-  `docs/specs/opencode-overlay-tiles/spec.md`, ticket:
+  `docs/specs/_built/opencode-overlay-tiles/spec.md`, ticket:
   `tickets/tiled-run-grid.md`.
 - *(`search-picker-empty` retired — split into the three above; see that
   ticket file for the pointer. Shared draft spec for all three:

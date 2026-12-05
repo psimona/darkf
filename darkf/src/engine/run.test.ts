@@ -670,7 +670,7 @@ test("threads agentSessionId and previousFailure into DispatchInfo across nudges
     previousFailure: undefined,
   });
   // A validate rejection with a session nudges in-session (up to three,
-  // docs/specs/output-validation): the attempt stays 1 while previousFailure
+  // docs/specs/_built/output-validation): the attempt stays 1 while previousFailure
   // and the carried session id thread through every nudge dispatch.
   expect(infos).toHaveLength(5); // fresh + 3 nudges + the capped fallback
   for (const info of infos.slice(1, 4)) {
@@ -964,7 +964,7 @@ test("nudges a handoff-missing AgentFailure in-session, consuming no retry", asy
   });
 });
 
-// --- runner-failure-identity (docs/specs/runner-failure-identity/spec.md) ---
+// --- runner-failure-identity (docs/specs/_built/runner-failure-identity/spec.md) ---
 
 // A workflow outside the package loads its runner from its own copy of the
 // package, so the `AgentFailure` it throws is not an instance of the engine's
@@ -1245,7 +1245,7 @@ test("a shared per-attempt deadline bounds the whole nudge sequence, not a fresh
   }
 });
 
-// --- output-validation (docs/specs/output-validation/spec.md) ---
+// --- output-validation (docs/specs/_built/output-validation/spec.md) ---
 
 test("a failing outputType nudges in-session with the message in previousFailure, capped at three before the fresh retry", async () => {
   const workflow: WorkflowDef = {
@@ -1348,7 +1348,7 @@ test("a failing validate nudges in-session with the script's message in previous
 
 test("regression: a validate-only leaf still rejects the same inputs, now nudging before it retries", async () => {
   // The Compatibility contract, checked directly
-  // (docs/specs/output-validation/spec.md): a leaf with `validate` and no
+  // (docs/specs/_built/output-validation/spec.md): a leaf with `validate` and no
   // `outputType` — the pre-spec shape — rejects the same inputs with the
   // same message and ends in the same `validation-failed` crash shape as
   // before. Only the path there changed: with a session, up to three

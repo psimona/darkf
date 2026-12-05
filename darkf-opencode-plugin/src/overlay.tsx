@@ -61,7 +61,7 @@ export const PANEL_NAME = "darkf.panel";
 
 /** Registers the overlay's home: one `session.panel` slot claim, added once
  *  from `tui.tsx`'s `setup` (see spec:
- *  docs/specs/opencode-overlay-tiles/spec.md — Panel registration; decision
+ *  docs/specs/_built/opencode-overlay-tiles/spec.md — Panel registration; decision
  *  1). The host owns the panel's layout and input scope, and `input.name` —
  *  set by `ui.panel.open` — selects which contribution renders, so this
  *  renders nothing until the panel is opened under `PANEL_NAME`. The panel
@@ -82,7 +82,7 @@ export function registerOverlayPanel(context: Plugin.Context, store: LiveStore):
       if (host) host.panel = input;
       const open = () => input.name === PANEL_NAME;
       // Publish open state to the tile reads (spec:
-      // docs/specs/opencode-overlay-tiles/spec.md — Tile membership and tile
+      // docs/specs/_built/opencode-overlay-tiles/spec.md — Tile membership and tile
       // focus): this claim render is the one place the host tells the plugin
       // the open name flipped — the same flip the `Show` below reacts to —
       // so it is where the sidebar-readable membership derives its open
@@ -124,7 +124,7 @@ export function initialTab(runId?: string): TabId {
  *  while the panel is already open, a newly observed run reaches it through
  *  the store's own poll tick instead — grid membership is automatic, so
  *  auto-open needs no re-open (spec:
- *  docs/specs/opencode-overlay-tiles/spec.md — Runtime View). Never touches
+ *  docs/specs/_built/opencode-overlay-tiles/spec.md — Runtime View). Never touches
  *  the router — the panel is session-scoped, not a route (decision 1). Safe
  *  to call whether or not the overlay is already open: already-open resolves
  *  to the captured input's `focus` action (no remount); otherwise
@@ -402,7 +402,7 @@ function PresentationToggle(props: { panel: PanelInput; accent: RGBA }): JSX.Ele
  *  `session.panel` contribution instead of a registered route — opening it
  *  never changes `ui.router.current()`, so a run first detected while it's
  *  open still binds to the real session (see spec:
- *  docs/specs/opencode-overlay-tiles/spec.md — decision 1). The panel input
+ *  docs/specs/_built/opencode-overlay-tiles/spec.md — decision 1). The panel input
  *  carries the host-owned facts (`focused`, `width`, `presentation`) and the
  *  content-side actions: the footer toggle closes via `panel.close()`, and
  *  `panel.toggleFullscreen()` is threaded through for the presentation

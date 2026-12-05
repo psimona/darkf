@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { nextTabLabel, TAB_ORDER, type TabId } from "./tab-strip.ts";
 
-// Decision 7's fixture checks (docs/specs/opencode-overlay-tiles/spec.md —
+// Decision 7's fixture checks (docs/specs/_built/opencode-overlay-tiles/spec.md —
 // tab-strip-navigation): the arrow-key step math and its wraparound are the
 // pure half of the tab strip's keyboard model; whether the strip *reads* as
 // navigable is confirmed live, per the spec's verification strategy.

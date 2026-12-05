@@ -53,7 +53,7 @@ Writing the journal never slows a run.
 - REQ-6 (Must): A complete journal shall need no change to a workflow.
 - REQ-7 (Must): The producer of a plan, spec, or usage record shall write its
   own typed journal record. The payload of each record shall belong to its
-  producing spec (`report-nodes`, `run-recording`).
+  producing spec (`report-nodes`, `plan-loop`, `run-recording`).
 - REQ-8 (Must): Writing the journal shall never delay a run or change its
   outcome. A failed write of an optional record shall not fail the run.
 

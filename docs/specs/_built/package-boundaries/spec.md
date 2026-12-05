@@ -18,7 +18,7 @@ today, not hypothetical:
 - Workflow authors import `claudeCodeRunner`/`opencodeRunner` from
   `darkf-cli/src/agents/` by relative path, directly into their own
   `workflow.ts` — again, never the binary.
-- `item-loop-convention`'s new `item-loop.ts` (`docs/specs/item-loop-convention/spec.md`)
+- `item-loop-convention`'s new `item-loop.ts` (a design that was never built)
   is the fourth module of this kind: workflow-authoring code that lives in
   a package named `-cli` for historical reasons, not a CLI concern.
 
@@ -194,8 +194,7 @@ see Open decisions.
 
 ## Cross-component contracts
 
-- Whatever is decided here, `item-loop.ts` (`docs/specs/item-loop-convention/spec.md`)
-  does not block on it — that spec already places `item-loop.ts` in
+- Whatever is decided here, `item-loop.ts` does not block on it — its design already places `item-loop.ts` in
   `darkf-cli`, matching today's real layout, and moves with the rest of
   the `kit` folder if Option D (or B) is later chosen.
 - `darkf-opencode-plugin`'s import surface (`from "darkf-cli"` today)

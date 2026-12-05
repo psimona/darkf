@@ -35,7 +35,7 @@ function lineFor({ node, depth }: Row): string {
  *  this file's own sidebar content, extracted so another surface reuses it
  *  verbatim instead of restating it. The tile grid renders this as each
  *  non-focused tile's content (spec:
- *  docs/specs/opencode-overlay-tiles/spec.md — decision 10), which is why
+ *  docs/specs/_built/opencode-overlay-tiles/spec.md — decision 10), which is why
  *  it is exported rather than folded into the slot render below. Takes the
  *  resolved `PlanView` directly — which run that is (by session here, by
  *  tile membership in the grid) stays the caller's job. The plain column
@@ -87,7 +87,7 @@ function runForSession(
  *  whether `sidebar.content` and an open `session.panel` can coexist
  *  showing the same run twice, so the plugin doesn't depend on unspecified
  *  host behavior — it suppresses the duplicate itself (spec:
- *  docs/specs/opencode-overlay-tiles/spec.md — decision 12). Membership
+ *  docs/specs/_built/opencode-overlay-tiles/spec.md — decision 12). Membership
  *  comes from `tiles.ts`'s `tileRunIds` — the store read, not the panel's
  *  component tree, exactly the "readable from `sidebar.tsx` without
  *  depending on the panel's own component tree" shape the spec requires —

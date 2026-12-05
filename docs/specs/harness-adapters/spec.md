@@ -1,3 +1,7 @@
+---
+status: draft
+---
+
 # Harness adapters: which agent harnesses ship next, and what the third one teaches
 
 An investigation draft, not yet a decision. darkf ships two concrete

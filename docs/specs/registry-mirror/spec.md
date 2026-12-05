@@ -1,3 +1,7 @@
+---
+status: draft
+---
+
 # Registry mirror outside the repo: durable `.darkf/` beyond a careless `git clean`
 
 **Draft — future work.** This captures the problem as found; it does not

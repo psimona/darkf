@@ -1,6 +1,6 @@
 # Mandatory `outputType` on agent leaves, enforced by `validateWorkflow`
 
-Builds on `docs/specs/output-validation/spec.md` (introduces `outputType`,
+Builds on `docs/specs/_built/output-validation/spec.md` (introduces `outputType`,
 the `OutputSchema` interface, and nudge-on-validation-failure) and
 `docs/specs/_built/workflow-validation/spec.md` (the eager `validateWorkflow`
 checks, in `darkf-core/src/graph.ts`). Same enforcement home as the

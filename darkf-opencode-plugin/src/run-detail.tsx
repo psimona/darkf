@@ -142,7 +142,7 @@ export function RunDetail(props: {
   const [layout, setLayout] = createSignal<DetailLayout>("side-by-side");
 
   // The detail view's own keys (spec:
-  // docs/specs/opencode-overlay-tiles/spec.md — Cross-Component Contracts,
+  // docs/specs/_built/opencode-overlay-tiles/spec.md — Cross-Component Contracts,
   // keymap-region-participation): this view's own `keymap.layer`, scoped to
   // this mount — live only while the detail view is what the content area
   // shows (the container's `Show` unmounts it with the view), the same
@@ -221,7 +221,7 @@ export function RunDetail(props: {
 
 /** The `runs` tab's content, in precedence order: the tile grid while any
  *  active run exists (spec:
- *  docs/specs/opencode-overlay-tiles/spec.md — decisions 2 and 9: tiling is
+ *  docs/specs/_built/opencode-overlay-tiles/spec.md — decisions 2 and 9: tiling is
  *  what the runs view does, not a bolted-on third view; every
  *  currently-active run tiles automatically each poll tick), falling back
  *  to the plain runs list once no tiles remain — the content area's own

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// docs/specs/runner-failure-identity/spec.md, REQ-6: a class that the package
+// docs/specs/_built/runner-failure-identity/spec.md, REQ-6: a class that the package
 // exports is not the same class in a second module copy, so the engine must
 // not test it with `instanceof`. Classes private to one engine module are fine.
 const engineDir = import.meta.dir;

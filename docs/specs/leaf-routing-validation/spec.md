@@ -1,3 +1,7 @@
+---
+status: draft
+---
+
 # Reject ambiguous leaf routing: `on` and `next` both set, enforced eagerly
 
 A spec for a small, additive addition to `validateWorkflow`

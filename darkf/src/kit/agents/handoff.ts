@@ -59,7 +59,7 @@ export function buildPrompt(
 
 /**
  * Shared same-session repair text for the nudgeable `CrashReason` kinds
- * (docs/specs/_built/session-nudge/spec.md, docs/specs/output-validation/spec.md).
+ * (docs/specs/_built/session-nudge/spec.md, docs/specs/_built/output-validation/spec.md).
  * `undefined` means "don't nudge" — either there's no `previousFailure`, no
  * `agentSessionId` to resume, or the failure isn't one of the repairable
  * kinds. Both runners call this identically; only the CLI invocation that

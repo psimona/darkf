@@ -1,5 +1,5 @@
 // `darkf --help`, `darkf help <command>`, `darkf <command> --help`
-// (docs/specs/cli-help/spec.md). Pure: it turns argv into text and an exit
+// (docs/specs/_built/cli-help/spec.md). Pure: it turns argv into text and an exit
 // code, or returns null when argv is not a help request. `main()` calls it
 // before the update gate and the skills probe, so help stays offline and
 // writes no state. The dispatch chain in index.ts stays as it is; a test

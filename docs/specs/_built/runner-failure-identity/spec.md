@@ -1,5 +1,5 @@
 ---
-status: draft
+status: implemented
 ---
 
 # Runner failure identity: recognize an `AgentFailure` from any module copy

@@ -54,9 +54,8 @@ import {
 //   compile-time constant like FEATURE. An invalid candidate loops back to
 //   Plan; budget is a small, fixed number of retry rounds.
 //
-// - Dispatch/Task is darkf's item-loop-convention shape
-//   (docs/specs/item-loop-convention/spec.md — a design, not shipped code
-//   yet, so this hand-rolls the algorithm rather than importing it), with
+// - Dispatch/Task is the item-loop shape (darkf ships no helper for it, so
+//   this hand-rolls the algorithm), with
 //   Dispatch kept OUTSIDE the Task composite on purpose. Dispatch (a
 //   script) is the node that actually walks the plan — it picks the
 //   first "pending" task out of tasks.json, flips it "in-progress", and
@@ -81,11 +80,11 @@ import {
 //   maxCycles below therefore budgets one task's worst case only, never
 //   multiplied by how many tasks the plan turns out to have. Dispatch
 //   itself carries no maxCycles of its own — the engine-wide maxSteps is
-//   the only backstop on the item-to-item loop, matching
-//   item-loop-convention's own Non-goals ("automatic maxCycles wiring"
-//   is explicitly out of scope: a workflow author still sizes a lane's
+//   the only backstop on the item-to-item loop, so
+//   the item-loop shape has no automatic maxCycles wiring: a workflow
+//   author still sizes a lane's
 //   own budget by hand, but never has to also guess the plan's total
-//   size to do it). This replaces the pilot's original shape, where
+//   size to do it. This replaces the pilot's original shape, where
 //   Dispatch lived inside the same composite as the lane and the budget
 //   had to cover the whole plan — sized for "≤8 tasks × ≤9 dispatches,"
 //   it crashed on cycle-limit the first time a real plan came out to 17
@@ -161,9 +160,8 @@ Finish with event "planned". If the contract is missing, contradictory, or too v
     Task: {
       initial: "Implement",
       // Sized for one task's worst case only (Implement + Test + 2
-      // Fix/Test rounds + Review + MarkDone = 8), with item-loop-
-      // convention's own estimateMaxCycles(n, slack=1.5) rounding: 8 *
-      // 1.5 = 12. Dispatch is deliberately outside this composite (see
+      // Fix/Test rounds + Review + MarkDone = 8), with a 1.5 slack
+      // factor: 8 * 1.5 = 12. Dispatch is deliberately outside this composite (see
       // the top comment) so this budget resets fresh on every task,
       // never multiplied by the plan's task count.
       maxCycles: 12,

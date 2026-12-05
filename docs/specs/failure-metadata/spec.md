@@ -1,3 +1,7 @@
+---
+status: draft
+---
+
 # Failure metadata: structured crash detail on `CrashReason`
 
 A spec for `darkf-core`'s `CrashReason` type and both agent runners. Crash

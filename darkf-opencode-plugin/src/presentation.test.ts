@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { canTogglePresentation, MIN_SPLIT_WIDTH } from "./presentation.ts";
 
-// Decision 3's no-op detection (docs/specs/opencode-overlay-tiles/spec.md —
+// Decision 3's no-op detection (docs/specs/_built/opencode-overlay-tiles/spec.md —
 // decision 3, and the narrow-fullscreen success criterion): the facts are
 // unit-tested here; whether the inert control *reads* as a no-op is
 // confirmed by inspection on a real terminal, per the spec's own note on

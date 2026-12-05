@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { COMMANDS, resolveHelp } from "./help.ts";
 
-// docs/specs/cli-help/spec.md
+// docs/specs/_built/cli-help/spec.md
 
 test("--help, -h, and help print every command and exit 0 (REQ-1)", () => {
   for (const argv of [["--help"], ["-h"], ["help"]]) {

@@ -1,4 +1,8 @@
-# darkf-opencode-plugin: tiled run grid — panel migration (RESOLVED, not yet built)
+---
+status: implemented
+---
+
+# darkf-opencode-plugin: tiled run grid — panel migration (implemented)
 
 Roadmap: `docs/roadmap/opencode-overlay-feedback/map.md`,
 ticket `tickets/tiled-run-grid.md`.

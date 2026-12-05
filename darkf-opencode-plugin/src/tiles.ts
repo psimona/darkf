@@ -3,7 +3,7 @@ import { pickerOrder } from "./locate.ts";
 import type { LiveStore } from "./store.ts";
 
 // The open panel's two tile facts (spec:
-// docs/specs/opencode-overlay-tiles/spec.md — Tile membership and tile
+// docs/specs/_built/opencode-overlay-tiles/spec.md — Tile membership and tile
 // focus): which runs the open panel renders as tiles, and which of them (if
 // any) holds region focus. A small sibling module next to `store.ts`, not a
 // second store: membership derives from `LiveStore`'s own `pickerCandidates`

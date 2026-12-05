@@ -1,6 +1,6 @@
 # Council: output-validation spec review
 
-**Question:** Review `docs/specs/output-validation/spec.md`. It adds
+**Question:** Review `docs/specs/_built/output-validation/spec.md`. It adds
 `outputType` (a structural `OutputSchema` interface) to `AgentStateDef`,
 checked before the existing `validate` hook; takes Zod as darkf-core's
 first real runtime dependency (via an adapter in `kit/validation/zod.ts`,

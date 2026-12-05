@@ -1,3 +1,7 @@
+---
+status: implemented
+---
+
 # Output validation: a type or a script for the `output` of a node, with a nudge on failure
 
 This spec covers three files: `darkf/src/engine/run.ts` (the dispatch

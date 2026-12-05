@@ -1,3 +1,7 @@
+---
+status: draft
+---
+
 # Cycle tracking: re-examine whether `maxCycles`'s mechanics are the right primitive
 
 **Draft — future work.** This captures the problem and the open questions

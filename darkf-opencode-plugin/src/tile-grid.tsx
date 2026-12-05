@@ -21,7 +21,7 @@ import {
 const DIM = createTextAttributes({ dim: true });
 
 // The `runs` view's tiled mode (spec:
-// docs/specs/opencode-overlay-tiles/spec.md — decisions 2, 8, 9, 10): what
+// docs/specs/_built/opencode-overlay-tiles/spec.md — decisions 2, 8, 9, 10): what
 // the runs view does once runs are active — one tile per currently-active
 // run, not a bolted-on third view. Membership and column math live in
 // `tiles.ts` (plain functions, readable from outside the panel's tree);

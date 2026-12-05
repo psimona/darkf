@@ -1,4 +1,4 @@
-// Tab-strip keyboard navigation (docs/specs/opencode-overlay-tiles/spec.md,
+// Tab-strip keyboard navigation (docs/specs/_built/opencode-overlay-tiles/spec.md,
 // decision 7): the tab strip is genuinely keyboard-navigable, not just a
 // click surface with number-key shortcuts. Once the strip holds region-level
 // focus, arrow keys move a highlighted cursor across the tab labels and

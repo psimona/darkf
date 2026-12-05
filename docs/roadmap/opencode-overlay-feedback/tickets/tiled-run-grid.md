@@ -9,7 +9,7 @@ the existing dialog, reasoning that the TUI contract exposed only
 `app`/`app_bottom` slots plus dialogs. Re-grilled 2026-11-19 against the
 plugin's current `@opencode/plugin@2.3.2` docs, which describe a
 `session.panel` primitive that wasn't on the table at the first pass —
-see `docs/specs/opencode-overlay-tiles/spec.md` for the full resolved
+see `docs/specs/_built/opencode-overlay-tiles/spec.md` for the full resolved
 design and rationale.
 
 ## Type
@@ -26,7 +26,7 @@ classification) plus this ticket's own now-resolved design.
 Decided — ready to build. Not yet implemented.
 
 ## Design (resolved 2026-11-19 via re-grill — see
-## `docs/specs/opencode-overlay-tiles/spec.md` for full detail and
+## `docs/specs/_built/opencode-overlay-tiles/spec.md` for full detail and
 ## rationale; summarized here for this ticket's own scope)
 
 - Scope grew past "where does the grid live": the whole overlay (today's

@@ -6,12 +6,10 @@ import {
   parseTaskList,
 } from "@psimona/darkf/src/core/index.ts";
 
-// The node that walks the plan — darkf's item-loop-convention shape
-// (docs/specs/item-loop-convention/spec.md), hand-rolled here because that
-// spec's own darkf-core/kit helper isn't shipped yet; this follows its
-// algorithm and vocabulary directly (pending → in-progress, picked once
+// The node that walks the plan — the item-loop shape, hand-rolled here
+// because darkf ships no helper for it: pending → in-progress, picked once
 // and re-verified by Review rather than trusted, status written back
-// before the real work starts) without importing anything from it.
+// before the real work starts.
 //
 // Picks the first "pending" task out of this run's tasks.json, flips it
 // "in-progress", and hands it to Implement as the one thing to build this

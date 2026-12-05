@@ -22,7 +22,7 @@ export default Plugin.define({
     // `session.panel` contribution — `focus` when already open, `ui.panel.open`
     // under "darkf.panel" otherwise — so it never disturbs whatever route is
     // current when a run starts. Outside a session the open is a no-op: the
-    // panel is session-scoped (spec: docs/specs/opencode-overlay-tiles/spec.md,
+    // panel is session-scoped (spec: docs/specs/_built/opencode-overlay-tiles/spec.md,
     // decision 1).
     const { store, dispose } = startStore(context, directory, (binding) => {
       openOverlay(binding.runId);

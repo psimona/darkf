@@ -22,5 +22,5 @@
 
 - The dev-loop finish script (`darkf/workflows/dev-loop/scripts/finish.ts`) sits in the lint path. Any run that retargets it must format it before committing, or the Check gate will fail.
 - When a failing file is outside the feature's allowed paths, check `git log`/`git blame` before calling it pre-existing. Here the implementing agent's claim was wrong and the fix step had to re-derive the cause.
-- The spec's mention of item-loop.ts refers to the separate, not-yet-implemented item-loop-convention spec. No migration was required for this run. Future item-loop work will need it.
+- The spec's mention of item-loop.ts refers to an item-loop helper that was never built. No migration was required for this run. Future item-loop work will need it.
 - No tasks.json was produced by this run itself; the feature only adds the consumer side. Exercise the producer path in a later run.

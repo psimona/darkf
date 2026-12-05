@@ -23,7 +23,7 @@ export interface NodeResult {
 // checking added. Non-strict on purpose: extra fields pass, the same as the
 // hand-rolled check this replaced. One deliberate behavior change: an array
 // now fails, where the hand-rolled check let it through
-// (docs/specs/output-validation/spec.md, "Extending `isNodeResult` to the
+// (docs/specs/_built/output-validation/spec.md, "Extending `isNodeResult` to the
 // same pattern").
 const NodeResultSchema = z.object({
   event: z.string().optional(),
@@ -301,7 +301,7 @@ export class AgentFailure extends Error {
  * True for an `AgentFailure` from any module copy of this package: an error
  * that carries the shared brand, or (for a runner of an earlier release, which
  * has no brand) an `Error` whose constructor is named `AgentFailure`. Use this
- * instead of `instanceof AgentFailure` (docs/specs/runner-failure-identity).
+ * instead of `instanceof AgentFailure` (docs/specs/_built/runner-failure-identity).
  */
 export function isAgentFailure(err: unknown): err is AgentFailure {
   if (!(err instanceof Error)) return false;

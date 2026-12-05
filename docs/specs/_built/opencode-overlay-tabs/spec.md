@@ -151,7 +151,7 @@ this draft's own Open questions previously listed):
 
 - The full-journal-event-log tab from this draft's earlier sketch —
   dropped from scope per the reframing above, not resolved either way.
-- The tiled multi-run grid (`docs/specs/opencode-overlay-tiles/spec.md`)
+- The tiled multi-run grid (`docs/specs/_built/opencode-overlay-tiles/spec.md`)
   — a different feature (viewing N runs' detail panes at once). "Active
   runs on top with a spinner" in the run overview *list* is not that grid
   and doesn't resolve any of that spec's open questions; both efforts
@@ -190,5 +190,5 @@ change to accommodate it when it ships. Ready to build.
   additional content alongside the left/right split above — not
   superseded, just not mentioned in the user's own framing; confirm
   whether it's still wanted there.
-- `docs/specs/opencode-overlay-tiles/spec.md` — independent, see
+- `docs/specs/_built/opencode-overlay-tiles/spec.md` — independent, see
   Non-goals above.

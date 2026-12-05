@@ -1,3 +1,7 @@
+---
+status: draft
+---
+
 # Demo visibility: a self-healing build→test→fix loop, recorded from a replay
 
 A design draft, not yet a decision on every point — see **Open

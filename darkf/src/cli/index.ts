@@ -1244,7 +1244,7 @@ function probeDeps(): ProbeDeps {
 async function main(): Promise<void> {
   const [cmd, ...rest] = process.argv.slice(2);
 
-  // Help (docs/specs/cli-help/spec.md): answered before the gates below, so
+  // Help (docs/specs/_built/cli-help/spec.md): answered before the gates below, so
   // it stays offline and writes no state (REQ-4).
   const help = resolveHelp(process.argv.slice(2));
   if (help) {

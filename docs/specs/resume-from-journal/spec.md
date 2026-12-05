@@ -1,3 +1,7 @@
+---
+status: draft
+---
+
 # Resume-from-journal: restart a crashed or interrupted run from its own record
 
 An investigation draft, not yet a decision. PHILOSOPHY.md promises that

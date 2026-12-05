@@ -1,3 +1,7 @@
+---
+status: draft
+---
+
 # Roadmap JSON: a machine-readable sidecar for decision maps
 
 An investigation draft, not yet a decision. This repo steers itself with

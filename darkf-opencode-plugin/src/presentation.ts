@@ -1,4 +1,4 @@
-// Presentation-control math (docs/specs/opencode-overlay-tiles/spec.md,
+// Presentation-control math (docs/specs/_built/opencode-overlay-tiles/spec.md,
 // decision 3): the panel opens as a side panel by default — `openOverlay`
 // passes no presentation option, and the host's own open default is
 // "panel" — while the host forces full-screen on terminals too narrow to

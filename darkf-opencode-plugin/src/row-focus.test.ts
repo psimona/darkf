@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createTextAttributes } from "@opentui/core";
 import { BOLD_INVERSE, CURSOR_GLYPH, DIM_INVERSE, INVERSE, rowGutter } from "./row-focus.ts";
 
-// Decision 5's fixture checks (docs/specs/opencode-overlay-tiles/spec.md —
+// Decision 5's fixture checks (docs/specs/_built/opencode-overlay-tiles/spec.md —
 // Verification strategy: "row inverse+ glyph rendering"). The band + glyph
 // is the whole row-focus contract both tabs share; whether it *reads* as
 // visible is confirmed by inspection on a real terminal, per the spec.

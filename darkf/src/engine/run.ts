@@ -330,7 +330,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
           // outputType (agent leaves only) — a shape check on the payload,
           // run before `validate` so a validate script can read the output
           // without re-checking its shape
-          // (docs/specs/output-validation/spec.md, "Order"). Same inline
+          // (docs/specs/_built/output-validation/spec.md, "Order"). Same inline
           // nudge form as no-transition below: this reason comes from a
           // return value, not a thrown AgentFailure, so the catch block's
           // isNudgeable path never sees it.
@@ -354,7 +354,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
             // catch block's isNudgeable path never sees it. Up to
             // NUDGE_LIMIT nudges consume no retry; only the fallback to a
             // fresh attempt does
-            // (docs/specs/output-validation/spec.md, "Where this plugs
+            // (docs/specs/_built/output-validation/spec.md, "Where this plugs
             // into the dispatch loop").
             if (agentSessionId && nudgeAttempt < NUDGE_LIMIT) {
               nudgeAttempt++;

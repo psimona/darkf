@@ -142,7 +142,7 @@ export function RunsTab(props: {
   // from inside dialog/panel-hosted content. No `tab` binding: the panel
   // container owns the region cycle (overlay.tsx's `darkf.region.next`),
   // and this layer participates in the order it defines by carrying only
-  // this view's own keys (spec: docs/specs/opencode-overlay-tiles/spec.md
+  // this view's own keys (spec: docs/specs/_built/opencode-overlay-tiles/spec.md
   // — Cross-Component Contracts, keymap-region-participation).
   context.keymap.layer(() => ({
     mode: "global",

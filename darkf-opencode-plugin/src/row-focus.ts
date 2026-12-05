@@ -1,6 +1,6 @@
 import { createTextAttributes } from "@opentui/core";
 
-// Row-level focus indicators (docs/specs/opencode-overlay-tiles/spec.md,
+// Row-level focus indicators (docs/specs/_built/opencode-overlay-tiles/spec.md,
 // decision 5): the focused row shows an inverse-video band across its whole
 // row plus a leading `❯` cursor glyph — replacing the color-only
 // `fg: accent` convention the two list views used for "this is the cursor".

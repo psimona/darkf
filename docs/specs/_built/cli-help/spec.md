@@ -1,5 +1,5 @@
 ---
-status: draft
+status: implemented
 ---
 
 # CLI help: `--help`, `help <command>`, and no flag read as a workflow

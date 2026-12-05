@@ -1,3 +1,7 @@
+---
+status: draft
+---
+
 # Provider health gate: pre-dispatch probe for a hung backend
 
 **Draft — future work.** This captures the problem as found; it does not
