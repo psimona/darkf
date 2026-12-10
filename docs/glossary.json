@@ -1,6 +1,44 @@
 {
   "version": 1,
   "entries": {
+    "authoritative": {
+      "definition": "A record that is the source of truth for a run.",
+      "variations": [],
+      "avoid": [],
+      "confusableWith": []
+    },
+    "check in": {
+      "definition": "To put a file into the record of a run.",
+      "variations": [
+        "checked in",
+        "checks in",
+        "checked"
+      ],
+      "avoid": [],
+      "confusableWith": []
+    },
+    "composite": {
+      "definition": "A node that holds child nodes and runs no work of its own.",
+      "variations": [
+        "composites"
+      ],
+      "avoid": [],
+      "confusableWith": []
+    },
+    "counter": {
+      "definition": "The step counter that gives a number to each leaf visit.",
+      "variations": [
+        "counters"
+      ],
+      "avoid": [],
+      "confusableWith": []
+    },
+    "custom": {
+      "definition": "A custom event is an event that a node emits with its own kind.",
+      "variations": [],
+      "avoid": [],
+      "confusableWith": []
+    },
     "darkf": {
       "definition": "The engine and command line tool that run a workflow as a graph of states.",
       "variations": [],
@@ -16,6 +54,22 @@
       "avoid": [],
       "confusableWith": []
     },
+    "handoff": {
+      "definition": "The file with the result of a node, with an event and an output.",
+      "variations": [
+        "handoffs"
+      ],
+      "avoid": [],
+      "confusableWith": []
+    },
+    "idea": {
+      "definition": "The idea file that states the need before the PRD.",
+      "variations": [
+        "ideas"
+      ],
+      "avoid": [],
+      "confusableWith": []
+    },
     "journal": {
       "definition": "The durable record of the events of one run. It decides what happened.",
       "variations": [
@@ -27,6 +81,22 @@
     "kit": {
       "definition": "The darkf library of agent runners and helpers that a workflow imports.",
       "variations": [],
+      "avoid": [],
+      "confusableWith": []
+    },
+    "layout": {
+      "definition": "The directory structure of the files of a run.",
+      "variations": [
+        "layouts"
+      ],
+      "avoid": [],
+      "confusableWith": []
+    },
+    "leaf": {
+      "definition": "A node that runs an agent or a script. A composite is not a leaf.",
+      "variations": [
+        "leaves"
+      ],
       "avoid": [],
       "confusableWith": []
     },
@@ -66,6 +136,12 @@
       "avoid": [],
       "confusableWith": []
     },
+    "placement": {
+      "definition": "The rule for where a file of a run may be written.",
+      "variations": [],
+      "avoid": [],
+      "confusableWith": []
+    },
     "re-dispatch": {
       "definition": "A new dispatch of a state after a dispatch of it failed.",
       "variations": [
@@ -81,6 +157,15 @@
         "reconciles",
         "reconciled",
         "reconciliation"
+      ],
+      "avoid": [],
+      "confusableWith": []
+    },
+    "resume": {
+      "definition": "To start a run again from its journal.",
+      "variations": [
+        "resumed",
+        "resumes"
       ],
       "avoid": [],
       "confusableWith": []
@@ -120,10 +205,42 @@
       "avoid": [],
       "confusableWith": []
     },
+    "skill": {
+      "definition": "A skill is a set of instructions that an agent loads for a task.",
+      "variations": [
+        "skills"
+      ],
+      "avoid": [],
+      "confusableWith": []
+    },
+    "stall": {
+      "definition": "A dispatch that shows no progress.",
+      "variations": [
+        "stalls"
+      ],
+      "avoid": [],
+      "confusableWith": []
+    },
+    "supersedes": {
+      "definition": "A spec replaces part of another spec.",
+      "variations": [
+        "superseded"
+      ],
+      "avoid": [],
+      "confusableWith": []
+    },
     "tick": {
       "definition": "One round of a loop that polls at a fixed interval.",
       "variations": [
         "ticks"
+      ],
+      "avoid": [],
+      "confusableWith": []
+    },
+    "timeline": {
+      "definition": "The events of a run in order, as the journal shows them.",
+      "variations": [
+        "timelines"
       ],
       "avoid": [],
       "confusableWith": []
