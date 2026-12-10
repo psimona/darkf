@@ -1,18 +1,18 @@
 ---
 document: design.md
-pass: 3
+pass: 4
 verdict: PASS
 findings: []
 fixed:
-  - journal-record-marked-changed
-  - startcmd-early-death-unhandled
+  - view-omits-parseeventlog
+  - view-omits-runoptions
 ---
 
 # Review of design.md
 
-**VERDICT: PASS** (pass 3)
+**VERDICT: PASS** (pass 4)
 
 ## Fixed
 
-- `journal-record-marked-changed`
-- `startcmd-early-death-unhandled`
+- `view-omits-parseeventlog`
+- `view-omits-runoptions`

@@ -1,147 +1,100 @@
 ---
 status: approved
-related: [agent-handoff, registry-lifecycle, detached-run-monitor, live-runtime, agent-liveness, usage-limit-backoff, failed-terminal, output-validation, journal-readers, resume-from-journal, run-recording, report-nodes, plan-loop, stale-running-pointer, healthy-run-exit-status]
+related: [agent-handoff, registry-lifecycle, detached-run-monitor, live-runtime, agent-liveness, usage-limit-backoff, failed-terminal, output-validation]
 ---
 
 # PRD: Journal as the authoritative record of a run
 
 ## Context
 
-A reader of a run cannot state the facts of the run from its journal alone. The readers are `darkf status`, `monitor`, `report`, a viewer and tools outside darkf. The journal holds node events and nothing else. The identity of the run and the shape of the workflow live in other files. The start and end of each visit live there too.
+A reader of a run cannot show what happened from the journal alone. The journal holds node events with their full output inline, so it is too large to read as a timeline. A viewer needs the workflow module and loose files to tell what the run is and where it is.
 
-The journal also holds the full output of each node inline. In the fynara-pms runs, node output is 2.77 MB of 16,322 events. Single lines reach 27 KB. A person cannot read such a journal as a timeline.
-
-Nodes cannot add artifacts or events to the journal. The files of a run sit in loose folders. No rule states which files are a record and which hold the state of the work. The owner cannot use the journal as the authoritative record of the run.
-
-This spec extends the earlier draft of the journal PRD. It keeps the typed records, the heartbeat, the kit and the run fold. Those are REQ-12 to REQ-19, REQ-23 to REQ-31, REQ-35 to REQ-38 and REQ-40 to REQ-42. It changes three rules of that draft:
-
-- The earlier REQ-1 read a record with no type as a node event. This spec removes that rule.
-- The earlier design accepted an old journal with no header. This spec does not.
-- In the earlier D-4, the header holds no git data. This spec adds `commit` and `workflowDirty`.
+The files of a run sit in folders with no rule for who can write what, when and where. The flow of the workflow comes from `workflow.ts`, not from the data of the run.
 
 ## Goals
 
-- The journal is a timeline index. It shows what happened and in which order. Every detail is in a file that the journal names.
-- The journal alone shows each step of a run. The git commit in the header gives the workflow source.
-- A node can check in artifacts and write log lines. The files of a run have one layout.
+- The canonical shape of the workflow is a first-level type, and the diagram pipeline uses it.
+- The journal is a versioned timeline index of a run. Every detail sits in a file that the journal names.
+- The run directory has one clear layout with writer rules. The run folder alone gives a full analysis of the run after the fact.
 
 ## Non-goals
 
-- NG-1: Sending the journal to other systems. A consumer owns that.
+- NG-1: Sending the journal to another server or system. A consumer owns that.
 - NG-2: Control of a run from outside.
-- NG-3: The payload contents of plan, spec and usage records. `report-nodes`, `plan-loop` and `run-recording` own them.
+- NG-3: The payload of the plan, spec and usage records. Their producer specs own it.
 - NG-4: Live streaming of agent messages and tool calls.
-- NG-5: Retention and removal of run data, and any cap on the disk use of a run. A future `darkf clean` command owns them.
-- NG-6: Support for old runs. There is no migration, no fallback to the old layout and no reading of inline output.
-- NG-7: Failure entries of retried attempts. A separate spec owns them, after a pass on retry semantics.
+- NG-5: Retention, removal of old files and any cap on the disk use of a run. A future `darkf clean` owns it.
+- NG-6: Support for old runs. The old layout breaks, with no migration and no fallback.
+- NG-7: Failure entries of retried attempts. A separate spec owns them.
 
 ## Requirements
 
-### Reading a run from its journal
+### Record registry and envelope
 
-- REQ-1 (Must): When a run starts, the system shall write a first journal line, the `workflow-start` record, that holds the run id, start time, pid, message, repository remote, workflow shape, git `commit` and `workflowDirty`. Check: `head -1 .darkf/run/<runId>/record/journal.jsonl` shows the header.
-- REQ-25 (Must): When a run fails before its first event, the journal shall still hold the header. The header names the run and its first node. Check: a run that fails at start has a journal with only the header. The header names the run and the first node.
-- REQ-2 (Must): When a dispatch starts, the system shall write a `node-started` record. It holds the runner name, the runner kind and the session id. Check: every attempt has a `node-started` record.
-- REQ-21 (Must): A leaf visit shall have one `handoff` record that names its handoff file. A reference holds a path, a hash, a byte count and a media type. A composite has no handoff record. Check: every leaf visit has a handoff record whose file opens, and a composite has none.
+- **REQ-1** (Must): When the system writes a journal line, the system shall use a record type from a closed `RecordType` registry with one body type per record. Check: every line of a journal has a type of the registry, and a workflow cannot write a journal line.
+- **REQ-10** (Must): When a reader parses a journal line with an unknown record type, the system shall keep the line as a raw envelope and skip its body. Check: a reader parses a journal that contains an unknown record type without an error and returns the raw envelope.
+- **REQ-2** (Must): The system shall write every journal line in one envelope with `type`, `tick` (time, node path, step, attempt) and optional `body`, where only the `workflow-start` record in line 1 holds the run id and `formatVersion` in its body. Check: `head -1` shows the `workflow-start` record with the run id, and every line carries a tick.
+- **REQ-3** (Must): The system shall record lifecycle events with flat bodies (`workflow-start`, `node-nudge`, `node-started`, `node-succeeded`, `node-failed`, `node-crashed`, `heartbeat`, `wait-marker`, `run-end`), where `heartbeat` carries the progress of the agent and a `heartbeat`, `wait-marker` or `node-nudge` record refreshes the open visit and opens no new visit, and the engine writes the `run-end` record with the outcome of the run when the run ends. Check: a visit has one started record and one terminal record, and a fold of a journal with heartbeats shows one visit per dispatch.
 
-### Handoff, artifacts and log
+### Workflow shape and diagram
 
-- REQ-3 (Must): When a leaf node attempt ends, the system shall have one handoff file for it with `{event, output}`. Check: after a run, `record/handoff/` has one file per leaf attempt.
-- REQ-32 (Must): The name of a handoff file shall be `<step>-<node>.<attempt>.json`, and the names shall keep the order of the steps. Check: the file names sort in the order of the steps.
-- REQ-33 (Must): An agent node shall write its own handoff file. Check: the agent, not the system, creates the file of an agent node.
-- REQ-34 (Must): The system shall write the handoff file of a script node. Check: after a run, a script node has a handoff file that the script did not write.
-- REQ-4 (Must): When a node visit ends, the system shall record each file in `record/artifacts/<step>-<node>.<attempt>/` in one `artifacts` record for the visit. The record holds a reference for each file, with the hash and byte count that the system computes. Check: the artifact folder holds the file, and its hash matches the `artifacts` record.
+- **REQ-4** (Must): When a run starts, the system shall record a `WorkflowShape` in `workflow-start` with the start node, every node with id, title, kind and nesting, and the transitions by event without the content of `workflow.ts`. A composite holds its first child. Check: a visualizer draws the flow from the shape in `workflow-start` alone.
+- **REQ-11** (Must): The render path of the CLI shall draw through `WorkflowShape`. The mapper maps the workflow definition to the shape, and the kit renderer draws from the shape. The command keeps its arguments, and the graph goes to the standard output. Check: the diagram renders through the shape, and no graph file sits in `.darkf/`.
 
-### Layout of a run
+### Run layout and writer rules
 
-- REQ-6 (Must): The system shall keep the files of a run in three groups under `.darkf/run/<runId>/`. `process/` holds `pid` and `log`. `record/` holds `journal.jsonl`, `handoff/`, `agent-usage-metrics/` and `artifacts/`. `workspace/` holds the working files of the workflow. `.darkf/` holds only `registry/` and `run/`. Check: `ls .darkf .darkf/run/<runId>` shows exactly this tree.
-- REQ-7 (Must): When the workflow module has loaded, the system shall write `process/pid` in one atomic step with `pid`, `startedAt` and `bootId`. The file replaces `ready`, and the ready flag is that the file exists. Check: `darkf start` returns only after `process/pid` exists.
-- REQ-8 (Must): While a run is in the foreground or detached, the system shall write `process/log` with stdout and stderr, tagged `out` or `err`, with ANSI codes removed. Check: after `run` and after `start`, `process/log` holds the output of the run.
+- **REQ-5** (Must): The system shall store `.darkf/` with only `registry/<runId>.json` and `run/<runId>/`, and each run directory shall contain only `process/` (`pid`, `log`), `record/` (`journal.jsonl`, `handoff/`, `artifacts/`) and `workspace/`, with no visit folder. Check: `ls -R .darkf/run/<runId>` shows this exact tree.
+- **REQ-7** (Must): When a node checks in an artifact file through the check-in helper, the system shall copy the file into `record/artifacts/`, hash it, and write an `artifacts` record with its `FileRef` to the journal. Check: an artifact hash in `record/artifacts/` matches the `FileRef` in its `artifacts` record, and a review of the write calls in the code shows only the check-in helper writes to `record/artifacts/`.
+- **REQ-14** (Must): When a node logs a message, the system shall append a `log` record with the call time, level and message to the journal. Check: three log calls leave three `log` records with the time and the level of each call.
+- **REQ-15** (Must): When a node writes a handoff file, the system shall write a `handoff` record with a `FileRef` to the file in `record/handoff/` to the journal. Check: each handoff file in `record/handoff/` has a matching `handoff` record with its `FileRef` in the journal.
+- **REQ-16** (Must): When the run advances on from an agent node, the system shall write one `agent-usage` record per attempt. The body holds the input tokens, the output tokens, the cached input tokens when the harness reports them, and the dollar cost when the harness reports one. There is no usage file. Check: three agent attempts leave three `agent-usage` records, and a fold can sum the tokens of a run.
+- **REQ-17** (Must): The system shall write a journal record that names the reason for every file that it does not record. Check: a checked-in file past its limit leaves a record that names the reason.
 
-### Related specs, prompts and skills
+### Run analysis and spec changes
 
-- REQ-9 (Must): The system shall give each spec that this spec changes a part that names this spec. The part lists the requirements that this spec changes. Check: each changed spec has such a part with a list.
-- REQ-22 (Must): The system shall mark `registry-lifecycle` as superseded for the `ready` file and for `worker.log`. Check: `registry-lifecycle` states that `process/pid` replaces `ready` and that `process/log` replaces `worker.log`.
-- REQ-10 (Should): The prompt that a runner gives an agent shall name its handoff folder and its artifacts folder. It shall state which files to check in (results that show what the run did) and which to keep in `workspace/` (working state). Check: an agent with only its prompt writes a file into its artifacts folder. The file appears in the journal.
-- REQ-11 (Should): The skills `darkf-usage`, `darkf-writing-workflows`, `build-backend` and the `spec` workflow skills shall name the folders `process/`, `record/` and `workspace/`, state the placement rule and state where a node puts an artifact. Check: each skill file holds the three folder names and the artifact folder path.
+- **REQ-8** (Must): From the run folder alone, without `workflow.ts` or a run registry entry, the system shall fold the run state to report what the run is, where it is and how it ended, and shall render the flow diagram of the workflow. Check: the fold and the diagram render with no `workflow.ts`, no registry entry and no other file.
+- **REQ-9** (Must): For each changed spec (`agent-handoff`, `registry-lifecycle`, `detached-run-monitor`, `live-runtime`, `agent-liveness`, `usage-limit-backoff`, `failed-terminal`, `output-validation`), the system shall hold a part that names `journal` and the rules that `journal` changes or supersedes. Check: each changed spec has such a part.
 
-### Typed records and heartbeats
+## NFRs
 
-- REQ-12 (Must): The system shall type every journal record from one closed registry that darkf owns. The types are `workflow-start`, `node-nudge`, `node-started`, `node-succeeded`, `node-failed`, `node-crashed`, `handoff`, `agent-usage`, `artifacts` and `log`. The markers are `heartbeat`, `record-rejected`, `records-truncated`, `wait-marker` and `run-end`. Only a release of darkf adds a type. Check: every line of a journal has a type of the registry, and a workflow writes no journal line.
-- REQ-38 (Must): A script node shall write log lines through the kit log function. The function appends one `log` record to the journal. The tick holds the time of the call. The body holds the level and a message of at most 512 bytes. Check: three calls leave three `log` records with the time and the level of each call.
-- REQ-37 (Must): Every journal record shall carry a tick: the time, the node path, the step and the attempt. The records of the run sit at the start node `[*]` with step 0. Check: every line has a tick, and the first line has the path `[*]`.
-- REQ-23 (Must): A reader shall keep a record whose type it does not know, with its tick. It shall skip the body of that record. Check: a journal with a type that the reader does not know still reads, and the line names its node.
-- REQ-13 (Must): While a dispatch is open, the system shall write a heartbeat record at the interval of the workflow. Check: a long visit shows heartbeat lines at that interval.
-- REQ-26 (Must): The workflow shall set the heartbeat interval in seconds. The floor is 1 second and the default is 30. Check: an interval below 1 second runs as 1 second, and no interval runs as 30.
-- REQ-27 (Must): A workflow shall not turn heartbeats off. Check: a workflow that sets no heartbeat still has heartbeat lines.
-- REQ-14 (Must): The payload of a producer type belongs to the producing spec. The registry gains that type when the producing spec is complete. Check: the producing spec names its type, and the type is in the registry.
-- REQ-15 (Must): No write of the record shall block a run for more than 15 seconds. The system shall stop a write that runs longer and let the run go on. Check: a write that takes more than 15 seconds ends, the run continues and a `record-rejected` marker names the timeout.
-- REQ-24 (Must): The system shall drop a rejected or failed optional record and write a `record-rejected` marker with the reason. Check: a rejected record leaves a marker line that names the reason.
-
-### The kit
-
-- REQ-16 (Must): The OSS package shall export the journal record types, `parseJournal` and the run fold from one public kit entry. A consumer outside the repository needs no other import path. Check: code outside the repository imports them from the kit entry.
-- REQ-17 (Must): The run fold shall give, from a journal alone, the visits and attempts of each node. Check: a fold of a journal names each visit and its attempts.
-- REQ-30 (Must): The run fold shall give the end of the run from a journal alone. Check: a fold of a journal with an end names that end.
-- REQ-31 (Must): The run fold shall give the waiting state from a journal alone. Check: a fold of a journal with a usage-limit wait reports that the run waits.
-- REQ-28 (Must): A heartbeat shall refresh the open visit and shall not open a new one. Check: a fold of a journal with heartbeats shows one visit per dispatch.
-- REQ-35 (Must): A usage-limit wait marker shall refresh the open visit and shall not open a new one. Check: a fold of a journal with a wait marker shows one visit per dispatch.
-- REQ-36 (Must): A re-dispatch after a wait shall refresh the open visit and shall not open a new one. Check: a fold of a journal with a re-dispatch shows one visit per dispatch.
-- REQ-18 (Must): While the package is below 1.0, a change to an exported kit type shall raise the minor version. Check: the minor version rises with each kit type change below 1.0.
-- REQ-29 (Must): From 1.0, a breaking change to an exported kit type shall raise the major version. Check: the major version rises with each breaking kit type change from 1.0.
-- REQ-19 (Must): `bun run check` shall fail when the exported kit surface changes and the package version does not. Check: a kit type change with no version change fails `bun run check`.
-
-## Constraints
-
-none
-
-## Cut-lines
-
-- Failure entries of retried attempts (NG-7).
-- A `darkf clean` command and any run-size cap (NG-5).
-- Tuning of the record limits of D-17 from measured runs.
+- NFR-1 (Must): The system shall stop a journal write after 15 seconds, and the
+  run shall go on with the same outcome. Check: a slow write leaves a
+  `record-rejected` marker with `write-timeout`.
+- NFR-2 (Must): A `log` message shall be at most 512 bytes, cut at a UTF-8
+  boundary.
+- NFR-4 (Must): A checked-in file shall be at most 10 MB, because artifacts
+  hold text files. Past the limit the system shall not check the file in.
+  It shall write a journal record that names the reason.
 
 ## Decisions, assumptions, open questions
 
-Mapping to shipped specs. Each owner keeps its behavior.
-
-- D-1: `agent-handoff` owns the handoff contract and the path rule. This spec moves the file to `record/`, keeps the order of the steps and extends the file to script nodes. An agent node writes its own handoff file.
-- D-2: `registry-lifecycle` owns readiness-gated `running`, saved worker output and the boot id. `process/pid` supersedes its `ready` file. `process/log` supersedes `worker.log`.
-- D-3: `detached-run-monitor` owns `start`, `status`, `monitor`, the registry and the start and end markers of the journal. `live-runtime` owns the runtime view of `status` and `monitor`.
-- D-4: `agent-liveness` owns stall events. The runner reports, and the engine owns the journal. `usage-limit-backoff` REQ-1 to REQ-5 own wait events. A wait marker refreshes the visit and does not open a new one.
-- D-5: `failed-terminal` owns the failure-graded terminal and the `run_failure` node that reads the handoff. `output-validation` owns output types and nudges. The engine validates output before it writes the reference.
-- D-6: `journal-readers`, `resume-from-journal`, `run-recording`, `report-nodes`, `plan-loop`, `stale-running-pointer` and `healthy-run-exit-status` are draft specs in the same area. Each keeps its own behavior.
-
-Platform rules.
-
-- D-7: Only the engine and the kit log function write the journal. The log function runs in the process of the engine. A node writes its own files in its dispatch folder. The engine records their hashes at the end of the visit. A later change to a file is detectable by its hash. The engine does not prevent it.
-- D-8: The journal alone shows each step of a run. The header holds the workflow shape. A reader needs no `workflow.ts` and no Mermaid file to show the flow.
-- D-9: A file in `record/` does not change after the writer ends it. Each reference carries a hash.
-- D-10: The workflow owns `workspace/`. The engine does not read or edit it. A file reaches the record only when a node checks it in.
-- D-11: Directory paths come from one location. The engine gives them to scripts and agent runners through the dispatch data. No code makes a run path by hand.
-- D-12: A run writes every file outside `.darkf/`, or in `.darkf/run/<runId>/` at an allowed location through the kit APIs.
-
-Decisions of the idea.
-
-- D-13: The journal is a timeline index, and every detail is in a file that the journal names. The owner wants to read the timeline from the journal and get details from the files it names.
-- D-14: A node checks in an artifact by reference with path, hash, byte count and media type. The content stays in a file, so the journal stays cheap to write.
-- D-15: A node writes artifacts and log lines as files in its dispatch folder, through the kit functions. The engine records them at the end of the visit, also after a crash. An agent gets the folder paths in its prompt. A script gets them from the dispatch data. There is no function call and no record list in the node output.
-- D-16: The engine always moves node output to a file. There is no threshold on byte count. Every event holds a reference.
-- D-17: The engine limits emitted records to 500 per visit and 10,000 per run. Past a limit the engine discards more records and writes one `records-truncated` marker with the number discarded. The log function stops on its own at the same limits and appends the marker itself. The limits are engine settings. The numbers are provisional. The measured maximum is 2,967 events in one run.
-- D-18: A checked-in file has a limit of 10 MB. The largest file measured is 108 KB. There is no limit per run (NG-5). The source of a checked-in file has no path limit, and the engine follows symlinks.
-- D-20: A rejected record never fails the run. The engine writes a `record-rejected` marker that names the reason (REQ-24). A record that the engine discards past a limit gets the `records-truncated` marker of D-17 instead.
-- D-21: The handoff file holds the output of a node. The engine writes it for script nodes. The design has no `output/` folder, because it would hold what the handoff file already holds.
-- D-22: The folder `usage/` has the new name `agent-usage-metrics/` so that the name is clear.
-- D-23: The three groups are `process/`, `record/` and `workspace/`. The design does not use the names `work/` and `worker/`, because the two names are too close. It does not use `runner/`, because agent and script runners already use that name.
-- D-24: `process/` holds files of the OS process in both foreground and detached runs. The log is a tee of stdout and stderr.
-- D-25: The pid file is the ready flag. The process writes it after the module loads, so it shows readiness. It is never removed. The journal gives the end state.
-- D-26: The header holds the git `commit` and `workflowDirty`. A dirty run records that the commit alone does not hold the code that the run used. The workflow source is not checked in.
-- D-27: The step counter gives an order for the whole run of leaf visits in a run. The journal line order is the authority for the order of records. The step joins a record to its files.
-- D-28: A resumed run continues the step counter from the highest step in its journal. A resume never overwrites a handoff file. `resume-from-journal` owns the rest of resume.
-- D-29: The attempt is part of every handoff and usage file name. A retry or a nudge no longer overwrites the output of an earlier attempt. The journal event of each attempt references its own file. NG-7 owns how the journal records a failed attempt.
-- D-30: This spec extends the `journal` spec. Each changed spec gets a reference to this spec.
-- D-31: A consumer pins the minor version of the package while it is below 1.0.
+- D-1: The journal is a timeline index. Details sit in files that the journal names, each with path, hash, byte count and media type.
+- D-2: Node output stays in external files. The journal holds no threshold, no inline output and no summary.
+- D-3: The registry is a `RecordType` table with a body table, not a string union. Policy sets of kinds that can nudge stay in engine code, not in the format.
+- D-4: The record types carry the lifecycle in their names. Bodies are flat and compose shared types: `FileRef`, `OutcomeBody`, `WorkflowShape` and `CrashKind`.
+- D-5: The tick carries the clock. No visit counter exists. The path is unique and the step counter counts leaf visits.
+- D-6: The pid file is the ready flag. The system writes it in one step after the module loads, with pid, start time and boot id. The process log is a copy of stdout and stderr in both foreground and detached runs.
+- D-7: The three folders in a run directory are `process/`, `record/` and `workspace/`.
+- D-8: The attempt is part of every file name for a node. A resumed run continues the step counter.
+- D-9: The log function appends the record to the journal, with a message of at most 512 bytes.
+- D-10: The shape renders the diagram of the run. The renderer reads the shape of the `workflow-start` record.
+- D-12: The `workflow-start` body holds `formatVersion`, one integer that names the record registry and the run layout. A breaking change to a body, a type name or a file location raises it, and a new optional field or type does not. `parseJournal` returns the version, and a reader that finds a higher version still reads and can print a notice.
+- D-13: The kit exports the renderer from `WorkflowShape` to a diagram format, and the diagram command of the CLI uses it.
+- D-14: Only the engine and the kit log function write the journal. The log function runs in the process of the engine, and a node never writes a journal line by hand.
+- D-15: The journal alone shows what happened in a run. The git commit in the run header gives the source, and the shape gives the flow.
+- D-16: A write of a record never blocks a run for more than 15 seconds and never changes its outcome. A rejected record leaves a marker.
+- D-17: A file in `record/` does not change after its writer ends it, and each reference carries a hash. The engine does not prevent a change.
+- D-18: The engine never reads `workspace/`.
+- D-19: Directory paths come from the dispatch data, from one source. No code makes a run path by hand.
+- D-20: Every file of a run is outside `.darkf/`, or in the run directory and written through the kit functions.
+- D-21: The kit surface has a version. A change to an exported type raises the package version.
+- D-22: `agent-handoff` owns the handoff contract and the path rule. This spec moves the handoff file into `record/handoff/`, adds the attempt to the file name with the step at 5 digits, zero-padded, and extends the rule to script nodes.
+- D-23: `registry-lifecycle` owns readiness and the worker log. In this spec, `process/pid` supersedes the ready file and `process/log` supersedes `worker.log`.
+- D-24: `detached-run-monitor` owns `start`, `status`, `monitor`, the run registry and the `run-end` payload. `live-runtime` owns their runtime view and heartbeats.
+- D-25: `agent-liveness` owns stall events and progress fields on heartbeats. `usage-limit-backoff` REQ-2 and REQ-5 own the wait markers and the `wait-marker` payload.
+- D-26: `failed-terminal` owns the failure terminal and the `[-]` sentinel. `output-validation` owns the checks of the output.
+- D-27: The CLI diagram pipeline draws through `WorkflowShape`. The mapper maps the workflow definition to the shape, and the kit renderer draws from it. The command keeps its arguments, and the graph goes to the standard output.
 
 ## Changelog
 
-- 2026-12-09: The PRD covers the journal as the authoritative record of a run. It extends the earlier journal draft and keeps its kit requirements.
+- 2026-12-10: Added requirements, non-goals and decisions for the journal and the run layout.

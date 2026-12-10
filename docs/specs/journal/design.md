@@ -1,169 +1,187 @@
 ---
-status: draft
+status: approved
 ---
 
 # Journal design: the authoritative record of a run
 
-Implements `prd.md`. The journal becomes a timeline index. Every detail sits in a file that the journal names.
-
 ## Need
 
-A reader of a run must state the facts of the run from `journal.jsonl` alone (REQ-1, REQ-17, REQ-30). The readers are `status`, `monitor`, `report`, a viewer and outside tools. Today the journal holds only node events, and each event holds the full output of its node (REQ-2). A node cannot add a log line or a file to it (REQ-4, REQ-39). The files of a run have no layout rule (REQ-6). The owner of the run is the primary user. This design makes the journal the record and gives the run one layout.
+A reader of a run must state the facts of the run from the run folder alone (REQ-8). Today the journal holds node events with no record type, and each event holds the full output inline. The journal is too large to read as a timeline (REQ-2). The flow of the workflow comes from `workflow.ts`, not from the data of the run (REQ-4). The files of a run sit in folders with no rule for who writes what, when and where (REQ-5). This design makes the journal a typed timeline index. Every detail sits in a file that the journal names. The run gets one layout with writer rules. The owner of the run, `status`, `monitor`, `report` and outside tools are the readers.
 
 ## Success Criteria
 
-- The first journal line is the `workflow-start` record with the run id, shape and git state. A run that fails at start still has it (REQ-1, REQ-25).
-- No event line holds node output (REQ-2).
-- Each leaf event names a handoff file that opens. A composite event names none (REQ-21, REQ-3).
-- Handoff file names sort in the order of the steps and hold the attempt (REQ-32).
-- A file that a node puts in its artifacts folder appears in the `artifacts` record of its visit with the right hash (REQ-4).
-- A log line appears as a `log` record with its level and the time of the call (REQ-38).
-- A visualizer draws the flow of the workflow from the shape of the `workflow-start` record alone (REQ-41).
-- `ls .darkf .darkf/run/<runId>` shows the tree of REQ-6 for every file that darkf writes. Tools outside this repository write other files there today. Delivery step 7 moves them.
-- `darkf start` returns only after `process/pid` exists (REQ-7). `process/log` holds the tagged output of `run` and `start` (REQ-8).
-- `parseJournal` returns a record of an unknown type as the bare envelope (REQ-12, REQ-23).
-- A long visit shows heartbeat lines at the interval of the workflow (REQ-13, REQ-26, REQ-27). The fold shows one visit per dispatch (REQ-28, REQ-35, REQ-36).
-- A record write that takes more than 15 seconds ends, and a `record-rejected` marker names the timeout (REQ-15, REQ-24).
-- Code outside the repository imports the record types, `parseJournal` and the run fold from one kit entry. `bun run check` fails when the kit surface changes and the version does not (REQ-16, REQ-18, REQ-19, REQ-29).
+- `head -1` of a journal shows the `workflow-start` record with the run id, `formatVersion` and the workflow shape (REQ-2, REQ-4).
+- Every line carries `type` and `tick`, and `type` is a value of the closed `RecordType` registry (REQ-1, REQ-2).
+- A visit holds one started record and one terminal record. A fold of a journal with heartbeats, nudges and wait markers shows one visit per dispatch (REQ-3).
+- A visualizer draws the flow of the workflow from the shape in `workflow-start` alone (REQ-4). `darkf render` draws through `WorkflowShape`, and no graph file sits in `.darkf/` (REQ-11).
+- `ls -R .darkf/run/<runId>` shows the tree of this design, and `.darkf/` holds only `registry/` and `run/` (REQ-5).
+- A checked-in file sits in `record/artifacts/`, its hash matches the `FileRef` in its `artifacts` record, and only the check-in helper writes there (REQ-7).
+- Three log calls leave three `log` records with the time and the level of each call (REQ-14).
+- Each handoff file in `record/handoff/` has a `handoff` record with its `FileRef` (REQ-15).
+- Three agent attempts leave three `agent-usage` records, and a fold sums the tokens of a run. No usage file exists (REQ-16).
+- A checked-in file past its limit leaves a record that names the reason (REQ-17, NFR-4).
+- A process with only the run folder folds the run state and renders the flow diagram (REQ-8).
+- `parseJournal` returns a line with an unknown type as the raw envelope, without an error (REQ-10).
+- A slow write ends at 15 seconds. The run goes on (NFR-1).
 
 ## Non-Functional Requirements
 
-The PRD sets no NFR and no constraint.
+| NFR ID | Requirement Summary | Design Response | Verification Approach |
+|--------|---------------------|-----------------|-----------------------|
+| NFR-1 | One write stops at 15 seconds. The run goes on. | The writer holds one append at a time. For each append, the writer starts a 15 second clock. A write that does not end in 15 seconds becomes a `record-rejected` marker. | A test hangs a write past the limit and sees the marker. |
+| NFR-2 | A `log` message is at most 512 bytes. | The log function cuts the message at a UTF-8 boundary. | A test cuts a message in the middle of a group of more than one byte and reads back whole content. |
+| NFR-4 | One checked-in file is at most 10 MB. | The helper reads the file length first. Past the limit it copies nothing. | A test checks in an 11 MB file. It finds no copy. |
 
 ## Components and Composition
 
-The design changes many components. The layer names follow the module structure of the repository: `core` holds types, `engine` runs a workflow, `kit` is the public surface and `cli` owns the commands. Layers in a module are `domain.model`, `domain.service` and `adapter.outbound` (files and processes).
+The design changes more than one component. The module layers follow `.dependency-cruiser.mjs`. Core is the leaf. Engine imports only core. CLI and kit sit on top. The diagram of the previous design named a usage file and a `heartbeatSeconds` field on `WorkflowDef`. This design has none of them. The PRD moves usage into the journal (REQ-16). The `heartbeatMs` setting of `RunOptions` stays.
 
 | Component | Phrase | In | Out |
 |---|---|---|---|
-| Journal record types | Typed lines of the journal | none | the `RecordType` registry, `JournalRecord` union |
-| Workflow shape mapper | Maps a workflow to its shape | `WorkflowDef` | `WorkflowShape` |
-| Run paths | The one source of run folders | root dir, run id, step, node, attempt | paths of `process/`, `record/`, `workspace/` and dispatch folders |
-| Journal writer | The writer of the records of the engine | typed record | journal line, or a `record-rejected` or `records-truncated` marker |
-| Visit recorder | Records files of a node at the end of an attempt | dispatch folders | `artifacts` and `log` records |
-| Handoff writer | Writes the handoff file of a script node and assembles each reference | `NodeResult` | handoff file, `handoff` record |
-| Header source | Reads git state and the message | workflow dir, message | `commit`, `workflowDirty`, `repositoryRemote` |
-| Process files | Writes `process/pid` and `process/log` | process output, boot id | `pid` file, `log` file |
-| Check-in helper | Copies a source file into the artifacts folder of a script node. It follows symlinks and reports a source that it cannot read | source path, `DispatchInfo` | file in the artifacts folder |
-| Prompt contract | Tells an agent its folders | dispatch folders | prompt |
-| Journal reader and fold | Reads records and folds a run | journal file | `ParsedJournal`, `JournalDigest` |
-| Kit entry and surface guard | Exports the kit and checks its version | kit exports, `package.json` | pass or fail of `bun run check` |
+| Record registry | The closed set of record types and their bodies | none | `RecordType`, `JournalRecord`, body types |
+| Workflow shape mapper | Maps a workflow definition to its shape | `WorkflowDef` | `WorkflowShape` |
+| Shape renderer | Draws a shape as a Mermaid state diagram | `WorkflowShape` | Mermaid text |
+| Journal writer | Appends records with the timeout and the markers | typed record | journal line, or a `record-rejected` marker |
+| Node recorder | Builds the lifecycle records of the dispatch loop | the loop state of `run()` | lifecycle records |
+| Script handoff writer | Writes the handoff file of a script node | `NodeResult` of a script | file in `record/handoff/`, `FileRef` |
+| Node functions | The kit log function and check-in helper for a node | message, or source path and node id, `DispatchInfo` | `log` record, file copy, `FileRef`, reject reason |
+| Run paths | The one source of every run path | root dir, run id, step, node, attempt | paths of `process/`, `record/`, `workspace/` and dispatch files |
+| Process files | Writes `process/pid` and `process/log` | pid, boot id, process output | `pid` file, tagged log lines |
+| Journal reader and run fold | Parses lines and folds the run state | journal text | `ParsedJournal`, run digest, shape |
+| Usage reader | Reads the usage of an agent dispatch from the result | the output of the agent runner | `NodeResult.usage` |
 
 Connections:
 
-- The CLI calls Header source, then passes its output and the message to `run()`.
-- The engine calls Run paths for every folder and gives them to runners as dispatch data (D-11).
-- The engine hands each record to the Journal writer. No other component writes the journal (D-7).
-- The Handoff writer gives its `handoff` record to the Journal writer for a leaf visit.
-- The Visit recorder reads the dispatch folders that Run paths names. It gives records to the Journal writer.
-- The Process files component runs in `runCmd` and `workerCmd`. `startCmd` reads its `pid` file again and again.
-- The Journal reader and fold read what the Journal writer wrote. The kit entry exports them.
+- The engine hands each record to the Journal writer. Only the engine appends (REQ-1, D-14). The Node functions hand their records to the engine, and the engine appends them in its own process.
+- The Node recorder follows the dispatch loop. It gives each lifecycle record to the Journal writer (REQ-3).
+- The Script handoff writer and the Node functions read their paths from Run paths, and Run paths fills `DispatchInfo.dirs` (D-19).
+- The engine assembles the shape once with the Workflow shape mapper and stores it in the `workflow-start` body (REQ-4).
+- The CLI calls the Shape renderer for `render`, and the run fold for `status`, `monitor` and `report` (REQ-8, REQ-11).
+- The Journal reader parses what the Journal writer wrote, and the run fold reads its records (REQ-10).
+- The Usage reader puts the usage of a dispatch into its `NodeResult`. The engine reads it and writes the `agent-usage` record (REQ-16).
 
 ```mermaid
 flowchart TD
     subgraph core["darkf core"]
         subgraph core_model["domain.model"]
-            REC["JournalRecord types (new)"]
-            NEV["NodeEvent (changed)"]
-            SHAPE["WorkflowShape (new)"]
-            HREF["FileRef (new)"]
-            DINFO["DispatchInfo (changed)"]
-            WDEF["WorkflowDef (changed)"]
+            REG["RecordType registry and body table (new)"]
+            REC["JournalRecord and WorkflowTick (new)"]
+            BODIES["Body types and FileRef and CrashKind (new)"]
+            SHAPE["WorkflowShape types (new)"]
+            WDEF["WorkflowDef"]
+            SDEF["StateDef (changed: title)"]
+            NRES["NodeResult (changed: usage)"]
+            ROPTS["RunOptions (changed: onEvent)"]
+            DINFO["DispatchInfo (changed: dirs)"]
+            NSTAT["NodeStatus"]
         end
         subgraph core_service["domain.service"]
-            SHMAP["Workflow shape mapper (new)"]
+            SHMAP["Workflow shape mapper toWorkflowShape (new)"]
             PARSE["parseJournal (new)"]
+            OLDPARSE["parseEventLog (deleted)"]
+            FOLDRUN["Run fold foldRun (new)"]
             PATHS["Run paths (new)"]
         end
+        MERMD["renderMermaid and renderActive (deleted)"]
+        NEV["NodeEvent (deleted)"]
     end
     subgraph engine["darkf engine"]
         subgraph eng_service["domain.service"]
-            RUN["run() loop (changed)"]
-            ROPT["RunOptions (changed)"]
-            STEP["Step counter (changed)"]
-            COLL["Visit recorder (new)"]
-            HW["Handoff writer (new)"]
+            RUN["run() dispatch loop (changed)"]
+            NREC["Node recorder (new)"]
+            HW["Script handoff writer (new)"]
+            USAGE["Usage reader of NodeResult (new)"]
         end
         subgraph eng_out["adapter.outbound"]
-            JW["Journal writer (changed)"]
+            JW["Journal writer (changed from eventLog.ts)"]
         end
     end
     subgraph kit["darkf kit"]
         subgraph kit_service["domain.service"]
-            FOLD["Run fold (changed)"]
-            CHK["Check-in helper (new)"]
-            PROMPT["Prompt contract (changed)"]
-            KPATHS["Kit path functions in registry.ts and agents/handoff.ts (changed)"]
+            RS["Shape renderer renderShape (new)"]
+            FOLD["foldJournal, foldReport, classifyTerminal (changed)"]
+            NODEFN["Node functions: log, check-in helper (new)"]
+            HPATH["handoff path functions (changed)"]
         end
         subgraph kit_out["adapter.outbound"]
             AGENTS["Agent runners claude-code, opencode (changed)"]
         end
+        UPATH["usagePath (deleted)"]
+        READY["readyPath, workerLogPath (deleted)"]
     end
-    ENTRY["Kit entry darkf/src/exports.ts at the module root (changed)"]
     subgraph cli["darkf cli"]
         subgraph cli_in["adapter.inbound"]
             CMDS["runCmd, startCmd, workerCmd (changed)"]
+            READ["statusCmd, monitorCmd, reportCmd (changed)"]
+            RENDERCMD["renderCmd (changed)"]
         end
         subgraph cli_out["adapter.outbound"]
-            HSRC["Header source (new)"]
-            PROC["Process files (new)"]
+            PROC["Process files: pid and log tee (changed)"]
+            USGSUM["readUsageSummary (deleted)"]
+            LASTRUN["last-run.mmd write (deleted)"]
         end
     end
-    subgraph disk["run folder .darkf/run/runId"]
-        PIDF["process/pid (new, replaces ready)"]
-        LOGF["process/log (new, replaces worker.log)"]
+    subgraph disk["run folder"]
+        REGF["registry/runId.json"]
+        PIDF["process/pid (new, replaces ready, deleted)"]
+        LOGF["process/log (new, replaces worker.log, deleted)"]
         JRN["record/journal.jsonl (changed)"]
-        HF["record/handoff (changed)"]
-        ART["record/artifacts (new)"]
-        USG["record/agent-usage-metrics (changed)"]
-        WS["workspace (new)"]
+        HF["record/handoff/ (changed)"]
+        ART["record/artifacts/ (new)"]
+        USG["usage/ (rows deleted)"]
+        WS["workspace/ (new)"]
     end
-    GUARD["bun run check surface guard (new)"]
-    CMDS -->|"workflow dir, message"| HSRC
-    HSRC -->|"commit, workflowDirty, remote"| RUN
-    CMDS -->|"process output, boot id"| PROC
-    PROC -->|"tagged lines, pid record"| LOGF
-    PROC -->|"atomic pid file"| PIDF
-    CMDS -->|"reads pid file"| PIDF
-    CMDS -->|"reads log of a failed start"| LOGF
-    CMDS -->|"WorkflowDef, run options"| RUN
-    RUN -->|"WorkflowDef"| SHMAP
-    WDEF -->|"heartbeatSeconds"| RUN
-    ROPT -->|"no heartbeatMs"| RUN
-    SHMAP -->|"WorkflowShape"| REC
-    RUN -->|"root dir, run id"| PATHS
-    PATHS -->|"dispatch folders"| DINFO
-    KPATHS -->|"read paths from"| PATHS
-    DINFO -->|"folders, step, attempt"| AGENTS
-    AGENTS -->|"prompt with folder paths"| PROMPT
+    WDEF -->|"definition"| SHMAP
+    SDEF -->|"title"| SHMAP
+    SHMAP -->|"WorkflowShape"| SHAPE
+    SHAPE -->|"shape"| REG
+    REG -->|"workflow-start body"| JW
+    RUN -->|"loop state"| NREC
+    NREC -->|"lifecycle records"| JW
+    RUN -->|"script result"| HW
+    HW -->|"handoff file, FileRef"| JW
+    RUN -->|"agent result"| USAGE
+    USAGE -->|"agent-usage record"| JW
+    RUN -->|"heartbeat, wait-marker"| JW
+    RUN -->|"rootDir, runId"| PATHS
+    PATHS -->|"DispatchDirs"| DINFO
+    DINFO -->|"dirs, step, attempt"| AGENTS
+    AGENTS -->|"NodeResult.usage"| USAGE
     AGENTS -->|"agent writes handoff"| HF
-    AGENTS -->|"usage file"| USG
-    CHK -->|"copied file"| ART
-    RUN --> STEP
-    RUN -->|"NodeResult"| HW
-    HW -->|"script handoff file"| HF
-    HW -->|"FileRef"| JW
-    RUN -->|"attempt end"| COLL
-    COLL -->|"reads"| ART
-    COLL -->|"artifacts records"| JW
-    LOGFN -->|"log records"| JW
-    RUN -->|"lifecycle records, heartbeats"| JW
+    HPATH -->|"paths from"| PATHS
+    UPATH -.->|"deleted"| AGENTS
+    NODEFN -->|"log record, reject reason, FileRef"| JW
+    NODEFN -->|"copied file"| ART
     JW -->|"typed lines"| JRN
     JRN -->|"text"| PARSE
-    PARSE -->|"records"| FOLD
-    FOLD -->|"JournalDigest"| ENTRY
-    PARSE --> ENTRY
-    REC --> ENTRY
-    ENTRY -->|"export surface"| GUARD
-    HREF --> REC
-    WS -. "engine does not read" .-> RUN
+    PARSE -->|"ParsedJournal"| FOLDRUN
+    FOLD -->|"reads shape, digest"| FOLDRUN
+    FOLD -->|"digest, state"| READ
+    SHAPE -->|"shape of workflow-start"| RS
+    RS -->|"Mermaid text"| RENDERCMD
+    RS -->|"reads WorkflowShape"| SHMAP
+    CMDS -->|"workflow, options"| RUN
+    CMDS -->|"pid, boot id, output"| PROC
+    PROC -->|"atomic pid file"| PIDF
+    PROC -->|"tagged lines"| LOGF
+    CMDS -->|"reads pid file"| PIDF
+    READY -.->|"deleted"| CMDS
+    USG -.->|"deleted, usage in journal"| READ
+    USGSUM -.->|"deleted"| READ
+    LASTRUN -.->|"deleted"| CMDS
+    MERMD -.->|"deleted"| RENDERCMD
+    NEV -.->|"deleted"| JW
+    NSTAT -->|"mapped by"| NREC
+    NRES -->|"usage, handoff"| HW
+    WS -. "engine does not read" .- RUN
+    REGF -->|"entry"| READ
 ```
 
 ## Domain Types
 
 ### darkf core owns
 
-Core owns the set of record types. The engine, the kit and the CLI read it. Core depends on no other module.
+Core owns the record format and the shape. The engine, the kit and the CLI read them. Core imports no other module of the repository.
 
 ```ts
 // 1. The envelope: the metadata that every line carries
@@ -172,66 +190,79 @@ interface WorkflowTick {                   // new: the clock and the place in th
   at: number;                              // epoch milliseconds
   path: string[];                          // enclosing composites and the node; unique
   step: number;                            // leaf visits in the run; 0 at the start
-  attempt: number;                         // retries and nudges inside the visit; 0 at the start
+  attempt: number;                         // retries and nudges inside the visit
 }
 
-// One envelope for every line. The discriminant is `type` (REQ-12).
+// One envelope for every line. The discriminant is `type` (REQ-1).
 interface JournalRecord<T extends RecordType = RecordType, B = undefined> {   // new
   type: T;
-  tick: WorkflowTick;                      // records of the run sit at the node `[*]`
-  body?: B;                                // absent for the reserved types
+  tick: WorkflowTick;
+  body?: B;
 }
 
-// 2. The body types: what each record type adds
+// 2. The body types
 
-interface WorkflowStartBody {              // new; holds the identity of the run and inlines the source
+interface WorkflowStartBody {              // new: the identity of the run and the flow
+  formatVersion: number;                   // one integer for the registry and the layout (D-12)
   runId: string;
   pid: number;
   message?: string;
   repositoryRemote?: string;
   source: { commit?: string; dirty: boolean };
-  shape: WorkflowShape;                    // the shape of the workflow (REQ-41)
+  shape: WorkflowShape;                    // the flow of the workflow (REQ-4)
 }
-interface NodeStartedBody {               // new: a dispatch starts
+interface NodeStartedBody {                // new: a dispatch opens
   runner?: string;
   runnerKind?: AgentRunnerKind;
   agentSessionId?: string;
 }
-interface NodeNudgeBody {                 // new: the engine re-enters the attempt with a nudge
-  reason: CrashKind;                      // the kind that triggered the nudge; the engine owns which kinds it nudges
+interface NodeNudgeBody {                  // new: the engine re-enters the attempt
+  reason: CrashKind;
 }
-interface OutcomeBody {                   // new: a visit reached a verdict; shared by two types
-  event?: string;                         // the routing event
+interface OutcomeBody {                    // new: a visit reached a verdict; shared by two types
+  event?: string;
   agentSessionId?: string;
 }
-interface NodeCrashedBody {               // new
+interface NodeCrashedBody {                // new
   reason: CrashKind;
-  text?: string;                          // for the kinds that carry text, at most 512 bytes
+  text?: string;                           // at most 512 bytes, for the kinds that carry text
 }
-interface HeartbeatBody {                 // new: the progress of the agent
-  agentStepCount?: number;                // from the event stream of the runner
-  agentIdleMs?: number;                   // ms since the last progress of the agent
+interface HeartbeatBody {                  // new: the progress of the agent
+  agentStepCount?: number;
+  agentIdleMs?: number;
 }
-interface HandoffBody { file: FileRef }                                   // new
-interface AgentUsageBody { file: FileRef }                                // new
-interface ArtifactsBody { files: FileRef[] }                              // new
-interface LogBody {                       // new: a line of the log of a node
+interface HandoffBody { file: FileRef }    // new
+interface AgentUsageBody {                 // new: one agent attempt (REQ-16)
+  inputTokens: number;
+  outputTokens: number;
+  cachedInputTokens?: number;              // when the harness reports them
+  costUsd?: number;                        // when the harness reports one
+}
+interface ArtifactsBody { files: FileRef[] } // new
+interface LogBody {                        // new: one line of the log of a node
   level: "debug" | "info" | "warn" | "error";
-  message: string;                        // at most 512 bytes, cut at a `UTF-8` boundary
+  message: string;                         // at most 512 bytes, cut at a UTF-8 boundary
 }
-interface RecordRejectedBody { reason: RejectReason; path?: string }      // new
-interface RecordsTruncatedBody { limit: "visit" | "run"; discarded: number } // new
+interface WaitMarkerBody {                 // new: the payload of usage-limit-backoff (D-25)
+  probe: number;
+  nextAttemptAt: number;
+  waitedMs: number;
+}
+interface RunEndBody {                     // new: the outcome of the run (D-24)
+  outcome: "succeeded" | "failed" | "crashed";
+}
+interface RecordRejectedBody { reason: RejectReason; path?: string }        // new
 
 // 3. Shared types that bodies compose
 
 interface FileRef {                        // new
-  path: string;                            // relative to `.darkf/run/<runId>/`
+  path: string;                            // relative to .darkf/run/<runId>/
   sha256: string;
   bytes: number;
   mediaType: string;
 }
 
-export enum CrashKind {                    // the closed set of the reasons of the engine
+enum CrashKind {                           // new: the closed set of the reason kinds
   RunnerError        = "runner-error",
   UsageLimit         = "usage-limit",
   Timeout            = "timeout",
@@ -246,35 +277,27 @@ export enum CrashKind {                    // the closed set of the reasons of t
   CycleLimit         = "cycle-limit",
   InvalidWorkflow    = "invalid-workflow",
 }
-type RejectReason = "write-timeout" | "file-missing" | "file-too-large" | "invalid-record";
+type RejectReason = "write-timeout" | "file-missing" | "file-too-large" | "invalid-record"; // new
 
-// The shape of a workflow: nodes, nesting and transitions by event. It strips
-// the content of `workflow.ts`: no prompts, no script files, no models and no
-// engine settings. A visualizer draws the flow from it alone, in Mermaid or
-// another language (REQ-41).
-interface WorkflowShape {
-  start: string;                           // the id of the first node
-  nodes: ShapeNode[];
-}
-interface ShapeNode {
+// The flow of a workflow: nodes, nesting and transitions by event. No prompt,
+// no script file, no model and no engine setting (REQ-4).
+interface WorkflowShape { start: string; nodes: ShapeNode[] }   // new
+interface ShapeNode {                       // new
   id: string;
-  title: string;                           // the tile of a visualizer; the id when the def names none
+  title: string;                            // the def name when the def holds no title
   kind: "agent" | "script" | "composite";
-  parent?: string;                         // the enclosing composite
-  initial?: string;                        // composite only: the first child
-  transitions: ShapeTransition[];          // empty for a composite: it owns no routing
+  parent?: string;                          // the enclosing composite
+  initial?: string;                         // composite only: the first child
+  transitions: ShapeTransition[];           // empty for a composite
 }
-interface ShapeTransition {
-  event?: string;                          // the label of the edge; absent for a `next` edge
-  target: string;                          // a node id, or a sentinel: `[*]` done, `[-]` failed
+interface ShapeTransition {                 // new
+  event?: string;                           // absent for a next edge
+  target: string;                           // a node id, or [*] done, [-] failed
 }
 
-// 4. The registry: the closed set of types (REQ-12)
+// 4. The registry: the closed set of types (REQ-1)
 
-// Only a release of darkf adds a member. The values are the strings on disk,
-// so a line stays readable without the code, and the declaration order never
-// changes what an older file means.
-export enum RecordType {
+enum RecordType {                          // new; the values are the strings on disk
   WorkflowStart     = "workflow-start",
   NodeNudge         = "node-nudge",
   NodeStarted       = "node-started",
@@ -287,282 +310,222 @@ export enum RecordType {
   Log               = "log",
   Heartbeat         = "heartbeat",
   RecordRejected    = "record-rejected",
-  RecordsTruncated  = "records-truncated",
-  WaitMarker        = "wait-marker",    // payload owned by `usage-limit-backoff`
-  RunEnd            = "run-end",        // payload owned by `detached-run-monitor`
+  WaitMarker        = "wait-marker",
+  RunEnd            = "run-end",
+}
+interface BodyFor { /* one body type per record, as in the blocks above */ } // new
+type KnownJournalRecord = { [T in RecordType]: JournalRecord<T, BodyFor[T]> }[RecordType]; // new
+
+// parseJournal keeps a line with an unknown type as the raw envelope (REQ-10)
+interface RawRecord { type: string; tick: WorkflowTick; body?: unknown }     // new
+type ParsedRecord = KnownJournalRecord | RawRecord;                          // new
+
+interface ParsedJournal {                  // new
+  formatVersion: number;                   // from the workflow-start body (D-12)
+  records: ParsedRecord[];
 }
 
-// One table: each type and the body it carries. `undefined` is a reserved
-// body; darkf fills it when it builds the owning spec.
-interface BodyFor {
-  [RecordType.WorkflowStart]: WorkflowStartBody;
-  [RecordType.NodeNudge]: NodeNudgeBody;
-  [RecordType.NodeStarted]: NodeStartedBody;
-  [RecordType.NodeSucceeded]: OutcomeBody;
-  [RecordType.NodeFailed]: OutcomeBody;
-  [RecordType.NodeCrashed]: NodeCrashedBody;
-  [RecordType.Handoff]: HandoffBody;
-  [RecordType.AgentUsage]: AgentUsageBody;
-  [RecordType.Artifacts]: ArtifactsBody;
-  [RecordType.Log]: LogBody;
-  [RecordType.Heartbeat]: HeartbeatBody;
-  [RecordType.RecordRejected]: RecordRejectedBody;
-  [RecordType.RecordsTruncated]: RecordsTruncatedBody;
-  [RecordType.WaitMarker]: undefined;
-  [RecordType.RunEnd]: undefined;
-}
-type KnownJournalRecord = { [T in RecordType]: JournalRecord<T, BodyFor[T]> }[RecordType];
+// 5. Dispatch data
 
-// `parseJournal` keeps a line with an unknown type as the raw envelope,
-// so a newer journal still groups by node (REQ-23).
-interface RawRecord { type: string; tick: WorkflowTick; body?: unknown }
-type ParsedRecord = KnownJournalRecord | RawRecord;
-
-// 5. Dispatch data: how the engine hands out the folders
-
-interface DispatchDirs { handoff: string; artifacts: string; log: string; workspace: string } // new
-interface DispatchInfo { /* existing fields */ dirs: DispatchDirs }       // changed: only dirs is new; step and attempt exist
+interface DispatchDirs { handoff: string; artifacts: string; workspace: string } // new
+interface DispatchInfo { /* existing fields */ dirs: DispatchDirs }              // changed
+interface NodeResult { /* existing fields */ usage?: AgentUsageBody }            // changed
+interface StateDef { /* existing fields */ title?: string }                      // changed
 ```
 
-
-**Envelope**
-
-- **Journal record.** Every line holds `type` and `tick`. The journal of a run belongs to one run, so no line carries the run id again. The `workflow-start` record holds it in its body.
-- **Workflow tick.** The tick holds the time, the node path, the step and the attempt. The path is unique, so no visit counter exists. A node that runs again gets a new step. A composite carries the step of the last leaf visit. The records of the run sit at the start node `[*]` with step 0 (REQ-37).
-
-**Body types**
-
-- **Workflow start.** The `workflow-start` record is the first line. `source.commit` is the git `HEAD` of the workflow source. `source.dirty` holds the `workflowDirty` value of REQ-1, and it is `true` when the source differs from that commit, or when no commit exists.
-- **Node started.** The `node-started` record opens a dispatch. It holds the runner and the session id (REQ-2).
-- **Nudge.** The engine re-enters an attempt with a `node-nudge` record. It holds the reason, and it refreshes the open visit (REQ-42).
-- **Node outcome.** A visit ends with `node-succeeded` or `node-failed`. The record holds the routing event (REQ-40).
-- **Node crashed.** A crash ends with `node-crashed` and the reason of the `CrashKind` set (REQ-40).
-- **Handoff.** A leaf visit has one `handoff` record. A composite has none (REQ-21).
-- **Artifacts.** The engine writes one `artifacts` record per visit, with a reference for each file in the artifacts folder of the visit (REQ-4).
-- **Log.** A script logs through the log function. The function makes the `log` record and appends it to the journal. The tick holds the time of the call, and the body holds the level and the message. It is the one record whose body a node fills, and it names no file (REQ-38).
-- **Heartbeat.** A heartbeat refreshes the open visit and does not open one. Its body holds the progress of the agent (REQ-13, REQ-28).
-- **Notices.** A rejected record leaves a `record-rejected` marker with the reason. Past a limit the engine writes one `records-truncated` marker with the count (REQ-24, D-17).
-
-**Shared types**
-
-- **Shape.** The `workflow-start` body holds the shape of the workflow. It holds the start node and every node with its id, title, kind and nesting, and the transitions by event. The shape holds no prompt and no script file. A visualizer draws the flow from it alone (REQ-41).
-- **File reference.** A reference holds path, hash, byte count and media type. Every reference carries a hash (D-9).
-
-**Registry**
-
-- **Typed producers.** Only a release of darkf adds a type to the registry (REQ-12). The registry gains the type of a producer when the producing spec is complete. The producing spec owns the payload (REQ-14). `wait-marker` and `run-end` sit in the registry with a body that stays empty until their specs are complete.
-- **Unknown type.** A line whose `type` the reader does not know comes back from `parseJournal` as a `RawRecord`, and the reader skips its body (REQ-23, NG-6).
-
-**Dispatch data**
-
-- **Run paths.** Run paths sit in core, in `RunPaths` `{ process, record, workspace }` (new). One function gives the three groups. No code makes a run path by hand.
-- **Handoff path.** The path is `record/handoff/<step>-<node>.<attempt>.json`. The step has 5 digits, so the names sort in the order of the steps. A usage file uses the same name under `record/agent-usage-metrics/` (REQ-32, D-22, D-29).
-- **Folder rules.** `process/` holds `pid` and `log`. `record/` holds `journal.jsonl`, `handoff/`, `agent-usage-metrics/` and `artifacts/`. `workspace/` belongs to the workflow. `.darkf/` holds only `registry/` and `run/` (REQ-6, D-10, D-23).
-- **Dispatch data.** The engine hands the folders, the step and the attempt of a dispatch to its runner or script through `DispatchInfo` (D-11, D-12).
-
-### darkf kit owns
-
-Core owns the paths. The kit owns the fold. The engine, the kit and the CLI read the paths from core. Outside consumers read the fold. The kit reads core.
-
-```ts
-interface JournalDigest { /* visits and attempts per node, end, waiting, start */ }   // changed (the name stays, `RunDigest` is not a type)
-```
-
-- **Node API.** The kit gives a script two functions. The check-in helper copies a file into the artifacts folder of the script. The log function makes a `log` record and appends it to the journal. Both run in the process of the engine, so the appends stay in order. Only a release of darkf adds a kind of record (REQ-12).
-- **Registry.** The kit exports the `RecordType` registry (REQ-16).
-- **Run fold.** The fold reads the journal alone. It gives the visits and attempts of each node. It reads `wait-marker` and `run-end` records for the end and the wait state (REQ-17, REQ-30, REQ-31). Heartbeats, wait markers and re-dispatches after a wait refresh the open visit (REQ-28, REQ-35, REQ-36). A wait is on while the last open entry carries a limit wait.
+- **Journal record.** Every line holds `type` and `tick`. The journal of a run belongs to one run, so no line holds the run id again. The `workflow-start` body holds it (REQ-2).
+- **Workflow tick.** The tick holds the time, the node path, the step and the attempt. The path is unique, so no visit counter exists (D-5). The records of the run itself carry the empty path, step 0 and attempt 0 (REQ-2).
+- **Workflow start.** The `workflow-start` record is line 1. `source.commit` is the git `HEAD` of the workflow source, and `source.dirty` is `true` when the source differs from it or no commit exists (REQ-2, REQ-4).
+- **Node records.** `node-started` opens a dispatch. `node-succeeded` and `node-failed` close it with the routing event. `node-crashed` closes it with the kind of the reason. `node-nudge` marks a re-entry and holds the kind that caused it (REQ-3).
+- **Heartbeat.** A heartbeat refreshes the open visit and opens no new one. The body holds the progress of the agent (REQ-3).
+- **Wait marker.** A wait marker refreshes the open visit and opens no new one. Its body is the payload of `usage-limit-backoff` (REQ-3, D-25).
+- **Run end.** The engine writes `run-end` with the outcome when the run ends (REQ-3, D-24).
+- **File reference.** A reference holds path, hash, byte count and media type, and every reference carries a hash (D-1, D-17).
+- **Crash kind.** `CrashKind` holds the kind field of the existing `CrashReason` union as a closed `enum`. The engine maps a `CrashReason` to its kind, and the record holds only the short text of `node-crashed`, with no other `CrashReason` payload (REQ-3).
+- **Registry.** Only a release of darkf adds a type. The values are the strings on disk, so a person can read a line without the code (REQ-1, D-3).
+- **Unknown type.** `parseJournal` returns a line whose type it does not know as a `RawRecord`, and the reader skips its body (REQ-10).
+- **Shape.** The shape holds the start node, every node with id, title, kind and nesting, and the transitions by event (REQ-4). `ShapeNode.title` comes from the new `title` field of `StateDef`, or from the id.
+- **Dispatch data.** The engine hands the folders of a dispatch to its runner or script through the new `dirs` field of `DispatchInfo` (D-19). `NodeResult.usage` carries the usage numbers of an agent dispatch. The engine strips it before the result becomes the handoff of the next node.
 
 ### darkf engine owns
 
-The engine owns the step counter, the attempt counter and the journal write. Only the engine and the kit log function write the journal. The log function runs in the process of the engine (D-7).
+The engine owns the write of every journal line (D-14).
 
-- **Step counter.** The step counts leaf visits in a run. A resumed run continues from the highest step in its journal. A resume never overwrites a handoff file (D-27, D-28).
-- **Record limits.** The limits are 500 records per visit and 10,000 per run. They are engine settings (D-17).
+- **`onEvent`.** `RunOptions.onEvent` carries the typed `JournalRecord` of each line. It replaces the erased `NodeEvent` (REQ-1).
+- **Runner output.** The engine reads the stdout and the stderr of the runner process. It keeps only the fields of the journal. The session stays with the runner. The run folder holds no copy of it (NG-4).
+- **Write guard.** For each append, the writer starts a 15 second clock (NFR-1, D-16).
+
+### darkf kit owns
+
+The kit owns the node functions and the renderer. Outside consumers import the record types, `parseJournal`, `foldRun` and `renderShape` from the kit entry `darkf/src/exports.ts`. The kit reads core (D-13).
+
+- **`log` (new).** The log function takes a level and a message, and gives a `log` record to the engine writer.
+- **`checkInArtifact` (new).** The check-in helper takes a source path, the node id of the dispatch and `DispatchInfo`, and gives a `FileRef`. It gives an error when it refuses the file.
+- **`renderShape` (new).** The shape renderer takes a `WorkflowShape` and gives Mermaid text.
+
+- **Node functions.** The log function and the check-in helper run in the process of the engine. The engine hands them a writer of its own, and they hand their records to it. The records of a node go through the engine writer at one point in the process. A workflow cannot write a journal line by hand (REQ-1, D-14, D-9). The `log` record is the only record whose body a node fills (REQ-14).
 
 ### darkf cli owns
 
-- **Process files.** `process/pid` holds `pid`, `startedAt` and `bootId`. `process/log` holds stdout and stderr lines with the tag `out` or `err` and no ANSI codes (REQ-7, REQ-8, D-24, D-25).
-
-### Workflow type
-
-`WorkflowDef` gains `heartbeatSeconds`. The floor is 1 and the default is 30. No value turns heartbeats off (REQ-26, REQ-27). The field replaces the field `heartbeatMs` of `RunOptions`, which could set 0. This change breaks the type and raises the minor version (REQ-18).
-`StateDef` gains an optional `title`. The shape mapper uses the title of a node, or its id when it names none (REQ-41).
+- **Process files.** `process/pid` holds `pid`, `startedAt` and `bootId`, written in one atomic step after the workflow module loads (D-6). `process/log` holds the tagged stdout and stderr lines of the run, in the foreground and detached (D-6).
 
 ## Storage
 
-This part is a design selection. It serves REQ-6 and REQ-2.
+This part serves REQ-5. The run writes one tree under `.darkf/run/<runId>/`:
 
-- The run writes the layout of REQ-6 under `.darkf/run/<runId>/`. The registry keeps `.darkf/registry/`.
-- `process/pid` replaces `ready`. `process/log` replaces `worker.log`. The registry paths change to `process/pid` and `process/log` (REQ-7, REQ-8).
-- A file in `record/` does not change after its writer ends it. The hash in each reference lets a reader find a change. The engine does not prevent a change (D-7, D-9).
-- No data migration. An old run folder is not read (NG-6).
-- Rollout: the layout, the `workflow-start` record and the typed records ship in one release. A journal with no `workflow-start` record is not a correct journal after this release.
+```text
+.darkf/
++-- registry/<runId>.json        the CLI: one entry per run, shape unchanged
++-- run/<runId>/
+    +-- process/
+    |   +-- pid                  the ready flag (D-6)
+    |   +-- log                  tagged stdout and stderr
+    +-- record/
+    |   +-- journal.jsonl        the timeline index
+    |   +-- handoff/             <step 5 digits>-<node>.<attempt>.json
+    |   +-- artifacts/           <step 5 digits>-<node>.<attempt>/
+    +-- workspace/               the working files of the workflow
+```
+
+- The journal is an append-only JSONL file. One line per record, written in run order (REQ-1, REQ-2).
+- `record/handoff/` and `record/artifacts/` replace the old `handoff/` and `usage/` folders. This design deletes the old `ready` file and `worker.log`. The names carry the attempt, and the step has 5 digits so the names sort (D-8, D-22).
+- A file in `record/` does not change after its writer ends it, and each reference carries a hash. The engine does not prevent a change (D-17).
+- The engine never reads `workspace/` (D-18).
+- No data migration. The old layout breaks, with no fallback (NG-6).
+- Rollout: the layout, the record format, the shape and the readers ship in one release. A journal with no `workflow-start` record is not a correct journal after it.
 
 ### Field Classification
 
-The journal and the handoff file store their data in files. A node or the CLI authors a field when it supplies it. The engine derives the rest.
+The journal stores its records as lines. The engine authors the tick and derives the rest from the run state and the files.
 
-| Field | Authored (stored) | Derived (recomputed) | Stored in |
+| Field | Authored (stored) | Derived (recomputed) | Storage |
 |---|---|---|---|
-| `workflow-start.message` | yes | no | `journal.jsonl` line 1 |
-| `workflow-start.shape` | no | yes | recomputed from `WorkflowDef` |
-| `workflow-start.source`, `repositoryRemote` | no | yes | read from git by the CLI, stored in line 1 |
-| `FileRef.sha256`, `bytes`, `mediaType` | no | yes | computed by the engine from the file |
-| `tick.step`, `tick.attempt`, `tick.at` | no | yes | computed by the engine |
-| handoff `{event, output}` | yes | no | `record/handoff/<step>-<node>.<attempt>.json` |
+| `WorkflowStartBody.message` | yes | no | `journal.jsonl` line 1 |
+| `WorkflowStartBody.shape` | no | yes | recomputed from `WorkflowDef` by the shape mapper |
+| `WorkflowStartBody.source`, `repositoryRemote` | no | yes | read from git by the CLI, stored in line 1 |
+| `WorkflowTick.at`, `step`, `attempt` | no | yes | computed by the engine from the loop state |
+| `LogBody.level`, `LogBody.message` | yes | no | written by the node through the log function |
+| `AgentUsageBody` fields | no | yes | the runner gives them in `NodeResult.usage` |
+| `FileRef.sha256`, `bytes`, `mediaType` | no | yes | computed from the file at check-in |
 | artifact content | yes | no | `record/artifacts/<step>-<node>.<attempt>/` |
-| `LogBody.level`, `LogBody.message` | yes | no | written by the node through the log function, inline in the journal |
+| handoff `{event, output}` | yes | no | `record/handoff/<step>-<node>.<attempt>.json` |
 
 ### Data Lifecycle
 
-No delete path — lifecycle N/A. A future `darkf clean` command (NG-5) owns removal and the limits on how large a run can be. `docs/adr/0001-data-lifecycle.md` does not exist yet.
+No delete path. The lifecycle has no N/A case. Retention and removal belong to a future `darkf clean` command (NG-5).
 
 ## Core Logic
 
-This part serves REQ-2 to REQ-5. Each rule names its owner.
+### Writing the workflow-start record (engine)
 
-### Writing the workflow start (cli and engine)
+The engine writes the first line before it assembles the registry, so a run that fails at start still has it (REQ-2).
 
-The CLI reads git state. The engine writes the `workflow-start` record (REQ-1, REQ-25, D-26).
-
-1. `runCmd` and `workerCmd` ask Header source for `commit`, `workflowDirty` and `repositoryRemote`. The remote has its credentials removed.
+1. `runCmd` and `workerCmd` read the git state of the workflow source: the commit, whether it is dirty, and the remote without its credentials.
 2. They pass these values and the message to `run()`.
-3. `run()` writes the `workflow-start` record as its first journal line. Its tick has the path `[*]`, step 0 and attempt 0. It holds `pid` and the shape. The shape names the first node.
-4. A run that fails before its first event has a journal with the `workflow-start` record only.
+3. `run()` assembles the shape with `toWorkflowShape`, then writes `workflow-start` as line 1. Its tick is the empty path, step 0, attempt 0.
+4. A run that dies in the registry build leaves a journal with the `workflow-start` record only.
 
-### Ending a visit (engine)
+### Recording a visit (engine)
 
-The engine writes files and records at the end of each attempt, also after a crash (D-15, D-16).
+The Node recorder writes the lifecycle records while the dispatch loop runs (REQ-3).
 
-1. The handoff writer finds the handoff file. An agent wrote its own file (REQ-33). For a script node the engine writes `{event, output}` to the same path (REQ-34, D-21).
-2. The engine hashes the handoff file and writes the `handoff` record with its `FileRef`. The media type of a handoff is `application/json` (REQ-21).
-3. The engine writes the terminal record: `node-succeeded`, `node-failed` or `node-crashed`. The record holds no output (REQ-2, REQ-40).
-4. The visit recorder lists `record/artifacts/<step>-<node>.<attempt>/`. It hashes each file and writes one `artifacts` record for the visit (REQ-4).
+1. A dispatch opens: the engine writes `node-started` with the runner fields and the session id.
+2. While the dispatch is open, the engine writes a `heartbeat` at `heartbeatMs`. The body holds the newest progress of the agent.
+3. A nudge: the engine writes `node-nudge` with the reason kind. It refreshes the open visit.
+4. A usage-limit wait: the engine writes a `wait-marker` with the payload of `usage-limit-backoff`. It refreshes the open visit.
+5. The visit closes with one terminal record: `node-succeeded` or `node-failed` with the routing event, or `node-crashed` with the reason kind and its short text.
+6. A run ends with `run-end` and the outcome: `succeeded`, `failed` or `crashed`.
 
-A script node copies a file into its artifacts folder with the check-in helper. The helper follows symlinks in the source and reports a source that it cannot read. At the end of the visit the engine rejects a file larger than 10 MB (D-18).
+The fold reads one visit per dispatch from this, because heartbeats, nudges and wait markers refresh and never open (REQ-3).
 
-### Limits and rejects (engine)
+### Ending a leaf visit (engine)
 
-- The engine drops a record that fails or that it rejects. It writes a `record-rejected` marker with the reason. The run goes on (REQ-24, D-20).
-- The engine stops a record write that runs more than 15 seconds. The marker names the timeout (REQ-15).
-- Past 500 records in a visit or 10,000 in a run, the engine discards more optional records. It writes one `records-truncated` marker with the count discarded (D-17). The log function stops on its own at the same limits and appends the marker itself.
-- Node events, the `workflow-start` record and the run end markers are not optional. The limits never discard them.
+1. The engine writes the terminal record. The record holds no output (D-2).
+2. For a script node, the Script handoff writer writes `{event, output}` to `record/handoff/<step>-<node>.<attempt>.json`, hashes the file and hands the `handoff` record to the writer. An agent writes its own file there, and the engine hashes it and writes the same record (REQ-15, D-22).
+3. The engine writes one `artifacts` record for the visit with the `FileRef` of every checked-in file (REQ-7).
 
-### Heartbeats (engine)
+### The check-in helper (kit)
 
-While a dispatch is open, the engine writes a heartbeat record at `heartbeatSeconds`. The body holds the progress of the agent. The interval has a floor of 1 second and a default of 30 (REQ-13, REQ-26, REQ-27).
+The helper takes the source path, the node id of the dispatch and `DispatchInfo`.
 
-### Process files (cli)
+1. The helper reads the length of the source. Past 10 MB it copies nothing, hands a `record-rejected` reason of `file-too-large` to the engine writer, and gives an error to the script (NFR-4, REQ-17).
+2. Below the limit it copies the source into `record/artifacts/<step>-<node>.<attempt>/`, computes the hash, byte count and media type, and returns the `FileRef` (REQ-7).
+3. Only this helper writes into `record/artifacts/` (REQ-7).
 
-- After the workflow module loads, the worker writes `process/pid` in one atomic step. `startCmd` returns when the file exists. The file is never removed (REQ-7, D-25).
-- The worker and the foreground run tee stdout and stderr into `process/log`. The tee starts first in the entry point. Each line carries the tag `out` or `err` (REQ-8).
+### The log function (kit)
 
-### Prompt contract (kit)
+1. The function cuts the message to 512 bytes at a UTF-8 boundary (NFR-2).
+2. It assembles a `log` record whose tick holds the time of the call, and hands it to the engine writer (REQ-14, D-9).
 
-The prompt that a runner gives an agent names its handoff folder and its artifacts folder (REQ-10). It states which files to check in and which to keep in `workspace/`. The kit owns this one prompt contract. The two runners use it.
+### The write guard (engine)
 
-### Reading a journal (core and kit)
+1. The writer appends through a queue. The queue puts the writes one after another, so the lines stay in run order (NFR-1).
+2. For each append, the writer starts a 15 second clock. An append that does not end in 15 seconds, or that fails, becomes a `record-rejected` marker with the reason (NFR-1, REQ-17).
+3. The writer never gives an error to the dispatch loop. The run goes on with the same outcome (NFR-1, D-16).
 
-`parseJournal` returns the `workflow-start` record, the lifecycle records and all records. A record whose type it does not know comes back as a `RawRecord` (REQ-23). Comparisons use the values of `RecordType`. `parseEventLog` keeps returning node events only, so existing consumers keep working. The public kit entry already exports the fold. The change is that the fold reads typed records, and the kit entry adds the record types and `parseJournal` (REQ-16).
+### Agent usage (kit runners and engine)
 
-### Kit surface guard (repository)
+1. Each runner reports the usage of its dispatch in `NodeResult.usage`. The runners no longer write usage files. This design deletes `usagePath` (REQ-16).
+2. The engine writes one `agent-usage` record per attempt from it (REQ-16).
+3. There is no usage file. This design deletes `readUsageSummary`. The run fold sums the `agent-usage` records of a run (REQ-16, REQ-8).
 
-`bun run check` compares the exported kit surface with the surface of the last release. It fails when the surface changes and `package.json` has the same version. Below 1.0 any change to an exported kit type raises the minor version (REQ-18, REQ-19). From 1.0 a breaking change raises the major version (REQ-29, D-31). A consumer pins the minor version below 1.0.
+### The shape and the diagram (core, kit and CLI)
 
-### Move onto specs that are complete
+1. `toWorkflowShape` walks the `WorkflowDef` once and emits one `ShapeNode` per state, with the parent, the first child of a composite, and the transitions by event (REQ-4).
+2. `renderShape` draws the shape as a Mermaid state diagram. The drawing code of `renderMermaid` moves onto it. This design deletes `renderMermaid`, `renderActive` and the `.darkf/last-run.mmd` write (REQ-11, D-13).
+3. `renderCmd` keeps its arguments: it loads the workflow, maps it to the shape, draws from the shape and prints to the standard output (REQ-11, D-27).
+4. `reportCmd` prints the diagram of the run from the shape of its `workflow-start` record (REQ-8).
 
-This feature changes each owner below. The owner keeps its rules.
+### Run paths (core)
 
-- `agent-handoff`: the handoff path moves to `record/`, gains the attempt, and extends to script nodes (D-1).
-- `registry-lifecycle`: `process/pid` replaces `ready`, and `process/log` replaces `worker.log` (REQ-22, D-2).
-- `detached-run-monitor`: `start`, `status` and `monitor` read the new paths. The run end marker keeps its owner (D-3).
-- `usage-limit-backoff` REQ-1 to REQ-5: a wait marker refreshes the open visit (REQ-35, D-4).
-- `agent-liveness`, `live-runtime`: the heartbeat becomes a typed record with a floor and no off switch (D-4).
-- `failed-terminal`, `output-validation`: the engine validates the output before it writes the reference (D-5).
-- Each spec of the PRD `related` list gets a part that names this spec and lists the requirements that change (REQ-9, D-30).
-- The skills `darkf-usage`, `darkf-writing-workflows`, `build-backend` and the `spec` workflow skills name `process/`, `record/` and `workspace/`, the placement rule and the artifact folder (REQ-11).
-- The `spec` workflow skill writes its reader key to `.darkf/run/<runId>/workspace/reader-key.json`. It no longer writes `.darkf/reader-key/<runId>.json` (`~/.claude/skills/spec/workflow/lib/reader.ts`). Then `.darkf/` holds only `registry/` and `run/` (REQ-6).
-
-## Call Tree (Before/After)
-
-The visit end moves node output from the journal line to a file. It also adds the handoff write for script nodes.
-
-### End of a leaf visit — call tree (BEFORE)
-
-```mermaid
-flowchart TD
-    A["run()<br>dispatch of the node"]
-    B["scriptRunner.run or agentRunner.run<br>external call"]
-    C["emit(succeeded, result)<br>file append, full output inline"]
-    D["createJsonlEventLogger<br>file append"]
-    A -->|"1"| B
-    B -->|"2, agent writes its own handoff, script writes none"| C
-    C -->|"3"| D
-```
-
-The output is in two places: in the handoff file of an agent and inline in the journal line. A script node has no handoff file.
-
-### End of a leaf visit — call tree (AFTER)
-
-```mermaid
-flowchart TD
-    A["run()<br>dispatch of the node"]
-    B["scriptRunner.run or agentRunner.run<br>external call, writes into dispatch folders"]
-    H["Handoff writer<br>engine (new)<br>file write for script nodes, then file hash"]
-    S["Visit recorder<br>engine (new)<br>file read of the artifacts folder"]
-    C["Journal writer<br>engine/eventLog.ts (changed)<br>file append, 15 s timeout, no output inline"]
-    A -->|"1"| B
-    B -->|"2, files in dispatch folders"| H
-    H -->|"3, FileRef"| C
-    H -->|"4"| S
-    S -->|"4, artifacts records"| C
-```
-
-The journal line holds a reference and fields that have a known type. Every leaf visit has one handoff file. No journal write waits more than 15 seconds.
+1. One set of functions assembles every path of a run. The inputs are the root dir, the run id and the dispatch data. No code makes a run path by hand (D-19).
+2. The engine fills `DispatchInfo.dirs` from them, and the kit path functions and the prompt contract read the same source (D-19, D-22).
 
 ## Failure Behavior
 
-- **A run fails before its first event.** The journal holds the `workflow-start` record only (REQ-25).
-- **The engine cannot write the `workflow-start` record.** The worker exits with a failure. `process/log` holds the reason. `startCmd` already ended, because `process/pid` exists (REQ-7).
-- **The worker ends before `process/pid` exists.** `startCmd` waits up to 10 seconds for the file. Then it reports `failed-start` with the last lines of `process/log` and exits 1. This matches `registry-lifecycle`.
-- **The engine rejects an optional record, or its write fails.** The engine drops it and writes `record-rejected` with the reason (REQ-24).
-- **A record write takes more than 15 seconds.** The engine stops the write. The run goes on. The marker names the timeout (REQ-15).
-- **A checked-in file is larger than 10 MB.** The engine rejects it with a marker (D-18).
-- **A file that a record names does not exist.** The engine drops the record. It writes a `record-rejected` marker with the reason `file-missing` (REQ-24).
-- **A checked-in source does not read.** This includes a symlink that does not resolve. The check-in helper reports the error to the script. The engine hashes no file for it (D-18)
-- **A visit passes 500 records, or a run passes 10,000.** The engine writes one `records-truncated` marker (D-17)
-- **A reader finds an unknown record type.** It skips the line (REQ-23)
-- **A reader finds a journal with no `workflow-start` record.** It reports that it found no run. It reads no inline output (NG-6)
-- **A file in `record/` changes after its writer ended it.** A reader finds it by the hash. The engine does not prevent it (D-7)
-- **Git is not present or the workflow is outside a repository.** `commit` is absent. `workflowDirty` is `true`.
+| Condition | Result |
+|---|---|
+| A journal write takes more than 15 seconds | The writer stops it and writes `record-rejected` with `write-timeout`. The run goes on (NFR-1) |
+| A checked-in file is larger than 10 MB | The helper copies nothing and the engine writes `record-rejected` with `file-too-large` (NFR-4, REQ-17) |
+| A file that a record names does not exist at visit end | The engine writes `record-rejected` with `file-missing` and no `FileRef` (REQ-17) |
+| A reader parses a line with an unknown type | `parseJournal` returns the raw envelope and skips the body, without an error (REQ-10) |
+| A reader finds a higher `formatVersion` | It still reads the journal and can print a notice (D-12) |
+| A journal line is torn, or the reader cannot parse it | The reader skips the line, as `parseEventLog` does today |
+| A run dies before the registry build ends | The journal holds the `workflow-start` record only (REQ-2) |
+| The worker dies before `process/pid` exists | `startCmd` reports `failed-start` with the last lines of `process/log`, as `registry-lifecycle` defines |
+| A file in `record/` changes after its writer ended it | A reader finds it through the hash in the reference. The engine does not prevent the change (D-17) |
+| The workflow source sits outside a git repository | `source.commit` is absent and `source.dirty` is `true` |
 
-### Security
+Security facts:
 
-- Treat node output as not safe. The journal holds only references and fields that have a known type. Detail stays in files that a reader opens when it needs them.
-- The engine reads only `record/artifacts/` of the dispatch. It never reads `workspace/` (D-10).
-- The check-in helper follows symlinks in the source of a checked-in file. It copies content and does not write through the link. A source that it cannot read is an error of the helper, and the script sees it (D-18).
-- The `repositoryRemote` has credentials removed before it reaches the `workflow-start` record.
-- A node can check in a file with data about a person. The journal holds a hash, not the content. Retention belongs to NG-5.
+- Node output is content that no reader can read as correct. The journal holds only references and fields with a known type. The detail sits in files that a reader opens on purpose (D-1, D-2).
+- Every reader reads the journal as input that it must check. `parseJournal` narrows each line and never fails on one line.
+- The check-in helper copies content and follows a symlink only to read its source. It never writes through a link.
+- `repositoryRemote` has no credentials when it reaches the `workflow-start` record.
+- A node can check in a file with data about a person. The journal holds the hash, not the content, and this design does not cover retention (NG-5).
 
 ## Delivery Order
 
-1. Core: record types, workflow shape mapper, `parseJournal` by type.
-2. Run paths in core, new handoff and usage names, `DispatchInfo` dirs.
-3. Engine: `workflow-start` record, typed writer with timeout and limits, handoff writer, visit recorder, log records, heartbeat record and `heartbeatSeconds`.
-4. CLI: Header source, `process/pid`, `process/log`, use of the new paths in `status`, `monitor` and `start`.
-5. Prompt contract and check-in helper.
-6. Kit entry, run fold in the kit entry, and the surface guard in `bun run check`.
-7. Spec parts for related specs (REQ-9, REQ-22) and the skills (REQ-11).
+1. Core: the record registry, the body types, `toWorkflowShape`, `parseJournal` and the run paths.
+2. Engine: the journal writer with limits and the write guard, the Node recorder, the `workflow-start` record, the Script handoff writer and the usage reader.
+3. Kit: the node functions, the shape renderer, and the changed folds and runners.
+4. CLI: the process files, the render path through the shape, and the readers on the new records.
+5. The spec parts of the changed specs (REQ-9) and the version raise of the kit surface (D-21).
 
-Steps 1 to 6 ship in one release, because a journal with no `workflow-start` record is not accepted after it. Steps 6 and the version raise ship together (REQ-18, REQ-19). An outside consumer waits on that release.
+Steps 1 to 4 ship in one release, because the old layout breaks (NG-6). Step 5 ships with them.
 
 ## Dependencies and Risks
 
-- **`journal-readers`, `resume-from-journal`, `run-recording`, `report-nodes`, `plan-loop`, `stale-running-pointer`, `healthy-run-exit-status`:** Each draft spec keeps its behavior. Each reads the new header and paths. Each producer names its record type (REQ-14).
-- **`registry-lifecycle`:** the `ready` file and `worker.log` move. `startCmd` reads `process/log` for the output of a failed start.
-- **Risk:** The log tee starts after the runtime loads the entry point. A failure before that point leaves no tagged line. `startCmd` then reports a failed start with no log lines.
-- **Risk:** The record limits are provisional. The measured maximum is 2,967 events in one run. A tuning pass uses measured runs (cut-line).
-- **Risk:** The PRD has 36 Must and Should requirements. The feature has one part, the journal, so this design does not split it.
+- **agent-handoff:** `handoffPath` moves to `record/handoff/`, the name gains the attempt with the step at 5 digits, and the rule extends to script nodes (D-22).
+- **registry-lifecycle:** This design deletes `readyPath` and `workerLogPath`. `process/pid` is the ready flag and `process/log` replaces `worker.log` (D-23). `startCmd` waits on `process/pid` and reads `process/log` for a failed start.
+- **detached-run-monitor:** `status`, `monitor` and the resolution read the typed records, and the `run-end` body carries the outcome (D-24).
+- **live-runtime and agent-liveness:** the heartbeat becomes a typed record, and its body carries the progress fields (D-25). The `heartbeatMs` setting stays.
+- **usage-limit-backoff:** a wait writes a `wait-marker` record with the payload of that spec (D-25).
+- **failed-terminal and output-validation:** the `[-]` target stays a shape transition, and the crash kinds keep their names (D-26).
+- Each changed spec holds a part that names `journal` and the rules it changes (REQ-9).
+- **Risk:** the writer appends through a queue and not at once as the code of today does. The queue gives the write order, and a test pins the order.
+- **Risk:** skills and tools outside this repository write files into `.darkf/` today, for example the reader key of the spec workflow. Each of them must move out of `.darkf/` or into the run directory (D-20). The PRD check covers what darkf itself writes.
+- The feature has one part: the journal and the run folder. This design does not split into more than one spec.
 
 ## Open items
 
