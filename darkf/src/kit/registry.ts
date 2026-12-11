@@ -264,10 +264,33 @@ function mostRecentFinished(entries: RegistryEntry[]): RegistryEntry | undefined
   return best;
 }
 
+// A cached-"running" entry whose PID is gone defers to its journal
+// (stale-running-pointer): a terminal outcome there is the truth about the
+// run, so write it back into the registry once and treat the entry as
+// finished from then on. A dead PID with no terminal outcome stays
+// "running" on disk — a killed run may still be resumed, so this invents
+// nothing. A registry that cannot be written is left as is. This is a
+// side effect only: classification in `resolveRun` keeps reading each
+// entry's journal directly, so the resolution of a call never depends on
+// whether the write-back already happened.
+function reconcileDeadEntry(root: string, entry: RegistryEntry): void {
+  if (entry.status !== "running" || isPidAlive(entry.pid)) return;
+  const outcome = journalTerminal(readJournalText(journalPathFor(entry)));
+  if (!outcome) return;
+  writeEntry(root, { ...entry, status: outcome, finishedAt: Date.now() });
+}
+
 // The 9-case "which run" resolution shared by `status` and `monitor`. `root` is
 // the project root (see projectRoot), `runId` the `--run` value when given.
 export function resolveRun(root: string, runId?: string): RunResolution {
   const entries = listEntries(root);
+  for (const e of entries) {
+    try {
+      reconcileDeadEntry(root, e);
+    } catch {
+      // an unwritable registry must not break resolution
+    }
+  }
 
   if (runId !== undefined) {
     const entry = entries.find((e) => e.runId === runId);

@@ -388,6 +388,47 @@ test("no --run, 2+ cached running, none live -> ambiguous (refuse to guess betwe
     expect(res.entries.map((e) => e.runId).sort()).toEqual(["d1", "d2"]);
 });
 
+test("a dead cached-running entry with a terminal journal is written back as finished", () => {
+  const { root } = seeded("settled", deadPid, [
+    start(),
+    opened("S", 2500),
+    nodeOk("S", 2500),
+    endRun("succeeded"),
+  ]);
+  resolveRun(root, "settled");
+  const settled = readEntry(root, "settled");
+  expect(settled?.status).toBe("succeeded");
+  expect(settled?.finishedAt).not.toBeNull();
+  // the next resolution sees a finished entry, not a running one
+  expect(resolveRun(root).kind).toBe("none");
+});
+
+test("write-back dissolves the ambiguity between a finished run and an orphaned one", () => {
+  const root = freshRoot();
+  const doneDir = join(root, "done");
+  writeEntry(root, makeEntry("done", deadPid, doneDir));
+  writeJournal(doneDir, "done", [start(), opened("S", 2500), nodeOk("S", 2500), endRun("failed")]);
+  const orphanDir = join(root, "orphan");
+  writeEntry(root, makeEntry("orphan", deadPid, orphanDir));
+  writeJournal(orphanDir, "orphan", [start(), opened("S", 2000)]);
+
+  // both start cached "running" and dead -> refuse to guess
+  expect(resolveRun(root).kind).toBe("ambiguous");
+  // the first resolution writes the terminal one back; only the orphan remains
+  const res = resolveRun(root);
+  expect(res.kind).toBe("orphaned");
+  if (res.kind === "orphaned") expect(res.entry.runId).toBe("orphan");
+  expect(readEntry(root, "done")?.status).toBe("failed");
+});
+
+test("a dead cached-running entry with no terminal journal stays running on disk", () => {
+  const { root } = seeded("killed", deadPid, [start(), opened("S", 2000)]);
+  resolveRun(root, "killed");
+  const kept = readEntry(root, "killed");
+  expect(kept?.status).toBe("running");
+  expect(kept?.finishedAt).toBeNull();
+});
+
 test("journalPathFor points at the run's journal under its rootDir", () => {
   const entry = makeEntry("r1", livePid, "/root");
   expect(journalPathFor(entry)).toBe(
