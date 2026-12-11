@@ -182,6 +182,8 @@ Stay inside the files your task declares — everything it may create or change 
 
 Create a test file in the same task for every new source file you add — the coverage gate enforces its threshold per file, so a new file without tests fails the whole gate even with every test passing.
 
+Run the formatter on every file you touched before you finish — for this repository, \`bunx biome check --write <files>\`. Four gate failures in the journal run were formatting and import-sort alone; the Test step should never see them.
+
 Do not commit. Do not touch tasks.json — Review verifies your claim and MarkDone updates it once that verification passes.
 
 Finish with event "implemented". If the task cannot be implemented as specified, finish with event "blocked" and put the reason in the output. If a review demand contradicts the spec, finish with event "disputed" and ground the objection in the spec text.`,
