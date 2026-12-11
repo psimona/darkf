@@ -133,10 +133,11 @@ export const workflow: WorkflowDef = {
 
 Read docs/specs/${FEATURE}/. It holds the contract as either a single spec.md, or a split prd.md (requirements) + design.md (implementation) pair — read whichever is present.
 
-Distill the contract into one TaskList JSON object (shape: id, optional spec: { prd?, design? }, requirements?: TaskRequirement[], tasks: Task[] — TaskRequirement is { id, kind: "req"|"nfr"|"ng", text, priority? }; Task is { id, title, status, satisfies?, priority? }; priority is one of "must"|"should"|"could"|"won't"; status starts "pending" for every task):
+Distill the contract into one TaskList JSON object (shape: id, optional spec: { prd?, design? }, requirements?: TaskRequirement[], tasks: Task[] — TaskRequirement is { id, kind: "req"|"nfr"|"ng", text, priority? }; Task is { id, title, status, satisfies?, files?, priority? }; priority is one of "must"|"should"|"could"|"won't"; status starts "pending" for every task):
 
 - requirements: one entry per concrete requirement, NFR, or non-goal in the contract, kind "req"/"nfr"/"ng" accordingly, text stated the way the contract states it — don't paraphrase, don't add anything beyond it.
 - tasks: one entry per concrete file to create or change and concrete behavior to add that the contract calls for. Each task's satisfies lists the requirement ids it implements. id is a short kebab-case slug; title is one line.
+- Each task's files lists every repo-root-relative path the task may create or change — its declared scope. Include fallout files outside the task's main surface: tests of modules it re-points, docs or plugin files that reference what it renames or deletes. A later task that must edit a file an earlier task touched still names that file in its own files list. Implement steps are held to this list, so an unlisted path is work the task may not do.
 
 Put this object directly in your output — do not write any file yourself; the next step persists and validates it.
 
@@ -177,6 +178,10 @@ First read docs/specs/${FEATURE}/. It holds the contract as either a single spec
 
 Resume semantics: if the working tree already implements this task, verify it instead of re-implementing.
 
+Stay inside the files your task declares — everything it may create or change is in its files list. If the work turns out to need a path outside that list, make the smallest change that unblocks the declared scope and name the file and reason in your output.
+
+Create a test file in the same task for every new source file you add — the coverage gate enforces its threshold per file, so a new file without tests fails the whole gate even with every test passing.
+
 Do not commit. Do not touch tasks.json — Review verifies your claim and MarkDone updates it once that verification passes.
 
 Finish with event "implemented". If the task cannot be implemented as specified, finish with event "blocked" and put the reason in the output. If a review demand contradicts the spec, finish with event "disputed" and ground the objection in the spec text.`,
@@ -211,6 +216,8 @@ Find the run directory under .darkf/run/ with the latest mtime and read its task
 
 - inspect git status --porcelain in addition to git diff — agent-authored new files are invisible to git diff alone
 - read docs/specs/${FEATURE}/'s contract (spec.md if present, otherwise prd.md + design.md) for what each id in the task's "satisfies" list actually requires, and confirm the working tree genuinely satisfies every one of them
+- confirm every changed and new file sits inside the task's declared scope (its files list) — an edit outside the list is a required change unless the implementer's output names the file and justifies it
+- for each source file the task created, confirm a test file exists for it — the coverage gate enforces its threshold per file, and a new file without tests fails it even with all tests passing
 - you may run the project's own test/lint commands yourself
 
 Approve only if the task's claim holds in full. Otherwise list every required change concretely in the output.
@@ -261,7 +268,7 @@ If nothing user-facing changed and no doc drifted, finish with event "skipped" a
       retries: 1,
       prompt: `Write the run retrospective for the ${FEATURE} dev-loop run, in the style of a post-run feedback note.
 
-Read the newest journal: the run directory under .darkf/run/ with the latest mtime, file journal.jsonl (one JSON event per line). Also run git log -3 --oneline to confirm the merge.
+Read this run's journal by id, not by date: the input from the previous step carries the runId and the journal path under .darkf/run/<runId>/journal.jsonl (one JSON event per line). If the input carries no runId, fall back to the run directory under .darkf/run/ with the latest mtime. Also run git log -3 --oneline to confirm the merge.
 
 Write darkf/feedback/${RUN_DATE}-${FEATURE}.md with exactly this shape:
 - a "# Run feedback — <title>" heading

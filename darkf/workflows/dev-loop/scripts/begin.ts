@@ -12,6 +12,20 @@ function sh(cwd: string, ...args: string[]): [string, number] {
 }
 
 export default function begin(_handoff: unknown, info: DispatchInfo) {
+  // Pre-flight: the tree this run rides on must pass the same gate the
+  // loop's Test step enforces. A red tree on master cost the journal run
+  // its first Test cycle before the feature even started (unformatted
+  // glossary.json committed before dispatch).
+  const gate = sh(info.rootDir, "bun", "run", "check");
+  if (gate[1] !== 0) {
+    return {
+      event: "branch_failed",
+      output: {
+        reason: `pre-flight gate red on the tree before the branch — fix it before dispatching:\n${gate[0].slice(-2000)}`,
+      },
+    };
+  }
+
   const target = `feature/${FEATURE}`;
   const [, exists] = sh(info.rootDir, "git", "rev-parse", "--verify", target);
   const co =

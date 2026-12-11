@@ -90,5 +90,15 @@ export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): 
     del[1] === 0
       ? `squashed ${branch} to master as ${subject}; branch deleted`
       : `merged as ${subject}; branch delete failed: ${del[0]}`;
-  return { event: "merged", output: { merged: true, note } };
+  // The runId comes from DispatchInfo — the engine's own record of this run —
+  // so Feedback reads its journal by id instead of guessing a folder by mtime.
+  return {
+    event: "merged",
+    output: {
+      merged: true,
+      note,
+      runId: info.runId,
+      journal: `.darkf/run/${info.runId}/journal.jsonl`,
+    },
+  };
 }
