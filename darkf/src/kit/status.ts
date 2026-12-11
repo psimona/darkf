@@ -1,123 +1,123 @@
 import {
-  type CrashReason,
-  DONE,
-  FAILED,
+  type CrashKind,
+  foldRun,
   type NodeResult,
-  parseEventLog,
+  type OpenVisit,
+  parseJournal,
+  type RunUsage,
+  type RunVisit,
   type Task,
   type TaskList,
+  type WorkflowShape,
 } from "../core/index.ts";
 import { journalTerminal, type RegistryStatus } from "./registry.ts";
 
 export interface JournalDigest {
+  /**
+   * The dispatch that is open right now — where the run is (REQ-8). `null`
+   * when no dispatch is open: a finished or dead run is nowhere, and how it
+   * ended lives in `hasEnd`, `crash` and `finalResult`.
+   */
   current: {
+    /** The open dispatch's leaf node id. */
     state: string;
     phase: string;
-    /** Present while a dispatch is open (running events carry it). */
+    /** The `node-started` tick of the open attempt. */
     startedAt?: number;
+    /**
+     * The tick of the newest record on the open visit: heartbeats, nudges,
+     * wait markers — and records of types this reader does not know (REQ-10)
+     * — all refresh it, so a visit that went silent is measurable.
+     */
     lastHeartbeat?: number;
-    /** The agent-dispatch session for this running node, when its runner
-     *  reported one (`NodeStatus.agentSessionId`) — e.g. a resumable claude-code
-     *  `--resume` session. Absent for script dispatches or runners that
-     *  don't report one. */
+    /** The agent-dispatch session of the open attempt (`node-started`
+     *  body) — e.g. a resumable claude-code `--resume` session. Absent for
+     *  script dispatches or runners that don't report one. */
     agentSessionId?: string;
-    /** Present while the engine is nudging this attempt (1..3) — see
+    /** How many `node-nudge` records refreshed this visit (1..3) — see
      *  `nudgeWarning` and docs/specs/_built/session-nudge/spec.md. */
     nudgeAttempt?: number;
-    /** The nudgeable `CrashReason` kind that triggered the current nudge. */
-    nudgeReason?: CrashReason["kind"];
+    /** The newest nudge's reason kind (`node-nudge` body). */
+    nudgeReason?: CrashKind;
     /** Latest agent-reported step count, when the runner reports progress —
      *  see `agentStallWarning` and docs/specs/_built/agent-liveness/spec.md. */
     agentStepCount?: number;
     /** Milliseconds idle as of the last heartbeat — see `agentStallWarning`. */
     agentIdleMs?: number;
     /** Present while the engine is waiting out a provider usage-limit
-     *  backoff for the current attempt — see `limitWarning` and
-     *  docs/specs/_built/usage-limit-backoff/spec.md. */
+     *  backoff for the current attempt (`wait-marker` body) — see
+     *  `limitWarning` and docs/specs/_built/usage-limit-backoff/spec.md. */
     limitBackoff?: { probe: number; nextAttemptAt: number; waitedMs: number };
   } | null;
-  crash?: { attempt: number; reason: CrashReason };
+  /**
+   * The crash that ended the run: the last closed visit's `node-crashed`
+   * kind and attempt. The engine ends the run right there, so the last
+   * closed visit is the run's end whether or not the `run-end` record made
+   * it to disk. A run-level guard crash (`RunEndBody` carries the outcome
+   * only, D-24) leaves no kind to show — `crash` stays unset rather than
+   * fabricating one.
+   */
+  crash?: { attempt: number; reason: CrashKind };
+  /** Dispatches per leaf node id: one per `node-started` (REQ-3). */
   visits: Record<string, number>;
   runtimeMs: number | null;
+  /** The journal carries a readable `workflow-start` record (REQ-2). */
   hasBegin: boolean;
+  /** The journal carries a readable `run-end` outcome (REQ-3). */
   hasEnd: boolean;
-  seed?: NodeResult;
+  /**
+   * The routing event of the visit the run ended on, as the `NodeResult`
+   * the journal still holds — the event is the only result fact a journal
+   * line carries; the output sits in the handoff file it names (D-2).
+   */
   finalResult?: NodeResult;
 }
 
-// Fold a journal's event stream into the one-shot digest `status` prints and
-// `monitor` builds on. `visits` counts distinct visits per node: a visit
-// begins at a `running` event with attempt 1 (retries reuse the same visit, so
-// a node's attempts > 1 does not add a visit). `hasBegin`/`hasEnd` are read
-// from the first/last lines — the journal's own DONE/FAILED-tagged markers.
+// Fold a journal's typed records into the one-shot digest `status` prints and
+// `monitor` builds on (REQ-8). The fold reads the run state out of
+// `parseJournal` + `foldRun` (core): a `node-started` opens the digest's
+// `current`, the terminal records and `run-end` close it, and a visit is one
+// dispatch — a heartbeat, nudge or wait marker refreshes it and opens no new
+// one (REQ-3).
 export function foldJournal(journalText: string): JournalDigest {
-  const events = parseEventLog(journalText);
+  const parsed = parseJournal(journalText);
+  const run = foldRun(parsed);
   const digest: JournalDigest = {
     current: null,
-    visits: {},
+    visits: run.visitCounts,
     runtimeMs: null,
-    hasBegin: false,
-    hasEnd: false,
+    hasBegin: run.startedAt !== undefined,
+    hasEnd: run.outcome !== null,
   };
-  if (events.length === 0) return digest;
-
-  const first = events[0]!;
-  const last = events.at(-1)!;
-
-  if (first.state === DONE && first.status.phase === "succeeded") {
-    digest.hasBegin = true;
-    digest.seed = first.status.result;
+  if (run.current !== null) digest.current = currentDigest(run.current);
+  const last = run.visits.at(-1);
+  if (last?.phase === "crashed" && last.crashReason !== undefined) {
+    digest.crash = { attempt: last.attempt, reason: last.crashReason };
   }
-  // Both terminal gradings end the run — a failed run's `hasEnd` must stay
-  // true, or it reads as indistinguishable from one still in progress.
-  if (last.state === DONE && last.status.phase === "succeeded") {
-    digest.hasEnd = true;
-    digest.finalResult = last.status.result;
+  if (run.outcome !== null && last?.event !== undefined) {
+    digest.finalResult = { event: last.event };
   }
-  if (last.state === FAILED && last.status.phase === "failed") {
-    digest.hasEnd = true;
-    digest.finalResult = last.status.result;
-  }
-
-  const lastStatus = last.status;
-  digest.current = {
-    state: last.state,
-    phase: lastStatus.phase,
-    ...(lastStatus.phase === "running"
-      ? {
-          startedAt: lastStatus.startedAt,
-          lastHeartbeat: lastStatus.lastHeartbeat,
-          agentSessionId: lastStatus.agentSessionId,
-          nudgeAttempt: lastStatus.nudgeAttempt,
-          nudgeReason: lastStatus.nudgeReason,
-          agentStepCount: lastStatus.agentStepCount,
-          agentIdleMs: lastStatus.agentIdleMs,
-          limitBackoff: lastStatus.limitBackoff,
-        }
-      : {}),
-  };
-  if (last.status.phase === "crashed") {
-    digest.crash = { attempt: last.status.attempt, reason: last.status.reason };
-  }
-
-  // Visit counting with heartbeat tolerance: a visit begins when a
-  // (state, attempt, scope) dispatch OPENS — heartbeat events repeat the same
-  // key while it stays open and must not inflate the count.
-  const open = new Set<string>();
-  for (const e of events) {
-    if (e.state === DONE || e.state === FAILED) continue;
-    const st = e.status;
-    if (st.phase !== "running") continue;
-    const key = `${e.state}|${st.attempt}|${(e.scopePath ?? []).join(">")}`;
-    if (open.has(key)) continue;
-    open.add(key);
-    if (st.attempt === 1) {
-      digest.visits[e.state] = (digest.visits[e.state] ?? 0) + 1;
-    }
-  }
-
-  digest.runtimeMs = last.timestamp - first.timestamp;
+  const firstAt = parsed.records[0]?.tick.at;
+  const lastAt = parsed.records.at(-1)?.tick.at;
+  if (firstAt !== undefined && lastAt !== undefined) digest.runtimeMs = lastAt - firstAt;
   return digest;
+}
+
+/** The digest's view of the open dispatch: the leaf id and the visit's
+ *  newest evidence, each field present only when a record carried it. */
+function currentDigest(open: OpenVisit): JournalDigest["current"] {
+  return {
+    state: open.path.at(-1) ?? "",
+    phase: "running",
+    startedAt: open.startedAt,
+    lastHeartbeat: open.lastAt,
+    ...(open.agentSessionId !== undefined ? { agentSessionId: open.agentSessionId } : {}),
+    ...(open.nudges > 0 ? { nudgeAttempt: open.nudges } : {}),
+    ...(open.lastNudge !== undefined ? { nudgeReason: open.lastNudge.reason } : {}),
+    ...(open.agentStepCount !== undefined ? { agentStepCount: open.agentStepCount } : {}),
+    ...(open.agentIdleMs !== undefined ? { agentIdleMs: open.agentIdleMs } : {}),
+    ...(open.wait !== undefined ? { limitBackoff: open.wait } : {}),
+  };
 }
 
 // --- task lists (docs/specs/_built/task-list-json/spec.md) ---
@@ -162,13 +162,15 @@ export type TerminalState =
   | "failed-start"
   | "running";
 
-// The terminal-state classifier. The journal's last line is authoritative for
-// succeeded/crashed; only when the journal shows no terminal marker does the
-// PID decide (alive -> running, dead -> orphaned/host-died). The registry's
-// own status/finishedAt are a best-effort cache that is never the authority,
-// so they are deliberately not an input here — a stale "running" can never
-// mask a journal-proven success into a false orphan. (Reading the registry to
-// get the entry's pid and journal path is the resolution layer's job, in
+// The terminal-state classifier. The journal's `run-end` outcome is
+// authoritative for succeeded/failed/crashed (D-24; a crash the engine
+// recorded without a following `run-end` grades too, see `journalTerminal`);
+// only when the journal shows no terminal outcome does the PID decide
+// (alive -> running, dead -> orphaned/host-died). The registry's own
+// status/finishedAt are a best-effort cache that is never the authority, so
+// they are deliberately not an input here — a stale "running" can never
+// mask a journal-proven success into a false orphan. (Reading the registry
+// to get the entry's pid and journal path is the resolution layer's job, in
 // registry.ts.)
 //
 // `cachedStatus === "failed-start"` is the one deliberate exception to that
@@ -192,11 +194,14 @@ export function classifyTerminal(
 // --- run report ---
 
 export interface ReportDispatch {
+  /** The dispatch's leaf node id. */
   state: string;
   durationMs: number;
   phase: "succeeded" | "failed" | "crashed";
+  /** The routing event (`node-succeeded`/`node-failed`). */
   event?: string;
-  reason?: unknown;
+  /** The reason kind (`node-crashed`). */
+  reason?: CrashKind;
   /** The runner name the state selected; absent for the default runner. */
   runner?: string;
   /** The resolved agent runner's `kind`; absent when it declares none. */
@@ -204,91 +209,66 @@ export interface ReportDispatch {
 }
 
 export interface ReportDigest {
+  /** The run id, from the `workflow-start` body (REQ-2). Absent when the
+   *  journal carries no readable one. */
+  runId?: string;
+  /** The run's own message, from the `workflow-start` body (REQ-2). */
+  message?: string;
+  /** The flow of the workflow, from the `workflow-start` body (REQ-4) —
+   *  enough to render the diagram with no `workflow.ts` in reach (REQ-8). */
+  shape?: WorkflowShape;
   spanMs: number;
   dispatches: ReportDispatch[];
   visits: Record<string, number>;
   crashReasons: string[];
+  /** The summed usage of the run's agent attempts — one `agent-usage`
+   *  record per attempt, summed here (REQ-16). */
+  usage: RunUsage;
 }
 
-/** Per-dispatch fold for `darkf report`: one row per running→terminal pair
- *  (attempt-aware), plus the visit histogram and crash-reason summary. This is
- *  the efficacy/efficiency view the one-shot status digest deliberately is not. */
+/** Per-dispatch fold for `darkf report`: one row per `node-started`→terminal
+ *  pair (REQ-3), plus the run identity and shape of `workflow-start`, the
+ *  visit histogram, the crash-reason summary and the run's summed usage.
+ *  This is the efficacy/efficiency view the one-shot status digest
+ *  deliberately is not. */
 export function foldReport(journalText: string): ReportDigest {
-  const events = parseEventLog(journalText);
-  const digest: ReportDigest = { spanMs: 0, dispatches: [], visits: {}, crashReasons: [] };
-  if (events.length === 0) return digest;
-
-  digest.spanMs = events.at(-1)!.timestamp - events[0]!.timestamp;
-  // The opening `running` event's timestamp and runner fields, until its
-  // terminal event turns them into a row.
-  const openAt = new Map<
-    string,
-    { startedAt: number } & Pick<ReportDispatch, "runner" | "runnerKind">
-  >();
-  for (const e of events) {
-    // DONE's begin/end markers are skipped — neither is a real node's
-    // dispatch. FAILED's end marker is NOT skipped: it is `run_failure`'s
-    // own terminal grading, with no preceding "running" open of its own (see
-    // the `phase === "failed"` branch below), and it's the one piece of
-    // evidence that the run ended in failure — dropping it here would
-    // silently drop it from the report entirely.
-    if (e.state === DONE) continue;
-    const st = e.status;
-    // Terminal events do not repeat the attempt field — normalize to 1.
-    const attempt = st.phase === "running" ? st.attempt : 1;
-    const key = `${e.state}|${attempt}|${(e.scopePath ?? []).join(">")}`;
-    // Heartbeat tolerance: a running event for an already-open key is a
-    // heartbeat — it must not re-open (reset the duration start) or inflate
-    // the visit histogram.
-    if (st.phase === "running" && openAt.has(key)) continue;
-    if (st.phase === "running") {
-      // a dispatch opens (first attempt or retry): count attempt-1 opens as
-      // visits and start the duration clock
-      if (attempt === 1) digest.visits[e.state] = (digest.visits[e.state] ?? 0) + 1;
-      openAt.set(key, {
-        startedAt: e.timestamp,
-        ...(st.runner === undefined ? {} : { runner: st.runner }),
-        ...(st.runnerKind === undefined ? {} : { runnerKind: st.runnerKind }),
-      });
-    } else if (st.phase === "succeeded") {
-      const open = openAt.get(key);
-      if (open === undefined) continue;
-      openAt.delete(key);
-      const { startedAt, ...ran } = open;
-      digest.dispatches.push({
-        ...ran,
-        state: e.state,
-        durationMs: e.timestamp - startedAt,
-        phase: "succeeded",
-        event: st.result?.event,
-      });
-    } else if (st.phase === "crashed") {
-      const open = openAt.get(key);
-      if (open === undefined) continue;
-      openAt.delete(key);
-      const { startedAt, ...ran } = open;
-      digest.dispatches.push({
-        ...ran,
-        state: e.state,
-        durationMs: e.timestamp - startedAt,
-        phase: "crashed",
-        reason: st.reason,
-      });
-      digest.crashReasons.push(JSON.stringify(st.reason));
-    } else if (st.phase === "failed") {
-      // The FAILED sentinel is never dispatched (no "running" open of its
-      // own to pair with), unlike every other row in this fold — report it
-      // as a zero-duration bookkeeping entry, the terminal grading itself
-      // rather than a timed dispatch.
-      digest.dispatches.push({
-        state: e.state,
-        durationMs: 0,
-        phase: "failed",
-        event: st.result?.event,
-      });
+  const parsed = parseJournal(journalText);
+  const run = foldRun(parsed);
+  const digest: ReportDigest = {
+    spanMs: 0,
+    dispatches: [],
+    visits: run.visitCounts,
+    crashReasons: [],
+    usage: run.usage,
+  };
+  if (run.runId !== undefined) digest.runId = run.runId;
+  if (run.message !== undefined) digest.message = run.message;
+  if (run.shape !== undefined) digest.shape = run.shape;
+  for (const visit of run.visits) {
+    digest.dispatches.push(dispatchOf(visit));
+    if (visit.phase === "crashed" && visit.crashReason !== undefined) {
+      digest.crashReasons.push(visit.crashReason);
     }
   }
+  const firstAt = parsed.records[0]?.tick.at;
+  const lastAt = parsed.records.at(-1)?.tick.at;
+  if (firstAt !== undefined && lastAt !== undefined) digest.spanMs = lastAt - firstAt;
   return digest;
+}
+
+/** The report row of one completed dispatch. */
+function dispatchOf(visit: RunVisit): ReportDispatch {
+  return {
+    state: visit.path.at(-1) ?? "",
+    durationMs: visit.durationMs,
+    phase: visit.phase,
+    ...(visit.event !== undefined ? { event: visit.event } : {}),
+    ...(visit.phase === "crashed" && visit.crashReason !== undefined
+      ? { reason: visit.crashReason }
+      : {}),
+    ...(visit.runner !== undefined ? { runner: visit.runner } : {}),
+    ...(visit.runnerKind !== undefined ? { runnerKind: visit.runnerKind } : {}),
+  };
 }
 
 // --- stall detection (warn-only; the supervisor owns the reaction) ---

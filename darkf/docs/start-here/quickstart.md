@@ -188,7 +188,7 @@ Check -> event=committed
 
 status: succeeded
 output: undefined
-journal: .darkf/run/<runId>/journal.jsonl
+journal: .darkf/run/<runId>/record/journal.jsonl
 ```
 
 `README.md` now has a haiku, committed:
@@ -203,23 +203,33 @@ truth waits in the shade.
 
 ## The journal
 
-Every run writes its journal to `.darkf/run/<runId>/journal.jsonl` — one
-line per transition, JSON per line. This run's, in full:
+Every run writes its journal to
+`.darkf/run/<runId>/record/journal.jsonl` — one line per record, JSON
+per line, and every line a typed record: a `type` from the closed
+`RecordType` registry, a `tick` (time, node path, step, attempt), and a
+flat `body`. This run's, trimmed:
 
 ```
-{"runId":"...","state":"[*]","scopePath":[],"status":{"phase":"succeeded","result":{}},"timestamp":...}
-{"runId":"...","state":"Write","scopePath":[],"status":{"phase":"running","attempt":1,...},"timestamp":...}
-{"runId":"...","state":"Write","scopePath":[],"status":{"phase":"succeeded","result":{"event":"done","output":{...},"agentSessionId":"..."}},"timestamp":...}
-{"runId":"...","state":"Check","scopePath":[],"status":{"phase":"running","attempt":1,...},"timestamp":...}
-{"runId":"...","state":"Check","scopePath":[],"status":{"phase":"succeeded","result":{"event":"committed"}},"timestamp":...}
-{"runId":"...","state":"[*]","scopePath":[],"status":{"phase":"succeeded","result":{"event":"committed"}},"timestamp":...}
+{"type":"workflow-start","tick":{"at":...,"path":[],"step":0,"attempt":0},"body":{"formatVersion":1,"runId":"...","pid":412,"source":{"commit":"...","dirty":false},"shape":{"start":"Write","nodes":[...]}}}
+{"type":"node-started","tick":{"at":...,"path":["Write"],"step":1,"attempt":1},"body":{"runnerKind":"claude-code"}}
+{"type":"node-succeeded","tick":{"at":...,"path":["Write"],"step":1,"attempt":1},"body":{"event":"done","agentSessionId":"..."}}
+{"type":"agent-usage","tick":{"at":...,"path":["Write"],"step":1,"attempt":1},"body":{"inputTokens":222581,"outputTokens":1072,"cachedInputTokens":201997,"costUsd":0.13}}
+{"type":"handoff","tick":{"at":...,"path":["Write"],"step":1,"attempt":1},"body":{"file":{"path":"record/handoff/00001-Write.1.json","sha256":"...","bytes":112,"mediaType":"application/json"}}}
+{"type":"node-started","tick":{"at":...,"path":["Check"],"step":2,"attempt":1}}
+{"type":"node-succeeded","tick":{"at":...,"path":["Check"],"step":2,"attempt":1},"body":{"event":"committed"}}
+{"type":"handoff","tick":{"at":...,"path":["Check"],"step":2,"attempt":1},"body":{"file":{"path":"record/handoff/00002-Check.1.json","sha256":"...","bytes":24,"mediaType":"application/json"}}}
+{"type":"run-end","tick":{"at":...,"path":[],"step":0,"attempt":0},"body":{"outcome":"succeeded"}}
 ```
 
-Notice `Write`'s own result says `"event":"done"` — not `"committed"`.
-That's the agent's self-report, and the workflow ignores it (`next`, not
-`on`); only `Check`'s mechanical read of the file decides what happens
-next. See [Journal](../../concepts/journal/) for what the begin/end
-markers mean and why this file alone answers "did it finish, and how."
+Line 1 is the `workflow-start` record: the run's identity and the
+workflow's shape, so the diagram comes from the journal alone — no
+`workflow.ts` needed. Notice `Write`'s terminal record says
+`"event":"done"` — not `"committed"`. That's the agent's self-report,
+and the workflow ignores it (`next`, not `on`); only `Check`'s
+mechanical read of the file decides what happens next. The node's
+output isn't in the journal — it sits in the handoff file the `handoff`
+record names. The last line, `run-end`, answers "did it finish, and
+how." See [Journal](../../concepts/journal/) for the whole registry.
 
 Inspect a finished run directly:
 
@@ -235,11 +245,27 @@ span: 19.8s, 2 dispatches
 dispatches:
   Write            19.8s  -> done  kind=claude-code
   Check             0.0s  -> committed
-usage (1 agent dispatches): $0.13, 222581 in (201997 cache-read, 20572 cache-write), 1072 out
+usage (1 agent attempt): $0.13, 222581 in (201997 cached), 1072 out
+
+diagram:
+stateDiagram-v2
+[*] --> Write
+Write : 🤖 Write
+Write --> Check
+Check : ▸ Check
+Check --> [*] : committed
+Check --> Write : missing
+classDef darkfAgent fill:#6d8dfa
+classDef darkfScript fill:#3fae6a
+class Write darkfAgent
+class Check darkfScript
 ```
 
-That's the real cost of the run above: one agent dispatch, $0.13, mostly
-cache reads. See [CLI commands](../../reference/cli-commands/) for every
+That's the real cost of the run above: one agent attempt, $0.13, mostly
+cached reads. The usage sums the run's `agent-usage` records, and the
+report ends with the workflow's diagram, drawn from the run's journal —
+see [Journal](../../concepts/journal/). See
+[CLI commands](../../reference/cli-commands/) for every
 flag, and [Test your workflow](../../guides/test-your-workflow/) for how to
 exercise this same routing logic without spending anything.
 

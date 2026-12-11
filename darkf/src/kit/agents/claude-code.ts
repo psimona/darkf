@@ -1,7 +1,12 @@
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
-import { AgentFailure, type AgentRunner, type NodeResult } from "../../core/index.ts";
-import { buildPrompt, handoffPath, nudgeMessage, readHandoff, usagePath } from "./handoff.ts";
+import {
+  AgentFailure,
+  type AgentRunner,
+  type AgentUsageBody,
+  type NodeResult,
+} from "../../core/index.ts";
+import { buildPrompt, handoffPath, nudgeMessage, readHandoff } from "./handoff.ts";
 
 // Mirrors darkf-engine's own DEFAULT_TIMEOUT_MS (run.ts) so this runner can
 // kill its own subprocess in step with the engine's timeout instead of
@@ -54,6 +59,25 @@ export function parseClaudeUsage(stdout: string): AgentUsage {
   };
 }
 
+/**
+ * The attempt's usage as `NodeResult.usage` carries it (REQ-16,
+ * docs/specs/journal/design.md, "Agent usage (kit runners and engine)").
+ * The engine journals it as the attempt's one `agent-usage` record and
+ * strips the field before the result becomes the next node's handoff.
+ * Claude Code reports cached input as two counts — cache read and cache
+ * creation — and both are cached input tokens, the same two counts the old
+ * usage summary added (`cache-read` + `cache-write`). The cost rides only
+ * when the envelope reported one.
+ */
+export function claudeUsageBody(u: AgentUsage): AgentUsageBody {
+  return {
+    inputTokens: u.inputTokens,
+    outputTokens: u.outputTokens,
+    cachedInputTokens: u.cacheReadTokens + u.cacheCreationTokens,
+    ...(u.costUsd !== null ? { costUsd: u.costUsd } : {}),
+  };
+}
+
 function parseAgentSessionId(stdout: string): string | undefined {
   try {
     return (JSON.parse(stdout) as ClaudeCodeStdout).session_id;
@@ -88,7 +112,7 @@ export const claudeCodeRunner: AgentRunner = {
       );
     }
 
-    const path = handoffPath(info.rootDir, info.runId, info.step, id);
+    const path = handoffPath(info.rootDir, info.runId, info.step, id, info.attempt);
     await mkdir(dirname(path), { recursive: true });
 
     const permissionMode =
@@ -140,9 +164,11 @@ export const claudeCodeRunner: AgentRunner = {
       throw new Error(reason);
     }
 
-    const usagePath_ = usagePath(info.rootDir, info.runId, info.step, id);
-    await mkdir(dirname(usagePath_), { recursive: true });
-    await Bun.write(usagePath_, JSON.stringify(parseClaudeUsage(stdout)));
+    // Agent usage (REQ-16): the attempt's numbers ride the returned result —
+    // there is no usage file. The engine journals one `agent-usage` record
+    // from it when the run advances on, and strips the field before the
+    // result becomes the next node's handoff.
+    const usage = claudeUsageBody(parseClaudeUsage(stdout));
 
     const agentSessionId = parseAgentSessionId(stdout) ?? info.agentSessionId;
     let raw: unknown;
@@ -165,6 +191,9 @@ export const claudeCodeRunner: AgentRunner = {
     if (raw !== null && typeof raw === "object" && !Array.isArray(raw)) {
       const result = raw as Record<string, unknown>;
       if (result.agentSessionId === undefined) result.agentSessionId = agentSessionId;
+      // The runner measures the dispatch; the handoff contract keeps agents
+      // from writing this field, and the runner's report wins regardless.
+      result.usage = usage;
     }
     return raw as NodeResult;
   },

@@ -475,3 +475,31 @@ machine, warm cache) before implementation, rather than assumed:
   alive, `ESRCH` ⇒ dead. The `EPERM` live-but-unreachable case is a
   different-user/permission situation outside darkf's single-operator trust
   model and is not relied on.
+
+## Part: `journal`
+
+`docs/specs/journal/` retypes this spec's begin and end markers. Its D-24
+names the split — this spec keeps `start`, `status`, `monitor`, the run
+registry and the `run-end` payload; `journal` owns the record format they
+read — and its REQ-9 requires this part.
+
+Rules `journal` changes or supersedes:
+
+- **Begin marker.** The `EXIT`-tagged first line becomes the typed
+  `workflow-start` record, line 1 of the journal (`journal` REQ-2, REQ-4).
+  Its body holds the run id, `formatVersion`, the seed message and the
+  workflow shape. The placement rule stays: written before the registry
+  build, so a run that dies at start still carries it.
+- **End marker.** The `EXIT`-tagged last line becomes the typed `run-end`
+  record with the outcome (`journal` REQ-3, D-24). "Crash needs no
+  equivalent" is superseded: every run ends with `run-end` — outcome
+  `succeeded`, `failed` or `crashed`. The engine no longer emits the
+  run-level lines through the leaf `emit()` helper.
+- **Readers.** `status`, `monitor` and run resolution read the records
+  through the journal fold, not first and last raw lines
+  (`journal` REQ-8, D-24). Terminal and orphan detection keep this spec's
+  meaning and exit codes; only the parse changes. "Started with" context
+  now comes from the `workflow-start` body's `message`.
+- **Registry.** `.darkf/registry/<runId>.json` keeps its location and its
+  entry shape (`journal` REQ-5). `status`/`finishedAt` stay a best-effort
+  cache; the journal stays the authority for the outcome.

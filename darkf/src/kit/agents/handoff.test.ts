@@ -8,21 +8,30 @@ import { handoffContractText, handoffPath, nudgeMessage, readHandoff } from "./h
 const testRootDir = await mkdtemp(join(tmpdir(), "darkf-cli-handoff-test-"));
 afterAll(() => rm(testRootDir, { recursive: true, force: true }));
 
-test("handoffPath zero-pads step to 4 digits under the run's handoff dir", () => {
-  expect(handoffPath("/root", "run-1", 1, "Plan")).toBe(
-    join("/root", ".darkf", "run", "run-1", "handoff", "0001-Plan.json"),
+test("handoffPath zero-pads step to 5 digits under the run's record/handoff dir", () => {
+  expect(handoffPath("/root", "run-1", 1, "Plan", 2)).toBe(
+    join("/root", ".darkf", "run", "run-1", "record", "handoff", "00001-Plan.2.json"),
   );
-  expect(handoffPath("/root", "run-1", 42, "Review")).toBe(
-    join("/root", ".darkf", "run", "run-1", "handoff", "0042-Review.json"),
+  expect(handoffPath("/root", "run-1", 42, "Review", 1)).toBe(
+    join("/root", ".darkf", "run", "run-1", "record", "handoff", "00042-Review.1.json"),
   );
 });
 
-test("handoffPath disambiguates the same nodeId revisited at different steps", () => {
-  const first = handoffPath("/root", "run-1", 2, "Write");
-  const second = handoffPath("/root", "run-1", 4, "Write");
+test("handoffPath disambiguates revisits and retries of the same nodeId", () => {
+  const first = handoffPath("/root", "run-1", 2, "Write", 1);
+  const second = handoffPath("/root", "run-1", 4, "Write", 1);
+  const retry = handoffPath("/root", "run-1", 2, "Write", 2);
   expect(first).not.toBe(second);
-  expect(first).toBe(join("/root", ".darkf", "run", "run-1", "handoff", "0002-Write.json"));
-  expect(second).toBe(join("/root", ".darkf", "run", "run-1", "handoff", "0004-Write.json"));
+  expect(first).not.toBe(retry);
+  expect(first).toBe(
+    join("/root", ".darkf", "run", "run-1", "record", "handoff", "00002-Write.1.json"),
+  );
+  expect(second).toBe(
+    join("/root", ".darkf", "run", "run-1", "record", "handoff", "00004-Write.1.json"),
+  );
+  expect(retry).toBe(
+    join("/root", ".darkf", "run", "run-1", "record", "handoff", "00002-Write.2.json"),
+  );
 });
 
 test("handoffContractText names the exact path the agent must write to", () => {
@@ -73,6 +82,11 @@ function baseInfo(overrides: Partial<DispatchInfo> = {}): DispatchInfo {
     attempt: 1,
     step: 1,
     rootDir: "/root",
+    dirs: {
+      handoff: "/root/.darkf/run/run-1/record/handoff",
+      artifacts: "/root/.darkf/run/run-1/record/artifacts",
+      workspace: "/root/.darkf/run/run-1/workspace",
+    },
     ...overrides,
   };
 }
@@ -99,9 +113,9 @@ test("nudgeMessage builds the handoff-missing repair text", () => {
     agentSessionId: "sess-1",
     previousFailure: { kind: "handoff-missing" },
   });
-  const msg = nudgeMessage(info, "/root/.darkf/run/run-1/handoff/0001-Plan.json")!;
+  const msg = nudgeMessage(info, "/root/.darkf/run/run-1/record/handoff/00001-Plan.1.json")!;
   expect(msg).toContain("without writing the result file");
-  expect(msg).toContain("/root/.darkf/run/run-1/handoff/0001-Plan.json");
+  expect(msg).toContain("/root/.darkf/run/run-1/record/handoff/00001-Plan.1.json");
   expect(msg).toContain("ok, changes_requested");
 });
 
@@ -132,9 +146,9 @@ test("nudgeMessage builds the validation-failed repair text, quoting the message
     agentSessionId: "sess-1",
     previousFailure: { kind: "validation-failed", message: "tasks[2].title: required" },
   });
-  const msg = nudgeMessage(info, "/root/.darkf/run/run-1/handoff/0001-Plan.json")!;
+  const msg = nudgeMessage(info, "/root/.darkf/run/run-1/record/handoff/00001-Plan.1.json")!;
   expect(msg).toContain("failed validation");
   expect(msg).toContain("tasks[2].title: required");
   expect(msg).toContain('Rewrite the handoff\'s "output" field');
-  expect(msg).toContain("/root/.darkf/run/run-1/handoff/0001-Plan.json");
+  expect(msg).toContain("/root/.darkf/run/run-1/record/handoff/00001-Plan.1.json");
 });

@@ -48,6 +48,13 @@ export interface DispatchInfo {
   previousFailure?: CrashReason;
   step: number;
   rootDir: string;
+  dirs: DispatchDirs;
+}
+
+export interface DispatchDirs {
+  handoff: string;   // this visit's handoff folder
+  artifacts: string; // the folder the check-in helper copies into
+  workspace: string; // the workflow's own working files — the engine never reads it
 }
 ```
 
@@ -61,10 +68,17 @@ export interface DispatchInfo {
 | `previousFailure` | No | Only present on a retry — the [`CrashReason`](../failure-modes/) that rejected the attempt before this one. |
 | `step` | Yes | The engine's own step counter for this node's current visit, constant across every retry attempt of that visit. |
 | `rootDir` | Yes | The run's root directory — the base a runner resolves its own `.darkf/run/<runId>/...` paths against. |
+| `dirs` | Yes | The three folders of the run directory this visit may write into, as absolute paths. |
 
-`step` plus `rootDir` plus `runId` is what a runner needs to compute a
-deterministic path under `.darkf/run/<runId>/...` for its own
-artifacts. No in-memory visit map of its own required.
+`dirs` is the run's own record folders, one source of truth for every
+run path. The visit's handoff file goes in `dirs.handoff`, named
+`<step 5 digits>-<node>.<attempt>.json` — `00007-Review.2.json` — so
+the files sort and each attempt keeps its own file. A runner writes its
+result there and reads only its own file name back. `dirs.artifacts` is
+where the check-in helper copies files a node records (see
+[Journal](../journal/)), and `dirs.workspace` is the workflow's to use
+however it likes — the engine never reads it. No node or runner
+assembles a run path by hand.
 
 ## What's needed, what's handled
 

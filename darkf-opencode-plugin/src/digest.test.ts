@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
-  type CrashReason,
+  CrashKind,
   EXIT,
-  type NodeEvent,
-  type NodeResult,
+  type KnownJournalRecord,
+  RecordType,
   type WorkflowDef,
+  type WorkflowTick,
 } from "@psimona/darkf/src/core/index.ts";
 import { buildPlanView, buildTaskListView } from "./digest.ts";
 
@@ -42,59 +43,53 @@ const DUPLICATE_ID_WORKFLOW: WorkflowDef = {
   },
 };
 
+// The typed record shapes the engine writes since the journal feature
+// (docs/specs/journal).
 const R = "run-id";
-function begin(seed: NodeResult = {}): NodeEvent {
+
+function tick(at: number, path: string[]): WorkflowTick {
+  return { at, path, step: 1, attempt: 1 };
+}
+
+function start(at = 1000): KnownJournalRecord {
   return {
-    runId: R,
-    state: EXIT,
-    scopePath: [],
-    status: { phase: "succeeded", result: seed },
-    timestamp: 1000,
+    type: RecordType.WorkflowStart,
+    tick: { at, path: [], step: 0, attempt: 0 },
+    body: { formatVersion: 1, runId: R, pid: 4242, source: { dirty: false } },
   };
 }
-function end(final: NodeResult = {}): NodeEvent {
+
+function runEnd(outcome: "succeeded" | "failed" | "crashed", at: number): KnownJournalRecord {
   return {
-    runId: R,
-    state: EXIT,
-    scopePath: [],
-    status: { phase: "succeeded", result: final },
-    timestamp: 3000,
+    type: RecordType.RunEnd,
+    tick: { at, path: [], step: 0, attempt: 0 },
+    body: { outcome },
   };
 }
-function running(state: string, scopePath: string[], ts: number, attempt = 1): NodeEvent {
+
+function opened(node: string, path: string[], at: number): KnownJournalRecord {
+  return { type: RecordType.NodeStarted, tick: tick(at, [...path, node]), body: {} };
+}
+
+function nodeOk(node: string, path: string[], at: number, event?: string): KnownJournalRecord {
   return {
-    runId: R,
-    state,
-    scopePath,
-    status: { phase: "running", attempt, startedAt: ts, lastHeartbeat: ts },
-    timestamp: ts,
+    type: RecordType.NodeSucceeded,
+    tick: tick(at, [...path, node]),
+    body: { ...(event !== undefined ? { event } : {}) },
   };
 }
-function succeeded(
-  state: string,
-  scopePath: string[],
-  ts: number,
-  result: NodeResult = {},
-): NodeEvent {
-  return { runId: R, state, scopePath, status: { phase: "succeeded", result }, timestamp: ts };
+
+function nodeCrashed(
+  node: string,
+  path: string[],
+  at: number,
+  reason: CrashKind,
+): KnownJournalRecord {
+  return { type: RecordType.NodeCrashed, tick: tick(at, [...path, node]), body: { reason } };
 }
-function crashed(
-  state: string,
-  scopePath: string[],
-  ts: number,
-  reason: CrashReason,
-  attempt = 1,
-): NodeEvent {
-  return {
-    runId: R,
-    state,
-    scopePath,
-    status: { phase: "crashed", reason, attempt },
-    timestamp: ts,
-  };
-}
-function journalText(events: NodeEvent[]): string {
-  return events.map((e) => JSON.stringify(e)).join("\n");
+
+function journalText(records: KnownJournalRecord[]): string {
+  return records.map((r) => JSON.stringify(r)).join("\n");
 }
 
 describe("buildPlanView", () => {
@@ -108,7 +103,7 @@ describe("buildPlanView", () => {
   });
 
   test("mid-run on a leaf inside a composite: leaf and its composite ancestor are both active", () => {
-    const text = journalText([begin(), running("Implement", ["Fix"], 1500)]);
+    const text = journalText([start(), opened("Implement", ["Fix"], 1500)]);
     const view = buildPlanView(R, WORKFLOW, text);
 
     const fix = view.root.find((n) => n.id === "Fix")!;
@@ -122,44 +117,49 @@ describe("buildPlanView", () => {
     expect(review.active).toBe(false);
   });
 
-  test("finished successfully (journal ends on EXIT): nothing highlighted, not a crash", () => {
+  test("finished successfully (run-end succeeded): nothing highlighted, not a crash", () => {
     const text = journalText([
-      begin(),
-      running("Implement", ["Fix"], 1500),
-      succeeded("Implement", ["Fix"], 1600, { event: "implemented" }),
-      running("Verify", ["Fix"], 1700),
-      succeeded("Verify", ["Fix"], 1800, { event: "green" }),
-      running("Review", [], 1900),
-      succeeded("Review", [], 2000, { event: "done" }),
-      end({ event: "done" }),
+      start(1000),
+      opened("Implement", ["Fix"], 1500),
+      nodeOk("Implement", ["Fix"], 1600, "implemented"),
+      opened("Verify", ["Fix"], 1700),
+      nodeOk("Verify", ["Fix"], 1800, "green"),
+      opened("Review", [], 1900),
+      nodeOk("Review", [], 2000, "done"),
+      runEnd("succeeded", 3000),
     ]);
     const view = buildPlanView(R, WORKFLOW, text);
 
-    expect(view.current?.state).toBe(EXIT);
+    // The run is over: no dispatch is open, so `current` is null and no
+    // node is active (REQ-8: `current` is where the run IS, not where it
+    // was).
+    expect(view.current).toBeNull();
     expect(view.crash).toBeUndefined();
     for (const node of view.root) {
       expect(node.active).toBe(false);
     }
   });
 
-  test("crashed leaf: crash digest surfaces, crashed leaf is still highlighted", () => {
-    const reason: CrashReason = { kind: "timeout", elapsedMs: 60_000 };
+  test("crashed run: the crash digest surfaces with the reason kind; the closed visit highlights nothing", () => {
     const text = journalText([
-      begin(),
-      running("Implement", ["Fix"], 1500),
-      crashed("Implement", ["Fix"], 1600, reason),
+      start(1000),
+      opened("Implement", ["Fix"], 1500),
+      nodeCrashed("Implement", ["Fix"], 1600, CrashKind.Timeout),
+      runEnd("crashed", 1650),
     ]);
     const view = buildPlanView(R, WORKFLOW, text);
 
-    expect(view.crash).toEqual({ attempt: 1, reason });
+    expect(view.crash).toEqual({ attempt: 1, reason: CrashKind.Timeout });
+    // The visit closed — the crash digest carries the verdict, and the run
+    // is no longer "at" the leaf.
     const implement = view.root
       .find((n) => n.id === "Fix")!
       .children!.find((n) => n.id === "Implement")!;
-    expect(implement.active).toBe(true);
+    expect(implement.active).toBe(false);
   });
 
   test("supervisor overlay passes through untouched when present, absent when not given", () => {
-    const text = journalText([begin(), running("Implement", ["Fix"], 1500)]);
+    const text = journalText([start(), opened("Implement", ["Fix"], 1500)]);
     const withSupervisor = buildPlanView(R, WORKFLOW, text, {
       sessionID: "sess-1",
       status: { type: "busy" },
@@ -172,21 +172,20 @@ describe("buildPlanView", () => {
   });
 
   test("a broken workflow definition (duplicate state id) degrades to workflowError, not a throw — crash/current still computed from the journal", () => {
-    const reason: CrashReason = { kind: "timeout", elapsedMs: 1000 };
     const text = journalText([
-      begin(),
-      running("X", ["A"], 1500),
-      crashed("X", ["A"], 1600, reason),
+      start(),
+      opened("X", ["A"], 1500),
+      nodeCrashed("X", ["A"], 1600, CrashKind.Timeout),
     ]);
     expect(() => buildPlanView(R, DUPLICATE_ID_WORKFLOW, text)).not.toThrow();
     const view = buildPlanView(R, DUPLICATE_ID_WORKFLOW, text);
     expect(view.workflowError).toContain("X");
     expect(view.root).toEqual([]);
-    expect(view.crash).toEqual({ attempt: 1, reason });
+    expect(view.crash).toEqual({ attempt: 1, reason: CrashKind.Timeout });
   });
 
   test("no workflow at all (registry entry has no workflowDir): no graph, darkf-only fields still computed", () => {
-    const text = journalText([begin(), running("Implement", ["Fix"], 1500)]);
+    const text = journalText([start(), opened("Implement", ["Fix"], 1500)]);
     const view = buildPlanView(R, undefined, text);
     expect(view.workflowError).toBeUndefined();
     expect(view.root).toEqual([]);

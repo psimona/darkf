@@ -301,10 +301,25 @@ dispatches:
   Work             17.8s  -> done  kind=claude-code
   Record            0.0s  -> recorded
   Next              0.0s  -> empty
-usage (2 agent dispatches): $0.22, 369441 in (334480 cache-read, 34941 cache-write), 1724 out
+usage (2 agent attempts): $0.22, 369441 in (334480 cached), 1724 out
+
+diagram:
+stateDiagram-v2
+[*] --> Next
+Next : ▸ Next
+Next --> Work : found
+Next --> [*] : empty
+Work : 🤖 Work
+Work --> Record
+Record : ▸ Record
+Record --> Next
+classDef darkfAgent fill:#6d8dfa
+classDef darkfScript fill:#3fae6a
+class Work darkfAgent
+class Next,Record darkfScript
 ```
 
-Two items, two agent dispatches, $0.22. `status`'s `visits` counts distinct
+Two items, two agent attempts, $0.22. `status`'s `visits` counts distinct
 states touched; `report`'s counts actual dispatches — that's why they
 disagree (`{"Next":1,...}` mid-run vs. `{"Next":3,...}` after two full laps
 plus the final empty check).
@@ -390,7 +405,22 @@ dispatches:
   Work             27.1s  -> done
   Record            0.0s  -> recorded
   Next              0.0s  -> empty
-usage (1 agent dispatches): $0.11, 186088 in (170902 cache-read, 15176 cache-write), 1219 out
+usage (1 agent attempt): $0.11, 186088 in (170902 cached), 1219 out
+
+diagram:
+stateDiagram-v2
+[*] --> Next
+Next : ▸ Next
+Next --> Work : found
+Next --> [*] : empty
+Work : 🤖 Work
+Work --> Record
+Record : ▸ Record
+Record --> Next
+classDef darkfAgent fill:#6d8dfa
+classDef darkfScript fill:#3fae6a
+class Work darkfAgent
+class Next,Record darkfScript
 ```
 
 (The two `succeeded` lines aren't a bug in the capture above — one is

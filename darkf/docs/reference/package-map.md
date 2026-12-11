@@ -11,21 +11,28 @@ darkf ships two packages:
   dependency chain:
   - **`core/`** — the shared vocabulary: `types.ts` (every type on this
     site's [Core types](../core-types/) page), `graph.ts`
-    (registry-building and target resolution), `mermaid.ts` (render-only,
-    never parsed back), `journal.ts` (the JSONL event shape). One
+    (registry-building and target resolution), `records.ts` (the journal
+    record registry and its body types), `journal.ts` (the journal
+    reader), `shape.ts` (the workflow's shape and its mapper),
+    `run-fold.ts` (folds a journal into the run's state) and
+    `run-paths.ts` (the one source of every run path). One
     runtime dependency, Zod — `types.ts` uses it for the fixed
     `NodeResult` envelope check; no public type references a schema
     library.
   - **`engine/`** — the interpreter. `run.ts` is the dispatch loop:
     retries, per-attempt timeouts, the `outputType` shape check and
     `validate` hook, usage-limit backoff, cycle-limit and
-    `maxSteps` circuit breakers, unconditional journaling. Depends only
+    `maxSteps` circuit breakers, unconditional journaling — every
+    journal line is written here, once. Depends only
     on `core/`.
   - **`kit/`** — the workflow-authoring library: the two built-in
     `AgentRunner` adapters (`claudeCodeRunner`, `opencodeRunner`), the
-    handoff contract, the Zod adapter for `outputType` shape checks
-    (`validation/zod.ts`), and the run registry/status helpers behind
-    [CLI commands](../cli-commands/). Depends on `core/` and `engine/`.
+    handoff contract, the node functions a node calls (`log`,
+    `checkInArtifact` in `nodes.ts`), the shape renderer
+    (`renderShape` in `render.ts`), the Zod adapter for `outputType`
+    shape checks (`validation/zod.ts`), and the run registry/status
+    helpers behind [CLI commands](../cli-commands/). Depends on `core/`
+    and `engine/`.
   - **`cli/`** — the `darkf` binary itself. Depends on all three.
 - **`darkf-opencode-plugin`** — an experimental OpenCode TUI integration
   (a non-modal panel inside the OpenCode editor: workflow definitions and

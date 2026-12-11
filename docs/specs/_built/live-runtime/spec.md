@@ -99,3 +99,30 @@ is actually asking.
 - **D2 — cadence:** 30s proposed; journal growth is the only cost.
 - **D3 — stall response:** warn only (proposed), or act (kill/crash) — acting
   is explicitly out of scope here.
+
+## Part: `journal`
+
+`docs/specs/journal/` retypes this spec's heartbeat. Its D-25 names the
+change, and its REQ-9 requires this part. This spec keeps the runtime view
+of `status`/`monitor` built on top; `journal` owns the line format the
+view reads.
+
+Rules `journal` changes or supersedes:
+
+- **Heartbeat record.** While a leaf dispatch is open, the engine writes a
+  typed `heartbeat` record every `heartbeatMs` (`journal` REQ-3). The
+  Mechanics (b) phrase "same event shape, same attempt" is superseded:
+  there is no `running` status line after the change, and freshness comes
+  from the record's tick time, not from a `lastHeartbeat` field.
+- **Body.** The `heartbeat` body carries the progress fields
+  `agentStepCount` and `agentIdleMs` (`journal` REQ-3, D-25) — the same
+  fields this feature introduced, now on the typed body.
+- **Fold hazard.** The known hazard in Mechanics (b) is superseded by
+  construction: a `heartbeat` refreshes the open visit and opens no new
+  visit (`journal` REQ-3), so it cannot inflate visit counts, and the
+  fold-side guard this spec demanded is not needed.
+- **Cadence.** `RunOptions.heartbeatMs` stays, default 30 000, 0 disables
+  (`journal` D-25).
+- **Old journals.** The old-journal tolerance criterion ("a journal
+  written before this change folds identically") is superseded: `journal`
+  NG-6 breaks the old layout, with no migration and no fallback.

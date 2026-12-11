@@ -1,24 +1,30 @@
 #!/usr/bin/env bun
 import { randomUUID } from "node:crypto";
-import { closeSync, existsSync, openSync, readdirSync, readFileSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import packageJson from "../../package.json";
 import {
   type AgentRunner,
   buildRegistry,
-  DONE,
   effectiveAgent,
+  foldRun,
+  type HeartbeatBody,
   isComposite,
-  type NodeEvent,
+  journalFilePath,
+  type NodeNudgeBody,
   type NodeResult,
-  parseEventLog,
-  renderActive,
-  renderMermaid,
+  type OutcomeBody,
+  type ParsedJournal,
+  type ParsedRecord,
+  parseJournal,
+  pidFilePath,
+  RecordType,
   type ScriptRunner,
+  toWorkflowShape,
   validateWorkflow,
   type WorkflowDef,
+  type WorkflowStartBody,
   type WorkflowValidationError,
 } from "../core/index.ts";
 import { run, selectRunner } from "../engine/index.ts";
@@ -33,13 +39,11 @@ import {
   type RegistryStatus,
   readEntry,
   readJournalText,
-  readyPath,
   resolveRun,
-  runArtifactsDir,
   SCHEMA_VERSION,
-  workerLogPath,
   writeEntry,
 } from "../kit/registry.ts";
+import { renderShape } from "../kit/render.ts";
 import {
   AGENT_STALL_MS,
   agentStallWarning,
@@ -52,7 +56,9 @@ import {
   type TerminalState,
 } from "../kit/status.ts";
 import { changelogHead } from "./changelog.ts";
+import { readWorkflowSourceState } from "./git-source.ts";
 import { resolveHelp } from "./help.ts";
+import { logProcessLine, processLogTail, teeProcessLog, writePidFile } from "./process-files.ts";
 import {
   describeFailure,
   failingSkills,
@@ -72,7 +78,7 @@ const READY_POLL_MS = 100;
 const MONITOR_SUB_POLL_MS = 500;
 const DEFAULT_MONITOR_WINDOW_S = 30;
 const MESSAGE_MAX_LEN = 2048;
-const WORKER_LOG_TAIL_CHARS = 2000;
+const PROCESS_LOG_TAIL_CHARS = 2000;
 
 interface WorkflowModule {
   workflow: WorkflowDef;
@@ -178,8 +184,11 @@ async function reportCmd(args: string[]): Promise<void> {
   }
   const report = foldReport(journalText);
   const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
-  console.log(`run: ${entry.runId}`);
-  console.log(`message: ${entry.message ?? "(none)"}`);
+  // Identity comes from the journal's `workflow-start` body (REQ-2, REQ-8);
+  // the registry entry only fills what the journal carries no readable
+  // value for — the engine version is a registry-only field.
+  console.log(`run: ${report.runId ?? entry.runId}`);
+  console.log(`message: ${report.message ?? entry.message ?? "(none)"}`);
   if (entry.engineVersion) console.log(`engine: ${entry.engineVersion}`);
   console.log(`span: ${seconds(report.spanMs)}, ${report.dispatches.length} dispatches`);
   const visits = Object.entries(report.visits);
@@ -202,39 +211,25 @@ async function reportCmd(args: string[]): Promise<void> {
     for (const r of new Set(report.crashReasons)) console.log(`  ${r}`);
   }
 
-  const usage = await readUsageSummary(entry.rootDir, entry.runId);
-  if (usage) console.log(usage);
-}
-
-async function readUsageSummary(rootDir: string, runId: string): Promise<string | null> {
-  const dir = join(rootDir, ".darkf", "run", runId, "usage");
-  if (!existsSync(dir)) return null;
-  let cost = 0;
-  let hasCost = false;
-  let input = 0,
-    cacheRead = 0,
-    cacheCreation = 0,
-    output = 0,
-    count = 0;
-  for (const file of readdirSync(dir)) {
-    try {
-      const u = JSON.parse(readFileSync(join(dir, file), "utf8"));
-      count += 1;
-      if (typeof u.costUsd === "number") {
-        cost += u.costUsd;
-        hasCost = true;
-      }
-      input += u.inputTokens ?? 0;
-      cacheRead += u.cacheReadTokens ?? 0;
-      cacheCreation += u.cacheCreationTokens ?? 0;
-      output += u.outputTokens ?? 0;
-    } catch {
-      /* skip unreadable sidecars */
-    }
+  // The summed usage of the run's agent attempts (REQ-16): the fold sums
+  // the `agent-usage` records of the journal — there is no usage file.
+  const usage = report.usage;
+  if (usage.attempts > 0) {
+    const costPart = usage.costUsd !== undefined ? ` $${usage.costUsd.toFixed(2)},` : "";
+    const cachedPart =
+      usage.cachedInputTokens !== undefined ? ` (${usage.cachedInputTokens} cached)` : "";
+    const noun = usage.attempts === 1 ? "agent attempt" : "agent attempts";
+    console.log(
+      `usage (${usage.attempts} ${noun}):${costPart} ${usage.inputTokens} in${cachedPart}, ${usage.outputTokens} out`,
+    );
   }
-  if (count === 0) return null;
-  const costPart = hasCost ? ` $${cost.toFixed(2)},` : "";
-  return `usage (${count} agent dispatches):${costPart} ${input + cacheRead + cacheCreation} in (${cacheRead} cache-read, ${cacheCreation} cache-write), ${output} out`;
+
+  // The flow of the workflow, drawn from the shape the run's own journal
+  // carries — no `workflow.ts` in reach (REQ-4, REQ-8, D-10).
+  if (report.shape) {
+    console.log("\ndiagram:");
+    console.log(renderShape(report.shape));
+  }
 }
 
 function describeValidationError(err: WorkflowValidationError): string {
@@ -533,7 +528,7 @@ function changelogCmd(): void {
 
 async function renderCmd(dir: string): Promise<void> {
   const { workflow } = await loadWorkflow(dir);
-  console.log(renderMermaid(workflow));
+  console.log(renderShape(toWorkflowShape(workflow)));
 }
 
 // The one arg parser `run` and `start` share so the two can't drift: a `<dir>`
@@ -554,9 +549,9 @@ function parseRunArgs(args: string[]): {
 // reset away by the run itself — a consumer repo lost config edits both ways.
 // Scoped to the bare `darkf/` directory — the user/consumer-repo convention
 // for versioned workflow config — never `.darkf` (dot-prefixed), which is
-// darkf's own runtime/run-storage directory (registry, journals, this very
-// `ready`/`worker.log` pair) and is expected to be gitignored entirely, not
-// checked for "config drift."
+// darkf's own runtime/run-storage directory (registry, journals, the runs'
+// process files) and is expected to be gitignored entirely, not checked for
+// "config drift."
 // Fails OPEN (returns null) on anything that isn't a clean, unambiguous
 // "yes, these files are dirty": not a git repo, git not installed, or no
 // `darkf/` directory at all — never blocks a run over something this check
@@ -584,7 +579,25 @@ function inputFor(
 }
 
 async function runCmd(dir: string, message?: string): Promise<void> {
-  const { workflow, input, agentRunner, agentRunners, scriptRunner } = await loadWorkflow(dir);
+  const root = projectRoot();
+  const rootDir = process.cwd();
+  const runId = randomUUID();
+
+  // The process log tees from before the workflow module loads, so even a
+  // crash at load time is on record (D-6); the pid file waits for the load
+  // (D-6) and doubles as the run's own process record (REQ-5).
+  teeProcessLog(rootDir, runId);
+  let loaded: WorkflowModule;
+  try {
+    loaded = await loadWorkflow(dir);
+  } catch (err) {
+    // Bun prints the uncaught error straight to the fd, past the tee —
+    // hand it a tagged line so the log self-documents the failure.
+    logProcessLine(rootDir, runId, "stderr", String(err));
+    throw err;
+  }
+  const { workflow, input, agentRunner, agentRunners, scriptRunner } = loaded;
+  writePidFile(rootDir, runId);
 
   // Pre-generated (rather than left to `run()`'s own default) and written to
   // the registry *before* dispatch starts, mirroring `startCmd`'s own
@@ -592,9 +605,6 @@ async function runCmd(dir: string, message?: string): Promise<void> {
   // run's worker entry, so a live run started via `darkf run` is just as
   // discoverable (e.g. by a visualizer) as one started via `darkf start`,
   // not only visible after the fact via the final `journal:` line below.
-  const runId = randomUUID();
-  const root = projectRoot();
-  const rootDir = process.cwd();
   writeEntry(root, {
     schemaVersion: SCHEMA_VERSION,
     runId,
@@ -610,9 +620,17 @@ async function runCmd(dir: string, message?: string): Promise<void> {
     ...detectSupervisorSignal(),
   });
 
+  // The git state of the workflow source (REQ-2): the commit, whether the
+  // source differs from it, and the remote without its credentials — steps
+  // 1–2 of design.md "Writing the workflow-start record (engine)". The run
+  // folder alone then tells which source a run came from (D-15).
+  const sourceState = readWorkflowSourceState(dir);
+
   const result = await run({
     workflow,
     input: inputFor(message, input),
+    // The run's own message: the workflow-start body carries it (REQ-2).
+    message,
     agentRunner,
     agentRunners,
     scriptRunner,
@@ -622,6 +640,8 @@ async function runCmd(dir: string, message?: string): Promise<void> {
     // from their target repo, and agent runners use rootDir as their cwd.
     rootDir,
     runId,
+    repositoryRemote: sourceState.repositoryRemote,
+    source: { commit: sourceState.commit, dirty: sourceState.dirty },
   });
 
   const finalStatus: RegistryStatus =
@@ -649,13 +669,7 @@ async function runCmd(dir: string, message?: string): Promise<void> {
   if (result.node.phase === "succeeded" || result.node.phase === "failed") {
     console.log("output:", result.node.result.output);
   }
-  console.log(`journal: ${join(rootDir, ".darkf", "run", result.runId, "journal.jsonl")}`);
-
-  const lastState = result.trace.at(-1)?.state;
-  if (lastState) {
-    await mkdir(`${dir}/.darkf`, { recursive: true });
-    await writeFile(`${dir}/.darkf/last-run.mmd`, renderActive(workflow, lastState));
-  }
+  console.log(`journal: ${journalFilePath(rootDir, result.runId)}`);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -690,30 +704,26 @@ async function startCmd(
   const startedAt = Date.now();
   const bootId = currentBootId();
 
-  await mkdir(runArtifactsDir(rootDir, runId), { recursive: true });
-  const workerLogFd = openSync(workerLogPath(rootDir, runId), "w");
-
   const workerArgs = [INDEX_PATH, "__worker", dir, runId];
   if (message !== undefined) workerArgs.push(message);
+  // The worker tees its own stdout and stderr into process/log (D-6), so
+  // the launcher passes no fds — the child's streams stay discarded.
   const child = Bun.spawn([process.execPath, ...workerArgs], {
     detached: true,
-    // stdout stays discarded (never the failure signal this guards
-    // against); stderr goes to worker.log instead of `ignore` — see
-    // docs/specs/_built/registry-lifecycle/spec.md.
-    stdio: ["ignore", "ignore", workerLogFd],
+    stdio: ["ignore", "ignore", "ignore"],
   });
-  closeSync(workerLogFd); // the child keeps its own fd; the parent's copy is done
   child.unref();
   const pid = child.pid;
 
   // Wait for positive evidence the workflow module actually loaded (the
-  // `ready` file `workerCmd` writes), not just "the pid still exists at some
-  // arbitrary moment" — a live pid at +250ms proved nothing about whether the
-  // module import had even finished, let alone succeeded.
+  // `process/pid` file `workerCmd` writes in one atomic step once the load
+  // has finished, D-6), not just "the pid still exists at some arbitrary
+  // moment" — a live pid at +250ms proved nothing about whether the module
+  // import had even finished, let alone succeeded.
   const deadline = Date.now() + READY_TIMEOUT_MS;
   let ready = false;
   for (;;) {
-    if (existsSync(readyPath(rootDir, runId))) {
+    if (existsSync(pidFilePath(rootDir, runId))) {
       ready = true;
       break;
     }
@@ -725,9 +735,7 @@ async function startCmd(
   if (!ready && !isPidAlive(pid)) {
     // Confirmed dead before ever loading the workflow module — the one
     // case `failed-start` exists for. No fake "running" identity printed.
-    const tail = readFileSync(workerLogPath(rootDir, runId), "utf8")
-      .trim()
-      .slice(-WORKER_LOG_TAIL_CHARS);
+    const tail = processLogTail(rootDir, runId, PROCESS_LOG_TAIL_CHARS);
     console.error(
       `darkf start: worker (pid ${pid}) exited during startup, before loading the workflow:\n${tail}`,
     );
@@ -786,14 +794,27 @@ async function startCmd(
 // one durable record — so a registry-update failure is swallowed, not fatal.
 async function workerCmd(dir: string, runId: string, message?: string): Promise<void> {
   const rootDir = process.cwd();
-  const { workflow, input, agentRunner, agentRunners, scriptRunner } = await loadWorkflow(dir);
 
-  // The one piece of positive evidence `startCmd`'s readiness wait is
-  // watching for — written only once the workflow module has actually
-  // loaded (if `loadWorkflow` above throws, this line never runs, and
-  // `startCmd` reports `failed-start` instead of a fake `running`).
-  await mkdir(runArtifactsDir(rootDir, runId), { recursive: true });
-  await writeFile(readyPath(rootDir, runId), "");
+  // The process log tees from the worker's first output, so a crash before
+  // or during the module load is on record for `startCmd`'s failed-start
+  // report (D-6).
+  teeProcessLog(rootDir, runId);
+  let loaded: WorkflowModule;
+  try {
+    loaded = await loadWorkflow(dir);
+  } catch (err) {
+    // Bun prints the uncaught error straight to the fd, past the tee —
+    // hand it a tagged line so the log self-documents the failure.
+    logProcessLine(rootDir, runId, "stderr", String(err));
+    throw err;
+  }
+  const { workflow, input, agentRunner, agentRunners, scriptRunner } = loaded;
+
+  // The ready flag: written in one atomic step only once the workflow
+  // module has actually loaded (D-6) — if `loadWorkflow` above throws, this
+  // line never runs, and `startCmd` reports `failed-start` instead of a
+  // fake `running`.
+  writePidFile(rootDir, runId);
 
   // `startCmd` wrote the entry before this worker loaded the workflow module,
   // so it couldn't know the runner's `kind` yet — merge it in now, best-effort
@@ -807,15 +828,25 @@ async function workerCmd(dir: string, runId: string, message?: string): Promise<
     }
   }
 
+  // The git state of the workflow source (REQ-2), read the same way the
+  // blocking-run path reads it — steps 1–2 of design.md "Writing the
+  // workflow-start record (engine)" — and handed to `run()` for the
+  // `workflow-start` body (D-15).
+  const sourceState = readWorkflowSourceState(dir);
+
   const result = await run({
     workflow,
     input: inputFor(message, input),
+    // The run's own message: the workflow-start body carries it (REQ-2).
+    message,
     agentRunner,
     agentRunners,
     scriptRunner,
     baseDir: resolve(dir, "scripts"),
     rootDir,
     runId,
+    repositoryRemote: sourceState.repositoryRemote,
+    source: { commit: sourceState.commit, dirty: sourceState.dirty },
   });
 
   const status: RegistryStatus =
@@ -914,9 +945,9 @@ function printDigest(entry: RegistryEntry, state: TerminalState, journalText: st
   if (digest.runtimeMs !== null) console.log(`runtime: ${formatMs(digest.runtimeMs)}`);
   if (state === "orphaned") console.log("orphaned: true");
   if (state === "host-died") {
-    const lastTs = parseEventLog(journalText).at(-1)?.timestamp;
+    const lastAt = parseJournal(journalText).records.at(-1)?.tick.at;
     const since =
-      lastTs !== undefined ? ` (last journal event ${new Date(lastTs).toISOString()})` : "";
+      lastAt !== undefined ? ` (last journal event ${new Date(lastAt).toISOString()})` : "";
     console.log(`host-died: true${since}`);
   }
   if (state === "failed-start") {
@@ -957,48 +988,62 @@ async function statusCmd(args: string[]): Promise<number> {
   }
 }
 
-function printTransition(e: NodeEvent, prevTs: number | null, isHeartbeat = false): void {
-  const dwell = prevTs !== null ? ` (dwell ${e.timestamp - prevTs}ms)` : "";
-  const status = e.status;
-  if (isHeartbeat) {
-    // A heartbeat is a liveness pulse on an open dispatch, not a transition —
-    // one compact line, or it drowns the monitor every 30s.
-    const startedAt = status.phase === "running" ? status.startedAt : undefined;
-    const idle = startedAt !== undefined ? e.timestamp - startedAt : 0;
-    let line = `${e.state} still running — ${(idle / 1000).toFixed(0)}s elapsed`;
-    // Agent-level liveness, distinct from the engine-heartbeat idle above —
-    // see docs/specs/_built/agent-liveness/spec.md. Absent for script dispatches or
-    // runners that don't report progress.
-    if (status.phase === "running" && status.agentIdleMs !== undefined) {
-      const agentIdleSec = Math.round(status.agentIdleMs / 1000);
-      line += `, agent step ${status.agentStepCount ?? 0}, idle ${agentIdleSec}s`;
-      if (status.agentIdleMs > AGENT_STALL_MS) line += " — warn: agent stall suspected";
+/**
+ * One journal record, printed as the monitor's live line. Lifecycle records
+ * print their transition; a `heartbeat` or `wait-marker` is a liveness pulse
+ * on an open dispatch, not a transition — one compact line, or it drowns the
+ * monitor every 30s. The rest (workflow-start, run-end, log, handoff,
+ * agent-usage, artifacts, record-rejected, raw envelopes) print through the
+ * digest lines and the terminal verdict below, never as their own line.
+ */
+function printRecord(record: ParsedRecord, prevAt: number | null, visitStartedAt?: number): void {
+  const state = record.tick.path.at(-1);
+  if (state === undefined) return; // run-level records carry no node to name
+  const dwell = prevAt !== null ? ` (dwell ${record.tick.at - prevAt}ms)` : "";
+  switch (record.type) {
+    case RecordType.NodeStarted:
+      console.log(`${state} running attempt=${record.tick.attempt}${dwell}`);
+      return;
+    case RecordType.NodeSucceeded: {
+      const event = (record.body as OutcomeBody | undefined)?.event;
+      console.log(`${state} succeeded${event !== undefined ? ` event=${event}` : ""}${dwell}`);
+      return;
     }
-    console.log(line);
-    return;
-  }
-  let line = `${e.state} ${status.phase}`;
-  if (status.phase === "running") line += ` attempt=${status.attempt}`;
-  else if (status.phase === "succeeded" && status.result?.event)
-    line += ` event=${status.result.event}`;
-  console.log(`${line}${dwell}`);
-}
-
-/** A `running` event whose dispatch is already open is a heartbeat, not a
- *  transition: same state+attempt seen running in the previous event window. */
-function isHeartbeatEvent(events: NodeEvent[], index: number): boolean {
-  const e = events[index]!;
-  if (e.state === DONE || e.status.phase !== "running") return false;
-  for (let i = index - 1; i >= 0; i--) {
-    const prev = events[i]!;
-    if (
-      prev.state === e.state &&
-      (prev.scopePath ?? []).join(">") === (e.scopePath ?? []).join(">")
-    ) {
-      return prev.status.phase === "running" && prev.status.attempt === e.status.attempt;
+    case RecordType.NodeFailed:
+      console.log(`${state} failed${dwell}`);
+      return;
+    case RecordType.NodeCrashed:
+      console.log(`${state} crashed${dwell}`);
+      return;
+    case RecordType.NodeNudge: {
+      const reason = (record.body as NodeNudgeBody | undefined)?.reason;
+      console.log(
+        `${state} nudge — re-entering attempt ${record.tick.attempt} (${reason ?? "unknown"})${dwell}`,
+      );
+      return;
     }
+    case RecordType.Heartbeat:
+    case RecordType.WaitMarker: {
+      // Agent-level liveness, distinct from the engine-heartbeat idle above —
+      // see docs/specs/_built/agent-liveness/spec.md. Absent for script
+      // dispatches or runners that don't report progress; a wait marker
+      // carries no progress body at all.
+      const startedAt = visitStartedAt ?? record.tick.at;
+      const elapsed = record.tick.at - startedAt;
+      let line = `${state} still running — ${(elapsed / 1000).toFixed(0)}s elapsed`;
+      const body =
+        record.type === RecordType.Heartbeat ? (record.body as HeartbeatBody) : undefined;
+      if (typeof body?.agentIdleMs === "number") {
+        const agentIdleSec = Math.round(body.agentIdleMs / 1000);
+        line += `, agent step ${body.agentStepCount ?? 0}, idle ${agentIdleSec}s`;
+        if (body.agentIdleMs > AGENT_STALL_MS) line += " — warn: agent stall suspected";
+      }
+      console.log(line);
+      return;
+    }
+    default:
+      return;
   }
-  return false;
 }
 
 // Dwell hint (P2): flag an open dispatch whose elapsed time exceeds 3× the
@@ -1006,37 +1051,26 @@ function isHeartbeatEvent(events: NodeEvent[], index: number): boolean {
 // cue to inspect or `steer`, printed once per visit. An unattended run: a
 // GREEN agent thrashed for 35 minutes before anyone looked; a hint at
 // minute 10 would have surfaced it. Purely advisory — never exits.
-function dwellHint(events: NodeEvent[], runId: string, hinted: Set<string>): void {
-  const durations: Record<string, number[]> = {};
-  let open: { state: string; startedAt: number } | null = null;
-  for (const e of events) {
-    if (e.state === DONE) continue;
-    const phase = e.status.phase;
-    if (phase === "running") {
-      if (open === null || open.state !== e.state) {
-        open = { state: e.state, startedAt: e.status.startedAt ?? e.timestamp };
-      }
-      continue;
-    }
-    if ((phase === "succeeded" || phase === "crashed") && open && open.state === e.state) {
-      durations[e.state] ??= [];
-      durations[e.state]!.push(Math.max(0, e.timestamp - open.startedAt));
-      open = null;
-    }
+function dwellHint(parsed: ParsedJournal, runId: string, hinted: Set<string>): void {
+  const run = foldRun(parsed);
+  const open = run.current;
+  if (open === null) return;
+  const leaf = open.path.at(-1) ?? "";
+  const durations: number[] = [];
+  for (const visit of run.visits) {
+    if ((visit.path.at(-1) ?? "") === leaf) durations.push(visit.durationMs);
   }
-  if (!open) return;
-  const ds = durations[open.state] ?? [];
-  if (ds.length === 0) return;
-  const sorted = [...ds].sort((a, b) => a - b);
+  if (durations.length === 0) return;
+  const sorted = [...durations].sort((a, b) => a - b);
   const median = sorted[Math.floor(sorted.length / 2)]!;
   const dwell = Date.now() - open.startedAt;
   const threshold = Math.max(median * 3, 120_000);
-  const key = `${open.state}:${open.startedAt}`;
+  const key = `${leaf}:${open.startedAt}`;
   if (dwell > threshold && !hinted.has(key)) {
     hinted.add(key);
     const mins = (ms: number) => Math.round(ms / 60_000);
     console.log(
-      `hint: ${open.state} running ${mins(dwell)}m (median ${mins(median)}m) — inspect with darkf recent/status, or nudge: darkf steer ${runId} "<message>"`,
+      `hint: ${leaf} running ${mins(dwell)}m (median ${mins(median)}m) — inspect with darkf recent/status, or nudge: darkf steer ${runId} "<message>"`,
     );
   }
 }
@@ -1048,27 +1082,45 @@ async function monitorRun(entry: RegistryEntry, windowSec: number, once: boolean
   const hinted = new Set<string>();
   let lastLimitProbe = 0;
 
-  // Open the window: if the begin marker is already there, print it once as
-  // context (not a transition) and tail only lines added from this point on.
+  // Open the window: if the run's own start line is already there, print it
+  // once as context (not a transition) and tail only records added from this
+  // point on.
   let text = readJournalText(journalPath);
-  let events = parseEventLog(text);
-  const begin = events[0];
-  if (begin && begin.state === DONE && begin.status.phase === "succeeded") {
-    console.log(`started with: ${JSON.stringify(begin.status.result)}`);
-  }
-  let lastSeen = events.length;
-  let lastTs = events.at(-1)?.timestamp ?? null;
+  let parsed = parseJournal(text);
+  const begin = parsed.records[0];
+  const beginMessage =
+    begin?.type === RecordType.WorkflowStart
+      ? (begin.body as WorkflowStartBody | undefined)?.message
+      : undefined;
+  if (beginMessage !== undefined) console.log(`started with: ${JSON.stringify(beginMessage)}`);
+  let lastSeen = parsed.records.length;
+  let lastAt = parsed.records.at(-1)?.tick.at ?? null;
 
   for (;;) {
     text = readJournalText(journalPath);
-    events = parseEventLog(text);
-    for (let i = lastSeen; i < events.length; i++) {
-      const e = events[i]!;
-      printTransition(e, lastTs, isHeartbeatEvent(events, i));
-      lastTs = e.timestamp;
+    parsed = parseJournal(text);
+    // The open visit per node path, walked from the top each poll: a
+    // heartbeat's compact line needs the visit's own start to measure
+    // elapsed time against.
+    const openStarts = new Map<string, number>();
+    for (let i = 0; i < parsed.records.length; i++) {
+      const record = parsed.records[i]!;
+      const key = record.tick.path.join(">");
+      if (record.type === RecordType.NodeStarted) openStarts.set(key, record.tick.at);
+      else if (
+        record.type === RecordType.NodeSucceeded ||
+        record.type === RecordType.NodeFailed ||
+        record.type === RecordType.NodeCrashed
+      ) {
+        openStarts.delete(key);
+      }
+      if (i >= lastSeen) {
+        printRecord(record, lastAt, openStarts.get(key));
+        lastAt = record.tick.at;
+      }
     }
-    lastSeen = events.length;
-    dwellHint(events, entry.runId, hinted);
+    lastSeen = parsed.records.length;
+    dwellHint(parsed, entry.runId, hinted);
 
     // Usage-limit wait (docs/specs/_built/usage-limit-backoff/spec.md): re-render
     // the wait line when the probe advances, so a monitored wait shows the
@@ -1082,9 +1134,9 @@ async function monitorRun(entry: RegistryEntry, windowSec: number, once: boolean
       lastLimitProbe = backoff.probe;
     }
 
-    // Re-check liveness every sub-poll: the journal's last line is authoritative
-    // for succeeded/crashed, and a dead PID with no terminal marker is
-    // orphaned/host-died.
+    // Re-check liveness every sub-poll: the journal's last record is
+    // authoritative for succeeded/crashed, and a dead PID with no terminal
+    // record is orphaned/host-died.
     const state = classifyTerminal(text, isPidAlive(pid), {
       cachedStatus: entry.status,
       hostDied: hostDiedSince(entry),
@@ -1106,9 +1158,11 @@ async function monitorRun(entry: RegistryEntry, windowSec: number, once: boolean
       return 1;
     }
     if (state === "host-died") {
-      const lastTs = parseEventLog(text).at(-1)?.timestamp;
+      const lastRecordAt = parseJournal(text).records.at(-1)?.tick.at;
       const since =
-        lastTs !== undefined ? ` (last journal event ${new Date(lastTs).toISOString()})` : "";
+        lastRecordAt !== undefined
+          ? ` (last journal event ${new Date(lastRecordAt).toISOString()})`
+          : "";
       console.log(`host-died: true${since}`);
       return 4;
     }
@@ -1173,9 +1227,11 @@ async function monitorCmd(args: string[]): Promise<number> {
         hostDied: hostDiedSince(res.entry),
       });
       if (state === "host-died") {
-        const lastTs = parseEventLog(journalText).at(-1)?.timestamp;
+        const lastRecordAt = parseJournal(journalText).records.at(-1)?.tick.at;
         const since =
-          lastTs !== undefined ? ` (last journal event ${new Date(lastTs).toISOString()})` : "";
+          lastRecordAt !== undefined
+            ? ` (last journal event ${new Date(lastRecordAt).toISOString()})`
+            : "";
         console.log(`host-died: true${since}`);
         return 4;
       }

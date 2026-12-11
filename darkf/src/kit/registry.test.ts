@@ -2,7 +2,13 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type CrashReason, EXIT, FAILED, type NodeEvent, type NodeResult } from "../core/index.ts";
+import {
+  CrashKind,
+  type KnownJournalRecord,
+  RecordType,
+  type WorkflowTick,
+} from "../core/index.ts";
+
 import {
   detectSupervisorSignal,
   isPidAlive,
@@ -53,70 +59,69 @@ function makeEntry(
   };
 }
 
+// Typed journal fixtures: the record shapes the engine writes since the
+// journal feature (docs/specs/journal). Journals written before it have no
+// reader anymore (NG-6: the old layout breaks, with no fallback).
 const R = "run-id";
-function begin(seed: NodeResult = {}): NodeEvent {
+
+function tick(at: number, path: string[]): WorkflowTick {
+  return { at, path, step: 1, attempt: 1 };
+}
+
+function start(at = 1000): KnownJournalRecord {
   return {
-    runId: R,
-    state: EXIT,
-    scopePath: [],
-    status: { phase: "succeeded", result: seed },
-    timestamp: 1000,
+    type: RecordType.WorkflowStart,
+    tick: { at, path: [], step: 0, attempt: 0 },
+    body: {
+      formatVersion: 1,
+      runId: R,
+      pid: 4242,
+      source: { dirty: false },
+      shape: { start: "S", nodes: [{ id: "S", title: "S", kind: "script", transitions: [] }] },
+    },
   };
 }
-function end(final: NodeResult = {}): NodeEvent {
+
+function opened(node: string, at: number): KnownJournalRecord {
+  return { type: RecordType.NodeStarted, tick: tick(at, [node]), body: {} };
+}
+
+function nodeOk(node: string, at: number, event?: string): KnownJournalRecord {
   return {
-    runId: R,
-    state: EXIT,
-    scopePath: [],
-    status: { phase: "succeeded", result: final },
-    timestamp: 3000,
+    type: RecordType.NodeSucceeded,
+    tick: tick(at, [node]),
+    body: { ...(event !== undefined ? { event } : {}) },
   };
 }
-function running(state: string, ts: number, attempt = 1): NodeEvent {
+
+function nodeCrashed(node: string, at: number, reason: CrashKind): KnownJournalRecord {
+  return { type: RecordType.NodeCrashed, tick: tick(at, [node]), body: { reason } };
+}
+
+function endRun(outcome: "succeeded" | "failed" | "crashed", at = 3000): KnownJournalRecord {
   return {
-    runId: R,
-    state,
-    scopePath: [],
-    status: { phase: "running", attempt, startedAt: ts, lastHeartbeat: ts },
-    timestamp: ts,
+    type: RecordType.RunEnd,
+    tick: { at, path: [], step: 0, attempt: 0 },
+    body: { outcome },
   };
 }
-function succeeded(state: string, ts: number, result: NodeResult = {}): NodeEvent {
-  return { runId: R, state, scopePath: [], status: { phase: "succeeded", result }, timestamp: ts };
+
+function journal(records: KnownJournalRecord[]): string {
+  return records.map((r) => JSON.stringify(r)).join("\n") + (records.length ? "\n" : "");
 }
-function failedEnd(result: NodeResult = {}): NodeEvent {
-  return {
-    runId: R,
-    state: FAILED,
-    scopePath: [],
-    status: { phase: "failed", result },
-    timestamp: 3000,
-  };
-}
-function crashed(state: string, ts: number, reason: CrashReason, attempt = 1): NodeEvent {
-  return {
-    runId: R,
-    state,
-    scopePath: [],
-    status: { phase: "crashed", reason, attempt },
-    timestamp: ts,
-  };
-}
-function writeJournal(rootDir: string, runId: string, events: NodeEvent[]): string {
-  const dir = join(rootDir, ".darkf", "run", runId);
+
+function writeJournal(rootDir: string, runId: string, records: KnownJournalRecord[]): string {
+  const dir = join(rootDir, ".darkf", "run", runId, "record");
   mkdirSync(dir, { recursive: true });
   const path = join(dir, "journal.jsonl");
-  writeFileSync(
-    path,
-    events.map((e) => JSON.stringify(e)).join("\n") + (events.length ? "\n" : ""),
-  );
+  writeFileSync(path, journal(records));
   return path;
 }
 // entry + journal wired together under one scenario root
 function seeded(
   runId: string,
   pid: number,
-  events: NodeEvent[],
+  records: KnownJournalRecord[],
   overrides?: Partial<RegistryEntry>,
 ): {
   root: string;
@@ -126,7 +131,7 @@ function seeded(
   const rootDir = join(root, "wf");
   const entry = makeEntry(runId, pid, rootDir, overrides);
   writeEntry(root, entry);
-  writeJournal(rootDir, runId, events);
+  writeJournal(rootDir, runId, records);
   return { root, entry };
 }
 
@@ -214,29 +219,33 @@ test("isPidAlive is true for a live pid and false for a dead one", () => {
   expect(isPidAlive(deadPid)).toBe(false);
 });
 
-function journal(events: NodeEvent[]): string {
-  return events.map((e) => JSON.stringify(e)).join("\n") + (events.length ? "\n" : "");
-}
-
-test("journalTerminal reads the last line: EXIT-succeeded, crashed, else undefined", () => {
-  expect(journalTerminal(journal([end({ output: "done" })]))).toBe("succeeded");
+test("journalTerminal reads the run-end outcome: succeeded, failed, crashed, else undefined", () => {
+  expect(journalTerminal(journal([endRun("succeeded")]))).toBe("succeeded");
   expect(
     journalTerminal(
-      journal([begin(), crashed("Solo", 2000, { kind: "no-transition", state: "Solo" })]),
+      journal([start(), opened("Solo", 2000), nodeCrashed("Solo", 2600, CrashKind.NoTransition)]),
     ),
   ).toBe("crashed");
-  expect(journalTerminal(journal([begin(), running("Solo", 2000)]))).toBeUndefined();
+  expect(journalTerminal(journal([start(), opened("Solo", 2000)]))).toBeUndefined();
   expect(journalTerminal("")).toBeUndefined();
-  // A journal whose last line is an EXIT-succeeded marker reads as succeeded —
-  // position, not a field, is what the spec keys off. (A run that only ever
-  // wrote its begin marker therefore reads "succeeded" here; the orphan test
-  // below avoids that degenerate shape by killing after the journal has grown.)
-  expect(journalTerminal(journal([begin()]))).toBe("succeeded");
+  // The outcome travels in the `run-end` body (D-24), so a journal without
+  // one has no terminal outcome — even with its workflow-start record
+  // present. (The legacy wire graded a run off a bare begin marker; the
+  // orphan test below avoids that degenerate shape by killing after the
+  // journal has grown.)
+  expect(journalTerminal(journal([start()]))).toBeUndefined();
 });
 
-test("journalTerminal reads a FAILED-tagged last line as failed, not crashed", () => {
+test("journalTerminal reads a run-end failed outcome as failed, not crashed", () => {
   expect(
-    journalTerminal(journal([begin(), succeeded("RunFailure", 2000), failedEnd({ output: "x" })])),
+    journalTerminal(
+      journal([
+        start(),
+        opened("RunFailure", 2000),
+        nodeOk("RunFailure", 2500, "gave_up"),
+        endRun("failed"),
+      ]),
+    ),
   ).toBe("failed");
 });
 
@@ -253,40 +262,43 @@ test("case 1: no registry dir / empty -> nothing to monitor", () => {
 });
 
 test("case 2: --run given, no matching entry -> no such run", () => {
-  const { root } = seeded("a", livePid, [begin(), running("S", 2000)]);
+  const { root } = seeded("a", livePid, [start(), opened("S", 2000)]);
   expect(resolveRun(root, "missing")).toEqual({ kind: "noSuchRun" });
 });
 
 test("case 3: --run matches and is already terminal -> short-circuit (even with a dead PID)", () => {
   const ok = seeded("ok", deadPid, [
-    begin(),
-    succeeded("S", 2500, { output: "x" }),
-    end({ output: "x" }),
+    start(),
+    opened("S", 2500),
+    nodeOk("S", 2500),
+    endRun("succeeded"),
   ]);
   expect(resolveRun(ok.root, "ok").kind).toBe("terminal");
   const okRes = resolveRun(ok.root, "ok");
   if (okRes.kind === "terminal") expect(okRes.outcome).toBe("succeeded");
 
   const bad = seeded("bad", deadPid, [
-    begin(),
-    crashed("S", 2500, { kind: "runner-error", error: "boom" }),
+    start(),
+    opened("S", 2500),
+    nodeCrashed("S", 2500, CrashKind.RunnerError),
   ]);
   const badRes = resolveRun(bad.root, "bad");
   expect(badRes.kind).toBe("terminal");
   if (badRes.kind === "terminal") expect(badRes.outcome).toBe("crashed");
 
   const failed = seeded("failed-run", deadPid, [
-    begin(),
-    succeeded("RunFailure", 2500, { output: "x" }),
-    failedEnd({ output: "x" }),
+    start(),
+    opened("RunFailure", 2500),
+    nodeOk("RunFailure", 2500),
+    endRun("failed"),
   ]);
   const failedRes = resolveRun(failed.root, "failed-run");
   expect(failedRes.kind).toBe("terminal");
   if (failedRes.kind === "terminal") expect(failedRes.outcome).toBe("failed");
 });
 
-test("case 4: --run, cached running, dead PID, journal not EXIT-succeeded -> orphaned", () => {
-  const { root } = seeded("orphan", deadPid, [begin(), running("S", 2000)]);
+test("case 4: --run, cached running, dead PID, journal has no run-end -> orphaned", () => {
+  const { root } = seeded("orphan", deadPid, [start(), opened("S", 2000)]);
   expect(resolveRun(root, "orphan")).toEqual({
     kind: "orphaned",
     entry: expect.anything(),
@@ -304,27 +316,33 @@ test("case 5: no --run, entries exist but none running -> nothing, mentioning mo
 });
 
 test("case 6: no --run, exactly one cached running with a live PID -> resolve to it", () => {
-  const { root, entry } = seeded("live", livePid, [begin(), running("S", 2000)]);
+  const { root, entry } = seeded("live", livePid, [start(), opened("S", 2000)]);
   const res = resolveRun(root);
   expect(res.kind).toBe("resolved");
   if (res.kind === "resolved") expect(res.entry.runId).toBe(entry.runId);
 });
 
 test("case 7: no --run, one cached running, dead PID -> journal decides (succeeded / crashed / orphaned)", () => {
-  const ok = seeded("ok", deadPid, [begin(), succeeded("S", 2500, {}), end({})]);
+  const ok = seeded("ok", deadPid, [
+    start(),
+    opened("S", 2500),
+    nodeOk("S", 2500),
+    endRun("succeeded"),
+  ]);
   const okRes = resolveRun(ok.root);
   expect(okRes.kind).toBe("terminal");
   if (okRes.kind === "terminal") expect(okRes.outcome).toBe("succeeded");
 
   const bad = seeded("bad", deadPid, [
-    begin(),
-    crashed("S", 2500, { kind: "no-transition", state: "S" }),
+    start(),
+    opened("S", 2500),
+    nodeCrashed("S", 2500, CrashKind.NoTransition),
   ]);
   const badRes = resolveRun(bad.root);
   expect(badRes.kind).toBe("terminal");
   if (badRes.kind === "terminal") expect(badRes.outcome).toBe("crashed");
 
-  const gone = seeded("gone", deadPid, [begin(), running("S", 2000)]);
+  const gone = seeded("gone", deadPid, [start(), opened("S", 2000)]);
   expect(resolveRun(gone.root).kind).toBe("orphaned");
 });
 
@@ -343,7 +361,7 @@ test("case 9: no --run, 2+ cached running, only one live -> resolve to the live 
   const root = freshRoot();
   writeEntry(root, makeEntry("dead-one", deadPid, "/d"));
   writeEntry(root, makeEntry("live-one", livePid, "/l"));
-  writeJournal(join(root, "/l"), "live-one", [begin(), running("S", 2000)]);
+  writeJournal(join(root, "/l"), "live-one", [start(), opened("S", 2000)]);
   const orig = console.warn;
   let warned = "";
   console.warn = (msg: string) => {
@@ -372,7 +390,9 @@ test("no --run, 2+ cached running, none live -> ambiguous (refuse to guess betwe
 
 test("journalPathFor points at the run's journal under its rootDir", () => {
   const entry = makeEntry("r1", livePid, "/root");
-  expect(journalPathFor(entry)).toBe(join("/root", ".darkf", "run", "r1", "journal.jsonl"));
+  expect(journalPathFor(entry)).toBe(
+    join("/root", ".darkf", "run", "r1", "record", "journal.jsonl"),
+  );
 });
 
 test("detectSupervisorSignal matches CLAUDE_CODE_SESSION_ID, else leaves both fields unset", () => {

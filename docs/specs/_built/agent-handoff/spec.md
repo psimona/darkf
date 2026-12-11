@@ -210,3 +210,36 @@ other runner's return value already gets.
   default of 1000, and equally true for any caller-supplied `maxSteps`: a
   caller who raises it past 9999 inherits the same accepted trade-off, not a
   new one.
+
+## Part: `journal`
+
+`docs/specs/journal/` moves this spec's file rule. Its D-22 names the
+change, and its REQ-9 requires this part. This spec keeps ownership of the
+handoff contract itself: the file is still a `NodeResult`, verbatim, and
+`readHandoff` still parses and nothing more.
+
+Rules `journal` changes or supersedes:
+
+- **Path convention.** The handoff file moves from
+  `.darkf/run/<runId>/handoff/` to `.darkf/run/<runId>/record/handoff/`
+  (`journal` REQ-5, REQ-15). The path comes from the one run-paths source,
+  not from each call site (`journal` D-19). `handoffPath` keeps its role
+  and its callers; it delegates to that source.
+- **File name.** The name gains the attempt:
+  `<step, 5 digits>-<nodeId>.<attempt>.json` (`journal` D-8, D-22). This
+  supersedes the 4-digit padding above and the accepted limit in
+  Non-goals: the padding is now 5 digits, and the name is unique per
+  attempt.
+- **Retry overwrite.** "Attempt 2 overwrites attempt 1's file" is
+  superseded. Each attempt writes its own file under its own name
+  (`journal` D-8). The per-harness duty to stop a dead attempt from
+  writing to the path later stays, unchanged.
+- **Script nodes.** "Script nodes never need it — they're in-process
+  function calls" is superseded. A script node now writes its handoff file
+  through the engine's script handoff writer, and the engine journals a
+  `handoff` record with the file's `FileRef` (`journal` REQ-15, D-22). An
+  agent still writes its own file, and the engine still reads and hashes it.
+- **`DispatchInfo`.** `step` and `rootDir` stay. `DispatchInfo` also gains
+  `dirs` (`handoff`, `artifacts`, `workspace`), filled by the engine from
+  the run-paths source (`journal` D-19). A runner reads the handoff folder
+  from `dirs`, not from a hand-built path.

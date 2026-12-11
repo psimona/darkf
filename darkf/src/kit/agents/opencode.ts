@@ -5,6 +5,7 @@ import {
   AgentFailure,
   type AgentProgress,
   type AgentRunner,
+  type AgentUsageBody,
   type DispatchInfo,
   type NodeResult,
 } from "../../core/index.ts";
@@ -25,6 +26,9 @@ export interface StepFinishScan {
   reason?: string;
   sessionId?: string;
   stepCount: number;
+  /** The dispatch's usage, summed over the step-finish events (REQ-16).
+   *  Undefined when no step-finish part carried readable token counts. */
+  usage?: AgentUsageBody;
 }
 
 // opencode's `--format json` is NDJSON (one event object per line). The
@@ -51,23 +55,92 @@ export function scanStepFinish(stdout: string): StepFinishScan {
   let reason: string | undefined;
   let sessionId: string | undefined;
   let stepCount = 0;
+  let usage: AgentUsageBody | undefined;
   for (const line of stdout.split("\n")) {
     if (!line.trim()) continue;
     try {
       const event = JSON.parse(line) as {
         type?: string;
-        part?: { reason?: string; sessionID?: string };
+        part?: unknown;
       };
       if (event.type === "step_finish") {
         stepCount++;
-        if (event.part?.reason) reason = event.part.reason;
-        if (event.part?.sessionID) sessionId = event.part.sessionID;
+        const part = event.part as { reason?: string; sessionID?: string } | undefined;
+        if (part?.reason) reason = part.reason;
+        if (part?.sessionID) sessionId = part.sessionID;
+        usage = addUsage(usage, stepUsageOf(part));
       }
     } catch {
       // ignore: not every line is guaranteed parseable
     }
   }
-  return { reason, sessionId, stepCount };
+  return { reason, sessionId, stepCount, usage };
+}
+
+// Agent usage (docs/specs/journal/design.md, "Agent usage (kit runners and
+// engine)", REQ-16): each step-finish part carries the usage of ONE
+// assistant message — `tokens` (input, output, reasoning, cache read and
+// write) and `cost`, per its `messageID` (opencode SDK `StepFinishPart`,
+// read from the installed 2.4.5 types) — so the dispatch's usage is the
+// sum over its step-finish events. The runner reports the total in
+// `NodeResult.usage` and writes no usage file: the design deletes
+// `usagePath`, and the engine journals one `agent-usage` record per
+// attempt from the report (REQ-16). Reasoning tokens already ride inside
+// `output` (the 2.3.0 capture shows output 106 against reasoning 93), so
+// they add nothing of their own. Cached input is cache read + cache write,
+// the same two counts the Claude Code envelope reports.
+
+/** A token count or a cost: a finite number, or nothing. */
+function finite(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+/** The usage one step-finish part reports, or nothing when it reports no
+ *  readable token counts — the same fill rule the engine's usage reader
+ *  applies to a reported `NodeResult.usage`. */
+function stepUsageOf(part: unknown): AgentUsageBody | undefined {
+  if (typeof part !== "object" || part === null) return undefined;
+  const tokens = (part as { tokens?: unknown }).tokens;
+  if (typeof tokens !== "object" || tokens === null) return undefined;
+  const t = tokens as {
+    input?: unknown;
+    output?: unknown;
+    cache?: { read?: unknown; write?: unknown };
+  };
+  const inputTokens = finite(t.input);
+  const outputTokens = finite(t.output);
+  if (inputTokens === undefined || outputTokens === undefined) return undefined;
+  const read = finite(t.cache?.read);
+  const write = finite(t.cache?.write);
+  const cost = finite((part as { cost?: unknown }).cost);
+  return {
+    inputTokens,
+    outputTokens,
+    ...(read !== undefined || write !== undefined
+      ? { cachedInputTokens: (read ?? 0) + (write ?? 0) }
+      : {}),
+    ...(cost !== undefined ? { costUsd: cost } : {}),
+  };
+}
+
+/** The attempt total: the field-wise sum of every step that reported
+ *  usage. A field rides only when at least one step reported it. */
+function addUsage(
+  total: AgentUsageBody | undefined,
+  step: AgentUsageBody | undefined,
+): AgentUsageBody | undefined {
+  if (step === undefined) return total;
+  if (total === undefined) return step;
+  return {
+    inputTokens: total.inputTokens + step.inputTokens,
+    outputTokens: total.outputTokens + step.outputTokens,
+    ...(total.cachedInputTokens !== undefined || step.cachedInputTokens !== undefined
+      ? { cachedInputTokens: (total.cachedInputTokens ?? 0) + (step.cachedInputTokens ?? 0) }
+      : {}),
+    ...(total.costUsd !== undefined || step.costUsd !== undefined
+      ? { costUsd: (total.costUsd ?? 0) + (step.costUsd ?? 0) }
+      : {}),
+  };
 }
 
 // Agent-liveness (docs/specs/_built/agent-liveness/spec.md): a stalled LLM backend
@@ -262,7 +335,7 @@ export const opencodeRunner: AgentRunner = {
       .map((model) => ({ model, message: `model "${model}" is not in \`opencode models\`` }));
   },
   async run(id, def, handoff, info: DispatchInfo, onProgress?: (p: AgentProgress) => void) {
-    const path = handoffPath(info.rootDir, info.runId, info.step, id);
+    const path = handoffPath(info.rootDir, info.runId, info.step, id, info.attempt);
     await mkdir(dirname(path), { recursive: true });
 
     const agentConfig = def.agent ?? {};
@@ -455,6 +528,12 @@ export const opencodeRunner: AgentRunner = {
       if (scan.stepCount > 0 && raw !== null && typeof raw === "object" && !Array.isArray(raw)) {
         const result = raw as Record<string, unknown>;
         if (result.agentSessionId === undefined) result.agentSessionId = scan.sessionId;
+        // Agent usage (REQ-16): the steps' summed usage rides the result —
+        // the engine journals it and strips the field before the result
+        // becomes the next node's handoff. The runner measures the
+        // dispatch; the handoff contract keeps agents from writing this
+        // field, and the runner's report wins regardless.
+        if (scan.usage !== undefined) result.usage = scan.usage;
       }
       return raw as NodeResult;
     } catch (e) {

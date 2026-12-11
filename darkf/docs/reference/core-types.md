@@ -11,6 +11,7 @@ export interface NodeResult {
   event?: string;
   output?: unknown;
   agentSessionId?: string;
+  usage?: AgentUsageBody; // one agent attempt's tokens/cost (REQ-16) — the engine journals it
 }
 
 export const EXIT = "[*]" as const;
@@ -21,6 +22,7 @@ export interface AgentStateDef {
   agent?: Record<string, unknown>;
   runner?: string; // key into the workflow's `agentRunners`; absent: the default `agentRunner`
   outputType?: OutputSchema; // checks result.output, before `validate` runs; required by validateWorkflow — an agent leaf without a usable one is rejected (missing-output-type)
+  title?: string; // display title for the journal's workflow shape; default: the state's id
   on?: Record<string, string>;
   next?: string;
   retries?: number;
@@ -37,6 +39,7 @@ export interface OutputSchema {
 export interface ScriptStateDef {
   type: "script";
   file: string;
+  title?: string; // display title for the journal's workflow shape; default: the state's id
   on?: Record<string, string>;
   next?: string;
   retries?: number;
@@ -47,6 +50,7 @@ export interface ScriptStateDef {
 }
 
 export interface CompositeStateDef {
+  title?: string; // display title for the journal's workflow shape; default: the state's id
   initial: string;
   states: Record<string, StateDef>;
   maxCycles?: number;
@@ -69,6 +73,13 @@ export interface DispatchInfo {
   previousFailure?: CrashReason;
   step: number;
   rootDir: string;
+  dirs: DispatchDirs; // the run's handoff, artifacts and workspace folders (D-19)
+}
+
+export interface DispatchDirs {
+  handoff: string; // this visit's handoff folder (REQ-15)
+  artifacts: string; // the check-in folder (REQ-7)
+  workspace: string; // the workflow's working files — the engine never reads it (D-18)
 }
 
 export type AgentRunnerKind = "claude-code" | "opencode" | (string & {});
@@ -126,14 +137,6 @@ export interface StepTrace {
   timestamp: number;
 }
 
-export interface NodeEvent {
-  runId: string;
-  state: string;
-  scopePath: string[];
-  status: NodeStatus;
-  timestamp: number;
-}
-
 export interface RunResult {
   runId: string;
   trace: StepTrace[];
@@ -154,9 +157,11 @@ exports them, and `run()` takes them as `RunOptions.agentRunner` (the
 default) and `RunOptions.agentRunners?: Record<string, AgentRunner>` (the
 ones a state selects by name). `RunOptions` belongs to `engine`.
 
-`NodeEvent` is the journal's own line shape — see [Journal](../../concepts/journal/).
-`StepTrace` is narrower: one entry per succeeded leaf dispatch, used
-for routing and debugging rather than the full transition history.
+`RunOptions.onEvent` carries the typed journal record of every line
+(docs/specs/journal, REQ-1). The journal's own line shape is described
+in [Journal](../../concepts/journal/). `StepTrace` is narrower: one
+entry per succeeded leaf dispatch, used for routing and debugging
+rather than the full transition history.
 
 See [Node types](../../concepts/node-types/) and [Failure
 modes](../../concepts/failure-modes/) for what these mean in use, not just

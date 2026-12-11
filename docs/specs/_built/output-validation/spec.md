@@ -388,3 +388,27 @@ a retry, is never worse than today. It only takes longer.
   row to name `outputType` as a second source, alongside `validate`.
   Add a line stating this kind now nudges, up to three times in the
   same session, before it falls back to a fresh attempt.
+
+## Part: `journal`
+
+`docs/specs/journal/` retypes the journal lines this spec rides on. Its
+D-26 names the split — this spec keeps the output checks and the
+`validation-failed` kind; `journal` owns the record format — and its
+REQ-9 requires this part.
+
+Rules `journal` changes or supersedes:
+
+- **Nudge lines.** The paragraph "Every nudge dispatch already gets
+  journaled, with no change needed here" is superseded: there is no
+  `running` status `emit()` and no `nudgeAttempt` field on it. A nudge is
+  a `node-nudge` record whose body holds the reason kind
+  (`journal` REQ-3), and the re-entry count rides on the tick's `attempt`
+  (`journal` D-5, D-8). A `node-nudge` refreshes the open visit and opens
+  no new visit.
+- **Kind name.** `validation-failed` keeps its name: it maps one-to-one
+  onto the closed `CrashKind` enum of the records (`journal` D-4, D-26).
+  The record body holds the reason kind only; the nudge text stays in the
+  corrective prompt, not in the journal.
+- **Checks unchanged.** `outputType`, `validate`, the Zod adapter, the
+  type-before-script order, and the `isNodeResult` envelope check remain
+  this spec's. `journal` changes none of them.

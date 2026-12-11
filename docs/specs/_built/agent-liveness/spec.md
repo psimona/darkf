@@ -106,3 +106,28 @@ build.
   process and today reports only the exit code. Fold the timeout into the
   same metadata push (reason: `timeout after ${timeoutMs}ms`) — small,
   adjacent, in scope for the same slice.
+
+## Part: `journal`
+
+`docs/specs/journal/` carries this spec's liveness channel onto the typed
+records. Its D-25 names the split — this spec keeps stall events and the
+progress fields; `journal` owns the line format they ride on — and its
+REQ-9 requires this part.
+
+Rules `journal` changes or supersedes:
+
+- **Liveness channel.** While a dispatch is open, the engine writes a
+  typed `heartbeat` record, and its body carries the progress fields
+  `agentStepCount` and `agentIdleMs` (`journal` REQ-3, D-25). The Design
+  §2 phrase "two new optional fields" folded into the `running` heartbeat
+  is superseded: there is no `running` line to fold them into. Journal
+  ownership stays with the engine; the runner still never writes the
+  journal itself.
+- **Stall event.** The `stall-suspected` journal event of Design §3 has no
+  record type: the record registry is closed, and only a release of darkf
+  adds a type (`journal` REQ-1, D-3). The stall warning is folded from
+  heartbeat freshness instead — the reader derives it, and the warn-only
+  semantics of Design §4 stay.
+- **Refresh, not open.** A `heartbeat` refreshes the open visit and opens
+  no new visit (`journal` REQ-3), so heartbeats and progress updates never
+  inflate visit counts.

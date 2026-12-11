@@ -1,16 +1,27 @@
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import type { AgentStateDef, DispatchInfo, NodeResult } from "../../core/index.ts";
+import { handoffFilePath } from "../../core/index.ts";
 
 // Shared, harness-agnostic half of the agent-handoff contract. See
-// docs/specs/_built/agent-handoff/spec.md. Per-harness runners own everything else
-// (invocation, native structured-output vs. prompt fallback, agentSessionId,
-// subprocess lifecycle).
+// docs/specs/_built/agent-handoff/spec.md and docs/specs/journal/design.md
+// (D-22). Per-harness runners own everything else (invocation, native
+// structured-output vs. prompt fallback, agentSessionId, subprocess lifecycle).
 
-/** `.darkf/run/<runId>/handoff/<step, zero-padded to 4 digits>-<nodeId>.json` */
-export function handoffPath(rootDir: string, runId: string, step: number, nodeId: string): string {
-  const padded = String(step).padStart(4, "0");
-  return join(rootDir, ".darkf", "run", runId, "handoff", `${padded}-${nodeId}.json`);
+/**
+ * The handoff file of one visit:
+ * `record/handoff/<step, 5 digits>-<nodeId>.<attempt>.json` under
+ * `.darkf/run/<runId>/` (REQ-15, REQ-5, D-8, D-22). One source of run paths:
+ * this delegates to the core run paths instead of joining the name by hand
+ * (D-19).
+ */
+export function handoffPath(
+  rootDir: string,
+  runId: string,
+  step: number,
+  nodeId: string,
+  attempt: number,
+): string {
+  return handoffFilePath(rootDir, runId, step, nodeId, attempt);
 }
 
 /**
@@ -81,13 +92,4 @@ export function nudgeMessage(info: DispatchInfo, path: string): string | undefin
     default:
       return undefined;
   }
-}
-
-/** `.darkf/run/<runId>/usage/<step, zero-padded to 4 digits>-<nodeId>.json` — the
- *  per-dispatch usage sidecar (cost/tokens), written by runners, read by
- *  `status`/`report`. Usage is deliberately NOT part of the NodeResult data
- *  flow: it is telemetry about a dispatch, not data for the next node. */
-export function usagePath(rootDir: string, runId: string, step: number, nodeId: string): string {
-  const padded = String(step).padStart(4, "0");
-  return join(rootDir, ".darkf", "run", runId, "usage", `${padded}-${nodeId}.json`);
 }

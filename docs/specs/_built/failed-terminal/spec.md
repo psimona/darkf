@@ -278,3 +278,30 @@ simplify), not a `darkf-core`/`darkf-engine` change — out of scope for
 Slice 1 and for this repo's engine work generally. It belongs with Slice 2
 (`run_failure` node + retarget table, landing in the consumer repo) and should be
 resolved there, not guessed here.
+
+## Part: `journal`
+
+`docs/specs/journal/` retypes how this spec's endings reach the journal
+and the diagram. Its D-26 names the split — this spec keeps the failure
+terminal and the `[-]` sentinel; `journal` owns the record format — and
+its REQ-9 requires this part.
+
+Rules `journal` changes or supersedes:
+
+- **End markers.** The `emit()` end markers for `DONE` and `FAILED`
+  (Design §2) become the typed `run-end` record with the outcome
+  `succeeded`, `failed` or `crashed` (`journal` REQ-3, D-24, D-26). A
+  visit closes with `node-succeeded`, `node-failed` or `node-crashed`. The
+  FAILED branch itself stays as this spec defines it, guard position
+  included.
+- **Mermaid.** Design §2b is superseded: `darkf-core`'s `mermaid.ts` and
+  its single `[*]` special case are deleted. The renderer draws from the
+  `WorkflowShape` of the `workflow-start` record, where a transition
+  target `[-]` is carried natively and drawn as the failed terminal
+  (`journal` REQ-4, REQ-11, D-13, D-26).
+- **Names.** The crash kinds keep their names: each existing kind maps
+  one-to-one onto the closed `CrashKind` enum of the records
+  (`journal` D-4, D-26).
+- **Readers.** The `darkf-cli` call sites of Design §2a read the outcome
+  from the fold of `run-end` and the terminal records, not from a
+  last-line state check. The grades and the exit-code tables stay.

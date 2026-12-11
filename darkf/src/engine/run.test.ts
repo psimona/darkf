@@ -1,21 +1,39 @@
 import { afterAll, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   AgentFailure,
   type AgentRunner,
+  type AgentUsageBody,
+  CrashKind,
   type DispatchInfo,
   EXIT,
   FAILED,
-  type NodeEvent,
+  type FileRef,
+  foldRun,
+  type HandoffBody,
+  handoffFilePath,
+  JOURNAL_FORMAT_VERSION,
+  journalFilePath,
+  type KnownJournalRecord,
   type NodeResult,
+  type ParsedRecord,
+  parseJournal,
+  type RecordRejectedBody,
+  RecordType,
+  runDirPath,
   type ScriptRunner,
+  toWorkflowShape,
+  visitArtifactsDirPath,
   type WorkflowDef,
+  type WorkflowStartBody,
 } from "../core/index.ts";
 import { okOutputType } from "../test/ok-output.ts";
-import { run as engineRun, type RunOptions } from "./run.ts";
+import { run as engineRun, type NodeFunctions, type NodeWriter, type RunOptions } from "./run.ts";
 
 const noopAgent: AgentRunner = { run: async () => ({}) };
 const noopScript: ScriptRunner = { run: async () => ({}) };
@@ -27,6 +45,12 @@ afterAll(() => rmSync(testRootDir, { recursive: true, force: true }));
 
 function run(opts: Omit<RunOptions, "rootDir">) {
   return engineRun({ ...opts, rootDir: testRootDir });
+}
+
+/** The typed journal a run wrote, read back through `parseJournal`. */
+function readJournal(runId: string): ParsedRecord[] {
+  const path = join(testRootDir, ".darkf", "run", runId, "record", "journal.jsonl");
+  return parseJournal(readFileSync(path, "utf8")).records;
 }
 
 test("runs a flat workflow to completion via on/next", async () => {
@@ -364,23 +388,36 @@ test("onEvent fires for every transition, including retries", async () => {
     },
   };
 
-  const events: NodeEvent[] = [];
+  const events: KnownJournalRecord[] = [];
   await run({ workflow, agentRunner: noopAgent, scriptRunner, onEvent: (e) => events.push(e) });
 
-  // The run's own begin/end markers (state EXIT) bookend the leaf's events.
-  expect(events.map((e) => e.status.phase)).toEqual([
-    "succeeded", // begin marker (EXIT)
-    "running", // attempt 1
-    "running", // attempt 2 (retry)
-    "succeeded", // leaf success (Flaky)
-    "succeeded", // end marker (EXIT)
+  // The typed stream: the run's begin, the leaf's dispatches, the visit's
+  // handoff, then the run's end. The begin marker is the `workflow-start`
+  // record (REQ-2); the end marker is the `run-end` record (D-24). The
+  // visit's handoff record follows the terminal record (REQ-15, design.md
+  // "Ending a leaf visit (engine)").
+  expect(events.map((e) => e.type)).toEqual([
+    RecordType.WorkflowStart, // line 1: the run's own identity (REQ-2)
+    RecordType.NodeStarted, // attempt 1 opens
+    RecordType.NodeStarted, // attempt 2 (retry re-entry; the Node recorder dedupes opens per visit)
+    RecordType.NodeSucceeded, // leaf success (Flaky)
+    RecordType.Handoff, // the visit's handoff file, referenced (REQ-15)
+    RecordType.RunEnd,
   ]);
-  expect(events.filter((e) => e.state === "Flaky").length).toBe(3);
-  expect(events[0]!.state).toBe(EXIT);
-  expect(events.at(-1)!.state).toBe(EXIT);
+  // The leaf's records share the visit's path, step and terminal attempt.
+  const flaky = events.filter((e) => e.tick.path[0] === "Flaky");
+  expect(flaky.map((e) => e.type)).toEqual([
+    RecordType.NodeStarted,
+    RecordType.NodeStarted,
+    RecordType.NodeSucceeded,
+    RecordType.Handoff,
+  ]);
+  expect(flaky.map((e) => e.tick.attempt)).toEqual([1, 2, 2, 2]);
+  expect(flaky.every((e) => e.tick.step === 1 && e.tick.path.length === 1)).toBe(true);
+  expect(events.at(-1)!.type).toBe(RecordType.RunEnd);
 });
 
-test("always journals to .darkf/run/<runId>/journal.jsonl, unconditionally", async () => {
+test("always journals typed records to .darkf/run/<runId>/record/journal.jsonl, unconditionally", async () => {
   const workflow: WorkflowDef = {
     initial: "Solo",
     states: { Solo: { type: "script", file: "solo.ts", on: { ok: EXIT } } },
@@ -389,19 +426,137 @@ test("always journals to .darkf/run/<runId>/journal.jsonl, unconditionally", asy
 
   const result = await run({ workflow, agentRunner: noopAgent, scriptRunner });
 
-  const journalPath = join(testRootDir, ".darkf", "run", result.runId, "journal.jsonl");
-  const lines = readFileSync(journalPath, "utf8").trim().split("\n");
-  const parsed = lines.map((l) => JSON.parse(l) as NodeEvent);
-  // begin (EXIT) + running + succeeded (Solo) + end (EXIT)
-  expect(parsed.map((e) => e.status.phase)).toEqual([
-    "succeeded",
-    "running",
-    "succeeded",
-    "succeeded",
+  const records = readJournal(result.runId);
+  // The run's begin opens the journal (REQ-2), the dispatch opens, the
+  // visit closes with its verdict, the visit's handoff follows, the run
+  // ends — every line a typed record of the registry (REQ-1, REQ-3,
+  // REQ-15).
+  expect(records.map((r) => r.type)).toEqual([
+    RecordType.WorkflowStart,
+    RecordType.NodeStarted,
+    RecordType.NodeSucceeded,
+    RecordType.Handoff,
+    RecordType.RunEnd,
   ]);
-  expect(parsed[0]!.state).toBe(EXIT); // begin marker is the first line
-  expect(parsed.at(-1)!.state).toBe(EXIT); // end marker is the last line
-  expect(parsed.every((e) => e.runId === result.runId)).toBe(true);
+  const [, started, succeeded, handoff, runEnd] = records;
+  expect(started?.tick).toMatchObject({ path: ["Solo"], step: 1, attempt: 1 });
+  expect(succeeded?.tick).toMatchObject({ path: ["Solo"], step: 1, attempt: 1 });
+  expect(handoff?.tick).toMatchObject({ path: ["Solo"], step: 1, attempt: 1 });
+  // The run's own records carry the run-level tick: the empty path, step 0,
+  // attempt 0 (REQ-2), and the outcome of the run (REQ-3, D-24).
+  expect(runEnd?.tick).toEqual({
+    at: expect.any(Number),
+    path: [],
+    step: 0,
+    attempt: 0,
+  });
+  if (runEnd?.type === RecordType.RunEnd) expect(runEnd.body).toEqual({ outcome: "succeeded" });
+});
+
+// --- workflow-start: line 1 carries the run's own identity (REQ-2, REQ-4) ---
+
+test("the journal opens with workflow-start as line 1, carrying run id, formatVersion, git source and shape", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Solo",
+    states: { Solo: { type: "script", file: "solo.ts", on: { ok: EXIT } } },
+  };
+  const scriptRunner: ScriptRunner = { run: async () => ({ event: "ok" }) };
+
+  const result = await run({
+    workflow,
+    agentRunner: noopAgent,
+    scriptRunner,
+    message: "demo run",
+    repositoryRemote: "git@github.com:psimona/darkf.git",
+    source: { commit: "abc123", dirty: false },
+  });
+
+  // `head -1` shows the `workflow-start` record with the run id (REQ-2): the
+  // first physical line of the file, before the first dispatch's records.
+  const journalPath = join(testRootDir, ".darkf", "run", result.runId, "record", "journal.jsonl");
+  const firstLine = JSON.parse(readFileSync(journalPath, "utf8").split("\n")[0]!) as {
+    type: string;
+    tick: { at: number; path: string[]; step: number; attempt: number };
+    body: { runId: string; formatVersion: number };
+  };
+  expect(firstLine.type).toBe("workflow-start");
+  expect(firstLine.body.runId).toBe(result.runId);
+  expect(firstLine.body.formatVersion).toBe(JOURNAL_FORMAT_VERSION);
+  // The run-level tick: the empty path, step 0, attempt 0 (REQ-2).
+  expect(firstLine.tick).toEqual({
+    at: expect.any(Number),
+    path: [],
+    step: 0,
+    attempt: 0,
+  });
+
+  const start = readJournal(result.runId)[0];
+  expect(start?.type).toBe(RecordType.WorkflowStart);
+  if (start?.type === RecordType.WorkflowStart) {
+    // The parse keeps a raw envelope beside the known record, so the body
+    // needs the same narrowing the run fold applies (run-fold.ts, bodyOf).
+    const body = start.body as WorkflowStartBody;
+    expect(body).toEqual({
+      formatVersion: JOURNAL_FORMAT_VERSION,
+      runId: result.runId,
+      pid: process.pid,
+      message: "demo run",
+      repositoryRemote: "git@github.com:psimona/darkf.git",
+      source: { commit: "abc123", dirty: false },
+      // The flow of the workflow: the shape `toWorkflowShape` maps from the
+      // definition, no `workflow.ts` content beyond it (REQ-4).
+      shape: toWorkflowShape(workflow),
+    });
+    expect(body.shape.start).toBe(workflow.initial);
+    expect(body.shape.nodes.map((n) => n.id)).toEqual(["Solo"]);
+  }
+});
+
+test("a caller that read no git state leaves the workflow-start source dirty with no commit", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Solo",
+    states: { Solo: { type: "script", file: "solo.ts", on: { ok: EXIT } } },
+  };
+  const scriptRunner: ScriptRunner = { run: async () => ({ event: "ok" }) };
+
+  const result = await run({ workflow, agentRunner: noopAgent, scriptRunner });
+
+  const start = readJournal(result.runId)[0];
+  expect(start?.type).toBe(RecordType.WorkflowStart);
+  if (start?.type === RecordType.WorkflowStart) {
+    const body = start.body as WorkflowStartBody;
+    // The shape a source outside a git repository leaves (design.md,
+    // "Failure Behavior"): no commit, dirty — and the optional identity
+    // fields stay absent.
+    expect(body.source).toEqual({ dirty: true });
+    expect(body.source.commit).toBeUndefined();
+    expect(body.repositoryRemote).toBeUndefined();
+    expect(body.message).toBeUndefined();
+  }
+});
+
+test("a run that dies in the registry build leaves a journal that still opens with workflow-start", async () => {
+  const workflow: WorkflowDef = {
+    initial: "A",
+    states: {
+      A: { type: "script", file: "a.ts", next: "B" },
+      Wrapper: {
+        initial: "A",
+        states: { A: { type: "script", file: "a.ts" } },
+      },
+    },
+  } as unknown as WorkflowDef;
+
+  const result = await run({ workflow, agentRunner: noopAgent, scriptRunner: noopScript });
+
+  // The write precedes the registry build (REQ-2): even the duplicate-id
+  // crash there cannot lose the run's identity.
+  expect(result.node.phase).toBe("crashed");
+  const records = readJournal(result.runId);
+  expect(records[0]?.type).toBe(RecordType.WorkflowStart);
+  if (records[0]?.type === RecordType.WorkflowStart) {
+    expect((records[0].body as WorkflowStartBody).runId).toBe(result.runId);
+  }
 });
 
 test("validate rejects a well-formed but semantically bad result, consuming a retry", async () => {
@@ -730,7 +885,7 @@ test("threads step and rootDir into DispatchInfo, step constant across retries o
   expect(infos.every((i) => i.rootDir === testRootDir)).toBe(true);
 });
 
-test("begin marker is the journal's first line and carries the run's seed input", async () => {
+test("the journal file carries the same records the engine fires through onEvent, in run order", async () => {
   const workflow: WorkflowDef = {
     initial: "Solo",
     states: { Solo: { type: "script", file: "solo.ts", on: { ok: EXIT } } },
@@ -738,59 +893,74 @@ test("begin marker is the journal's first line and carries the run's seed input"
   const scriptRunner: ScriptRunner = { run: async () => ({ event: "ok" }) };
   const seed = { output: { hello: "world" } };
 
-  const result = await run({ workflow, agentRunner: noopAgent, scriptRunner, input: seed });
+  const live: KnownJournalRecord[] = [];
+  const result = await run({
+    workflow,
+    agentRunner: noopAgent,
+    scriptRunner,
+    input: seed,
+    onEvent: (record) => live.push(record),
+  });
 
-  const journalPath = join(testRootDir, ".darkf", "run", result.runId, "journal.jsonl");
-  const parsed = readFileSync(journalPath, "utf8")
-    .trim()
-    .split("\n")
-    .map((l) => JSON.parse(l) as NodeEvent);
-  expect(parsed[0]!.state).toBe(EXIT);
-  expect(parsed[0]!.status).toEqual({ phase: "succeeded", result: seed });
+  // The recorder hands each record to the writer and the observer — the
+  // journal file and the live stream are the same records in the same order
+  // (REQ-1, D-14). The run's seed is not a lifecycle record; the
+  // `workflow-start` record carries the run's own identity (REQ-2) and opens
+  // both.
+  const records = readJournal(result.runId);
+  expect(records).toEqual(live);
+  expect(records[0]?.type).toBe(RecordType.WorkflowStart);
 });
 
-test("end marker is the journal's last line and carries the final NodeResult on success", async () => {
+test("the end record is the journal's last record and the visit closed with the routing event", async () => {
   const workflow: WorkflowDef = {
     initial: "Solo",
     states: { Solo: { type: "script", file: "solo.ts", on: { ok: EXIT } } },
   };
-  const finalResult = { event: "ok", output: "done" };
-  const scriptRunner: ScriptRunner = { run: async () => finalResult };
+  const scriptRunner: ScriptRunner = { run: async () => ({ event: "ok" }) };
 
   const result = await run({ workflow, agentRunner: noopAgent, scriptRunner });
 
-  const journalPath = join(testRootDir, ".darkf", "run", result.runId, "journal.jsonl");
-  const parsed = readFileSync(journalPath, "utf8")
-    .trim()
-    .split("\n")
-    .map((l) => JSON.parse(l) as NodeEvent);
-  const last = parsed.at(-1)!;
-  expect(last.state).toBe(EXIT);
-  expect(last.status).toEqual({ phase: "succeeded", result: finalResult });
+  const records = readJournal(result.runId);
+  const last = records.at(-1)!;
+  expect(last.type).toBe(RecordType.RunEnd);
+  // The visit's handoff record sits between the terminal record and the
+  // run's end (REQ-15, design.md "Ending a leaf visit (engine)").
+  expect(records.at(-2)?.type).toBe(RecordType.Handoff);
+  const terminal = records.at(-3)!;
+  expect(terminal.type).toBe(RecordType.NodeSucceeded);
+  if (terminal.type === RecordType.NodeSucceeded) {
+    expect(terminal.body).toEqual({ event: "ok" });
+  }
 });
 
-test("a crashed run has no end marker, only the crashing leaf's own crashed line", async () => {
+test("a crashed run closes the visit with node-crashed and ends with run-end crashed", async () => {
   const workflow: WorkflowDef = {
     initial: "Solo",
-    states: { Solo: { type: "script", file: "solo.ts" } }, // no on/next -> no-transition
+    states: { Solo: { type: "script", file: "solo.ts", on: { ok: EXIT } } },
   };
-  const scriptRunner: ScriptRunner = { run: async () => ({}) };
+  const scriptRunner: ScriptRunner = { run: async () => ({}) }; // no event -> no-transition
 
   const result = await run({ workflow, agentRunner: noopAgent, scriptRunner });
 
   expect(result.node.phase).toBe("crashed");
-  const journalPath = join(testRootDir, ".darkf", "run", result.runId, "journal.jsonl");
-  const parsed = readFileSync(journalPath, "utf8")
-    .trim()
-    .split("\n")
-    .map((l) => JSON.parse(l) as NodeEvent);
-  expect(parsed[0]!.state).toBe(EXIT); // begin marker still present
-  const last = parsed.at(-1)!;
-  expect(last.state).toBe("Solo");
-  expect(last.status.phase).toBe("crashed"); // no EXIT end marker after the crash
+  const records = readJournal(result.runId);
+  expect(records.map((r) => r.type)).toEqual([
+    RecordType.WorkflowStart,
+    RecordType.NodeStarted,
+    RecordType.NodeCrashed,
+    RecordType.RunEnd,
+  ]);
+  const crashed = records.at(-2)!;
+  if (crashed.type === RecordType.NodeCrashed) {
+    expect(crashed.body).toEqual({ reason: CrashKind.NoTransition });
+    expect(crashed.tick).toMatchObject({ path: ["Solo"], step: 1, attempt: 1 });
+  }
+  const runEnd = records.at(-1)!;
+  if (runEnd.type === RecordType.RunEnd) expect(runEnd.body).toEqual({ outcome: "crashed" });
 });
 
-test("a duplicate-id crash still journals the begin marker as its first line", async () => {
+test("a run-level guard crash opens no visit — the journal holds workflow-start and the run-end record only", async () => {
   const workflow: WorkflowDef = {
     initial: "A",
     states: {
@@ -802,15 +972,21 @@ test("a duplicate-id crash still journals the begin marker as its first line", a
   const result = await run({ workflow, agentRunner: noopAgent, scriptRunner: noopScript });
 
   expect(result.node.phase).toBe("crashed");
-  const journalPath = join(testRootDir, ".darkf", "run", result.runId, "journal.jsonl");
-  const parsed = readFileSync(journalPath, "utf8")
-    .trim()
-    .split("\n")
-    .map((l) => JSON.parse(l) as NodeEvent);
-  expect(parsed[0]!.state).toBe(EXIT); // emitted before buildRegistry
-  expect(parsed[0]!.status.phase).toBe("succeeded");
-  const last = parsed.at(-1)!;
-  expect(last.status.phase).toBe("crashed"); // no end marker
+  const records = readJournal(result.runId);
+  // The registry build crashed before any dispatch: the journal holds the
+  // `workflow-start` record — written before the registry build, so the
+  // crash did not lose it (REQ-2) — and the run's end record on the
+  // run-level tick (REQ-3, D-24). No started record, no terminal record.
+  expect(records.map((r) => r.type)).toEqual([RecordType.WorkflowStart, RecordType.RunEnd]);
+  const [start, runEnd] = records;
+  if (start?.type === RecordType.WorkflowStart) {
+    expect(start.tick).toEqual({ at: expect.any(Number), path: [], step: 0, attempt: 0 });
+    expect((start.body as WorkflowStartBody).runId).toBe(result.runId);
+  }
+  if (runEnd?.type === RecordType.RunEnd) {
+    expect(runEnd.tick).toEqual({ at: expect.any(Number), path: [], step: 0, attempt: 0 });
+    expect(runEnd.body).toEqual({ outcome: "crashed" });
+  }
 });
 
 test("script nodes receive DispatchInfo (rootDir) as their second argument", async () => {
@@ -850,7 +1026,7 @@ test("script nodes receive DispatchInfo (rootDir) as their second argument", asy
   rmSync(rootDir, { recursive: true, force: true });
 });
 
-test("an agent runner's onProgress is folded into the running heartbeat as agentStepCount/agentIdleMs", async () => {
+test("an agent runner's onProgress is folded into the heartbeat records as agentStepCount/agentIdleMs", async () => {
   const workflow: WorkflowDef = {
     initial: "Agentic",
     states: {
@@ -874,19 +1050,21 @@ test("an agent runner's onProgress is folded into the running heartbeat as agent
   const result = await run({ workflow, agentRunner, scriptRunner: noopScript, heartbeatMs: 50 });
   expect(result.node.phase).toBe("succeeded");
 
-  const journalPath = join(testRootDir, ".darkf", "run", result.runId, "journal.jsonl");
-  const events = readFileSync(journalPath, "utf8")
-    .trim()
-    .split("\n")
-    .map((l) => JSON.parse(l) as NodeEvent);
-  const heartbeats = events.filter((e) => e.state === "Agentic" && e.status.phase === "running");
+  const heartbeats = readJournal(result.runId).filter(
+    (r): r is Extract<ParsedRecord, { type: "heartbeat" }> => r.type === "heartbeat",
+  );
   expect(heartbeats.length).toBeGreaterThanOrEqual(2);
   const last = heartbeats.at(-1)!;
-  expect(last.status.phase === "running" && last.status.agentStepCount).toBe(7);
-  expect(last.status.phase === "running" && typeof last.status.agentIdleMs).toBe("number");
+  expect(last.body!.agentStepCount).toBe(7);
+  expect(typeof last.body!.agentIdleMs).toBe("number");
+  // Every heartbeat rides the open visit's tick — it refreshes, and never
+  // opens, a visit (REQ-3).
+  for (const beat of heartbeats) {
+    expect(beat.tick).toMatchObject({ path: ["Agentic"], step: 1, attempt: 1 });
+  }
 });
 
-test("open dispatches heartbeat the journal (live runtime)", async () => {
+test("open dispatches heartbeat the journal, and a fold shows one visit per dispatch (live runtime)", async () => {
   const workflow: WorkflowDef = {
     initial: "S",
     states: { S: { type: "script", file: "slow.ts", next: EXIT } },
@@ -901,18 +1079,29 @@ test("open dispatches heartbeat the journal (live runtime)", async () => {
   expect(result.node.phase).toBe("succeeded");
 
   const journal = readFileSync(
-    join(rootDir, ".darkf", "run", result.runId, "journal.jsonl"),
+    join(rootDir, ".darkf", "run", result.runId, "record", "journal.jsonl"),
     "utf8",
   );
-  const events = journal
-    .trim()
-    .split("\n")
-    .map((l) => JSON.parse(l) as NodeEvent);
-  const running = events.filter((e) => e.status.phase === "running");
+  const parsed = parseJournal(journal);
+  const heartbeats = parsed.records.filter((r) => r.type === "heartbeat");
   // initial dispatch + >= 2 heartbeats during a 700ms node at 200ms cadence
-  expect(running.length).toBeGreaterThanOrEqual(3);
-  const beats = running.map((e) => (e.status.phase === "running" ? e.status.lastHeartbeat : 0));
-  expect(beats.at(-1)!).toBeGreaterThan(beats[0]!);
+  expect(heartbeats.length).toBeGreaterThanOrEqual(2);
+  const beatTimes = heartbeats.map((r) => r.tick.at);
+  expect(beatTimes.at(-1)!).toBeGreaterThan(beatTimes[0]!);
+  // REQ-3's check: a fold of a journal with heartbeats shows one visit per
+  // dispatch — the heartbeats refreshed the open visit and never opened one.
+  const digest = foldRun(parsed);
+  expect(digest.visits).toHaveLength(1);
+  expect(digest.visitCounts).toEqual({ S: 1 });
+  expect(digest.current).toBeNull();
+  expect(digest.visits[0]).toMatchObject({
+    path: ["S"],
+    step: 1,
+    attempt: 1,
+    phase: "succeeded",
+  });
+  expect(digest.visits[0]?.event).toBeUndefined();
+  expect(digest.outcome).toBe("succeeded");
   rmSync(dir, { recursive: true, force: true });
   rmSync(rootDir, { recursive: true, force: true });
 });
@@ -1189,18 +1378,94 @@ test("nudge-start is emitted immediately with nudgeAttempt/nudgeReason, not gate
     },
   };
 
-  const events: NodeEvent[] = [];
+  const events: KnownJournalRecord[] = [];
   await run({ workflow, agentRunner, scriptRunner: noopScript, onEvent: (e) => events.push(e) });
 
-  const running = events.filter((e) => e.state === "Agentic" && e.status.phase === "running");
-  expect(running.length).toBe(2);
-  expect(running[0]!.status).toMatchObject({ attempt: 1 });
-  expect((running[0]!.status as { nudgeAttempt?: number }).nudgeAttempt).toBeUndefined();
-  expect(running[1]!.status).toMatchObject({
+  // The dispatch opens once, the nudge re-entry refreshes it, the visit
+  // closes — one record per fact, all on the same attempt (REQ-3).
+  const node = events.filter((e) => e.tick.path[0] === "Agentic");
+  expect(node.map((e) => e.type)).toEqual([
+    RecordType.NodeStarted,
+    RecordType.NodeNudge,
+    RecordType.NodeSucceeded,
+  ]);
+  expect(node.every((e) => e.tick.attempt === 1)).toBe(true);
+  const nudge = node.find((e) => e.type === "node-nudge");
+  if (nudge?.type === "node-nudge") {
+    expect(nudge.body).toEqual({ reason: CrashKind.HandoffMissing });
+  } else {
+    throw new Error("no node-nudge record");
+  }
+});
+
+test("a nudge re-entry refreshes the open visit, and a fold of the journal shows one visit per dispatch", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Agentic",
+    states: {
+      Agentic: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "do it",
+        on: { ok: EXIT },
+      },
+    },
+  };
+
+  let calls = 0;
+  const agentRunner: AgentRunner = {
+    run: async () => {
+      calls++;
+      if (calls === 1) {
+        throw new AgentFailure("handoff not written", {
+          agentSessionId: "sess-5",
+          crashReason: { kind: "handoff-missing" },
+        });
+      }
+      return { event: "ok" };
+    },
+  };
+
+  const result = await run({ workflow, agentRunner, scriptRunner: noopScript, heartbeatMs: 15 });
+  expect(result.node.phase).toBe("succeeded");
+
+  const parsed = parseJournal(
+    readFileSync(
+      join(testRootDir, ".darkf", "run", result.runId, "record", "journal.jsonl"),
+      "utf8",
+    ),
+  );
+  const node = parsed.records.filter((r) => r.tick.path.at(-1) === "Agentic");
+  // The dispatch opens once, the nudge re-entry refreshes it, the visit
+  // closes — one record per fact, all on the same attempt (REQ-3). The
+  // fake runner wrote no handoff file, so the visit's handoff is not
+  // recorded and the marker names `file-missing` (REQ-17) — the journal
+  // file carries it; the live stream does not (the writer's reject path).
+  expect(node.map((r) => r.type)).toEqual([
+    RecordType.NodeStarted,
+    RecordType.NodeNudge,
+    RecordType.NodeSucceeded,
+    RecordType.RecordRejected,
+  ]);
+  expect(node.every((r) => r.tick.attempt === 1)).toBe(true);
+  const nudge = node.find(
+    (r): r is Extract<ParsedRecord, { type: "node-nudge" }> => r.type === "node-nudge",
+  );
+  expect(nudge?.body).toEqual({ reason: CrashKind.HandoffMissing });
+  // REQ-3's check: the fold shows one visit per dispatch — the nudge and
+  // the heartbeats refreshed the open visit and never opened one.
+  const digest = foldRun(parsed);
+  expect(digest.visitCounts).toEqual({ Agentic: 1 });
+  expect(digest.visits).toHaveLength(1);
+  expect(digest.visits[0]).toMatchObject({
+    path: ["Agentic"],
+    step: 1,
     attempt: 1,
-    nudgeAttempt: 1,
-    nudgeReason: "handoff-missing",
+    phase: "succeeded",
+    event: "ok",
   });
+  expect(digest.current).toBeNull();
+  expect(digest.outcome).toBe("succeeded");
 });
 
 test("a shared per-attempt deadline bounds the whole nudge sequence, not a fresh timeout per nudge", async () => {
@@ -1423,7 +1688,7 @@ test("a workflow routing to FAILED ends with phase 'failed', never crashed/unres
   }
 });
 
-test("FAILED's terminal journal entry carries the failing node's result as its end marker", async () => {
+test("a [-]-routed visit closes with node-failed carrying the routing event, and the run ends failed", async () => {
   const workflow: WorkflowDef = {
     initial: "RunFailure",
     states: { RunFailure: { type: "script", file: "run_failure.ts", on: { gave_up: FAILED } } },
@@ -1434,16 +1699,25 @@ test("FAILED's terminal journal entry carries the failing node's result as its e
 
   const result = await run({ workflow, agentRunner: noopAgent, scriptRunner });
 
-  const journalPath = join(testRootDir, ".darkf", "run", result.runId, "journal.jsonl");
-  const lines = readFileSync(journalPath, "utf8").trim().split("\n");
-  const parsed = lines.map((l) => JSON.parse(l) as NodeEvent);
-  expect(parsed[0]!.state).toBe(EXIT); // begin marker, unchanged
-  const last = parsed.at(-1)!;
-  expect(last.state).toBe(FAILED);
-  expect(last.status.phase).toBe("failed");
-  if (last.status.phase === "failed") {
-    expect(last.status.result.output).toEqual({ kind: "cap_exceeded" });
+  expect(result.node.phase).toBe("failed");
+  const records = readJournal(result.runId);
+  expect(records.map((r) => r.type)).toEqual([
+    RecordType.WorkflowStart,
+    RecordType.NodeStarted,
+    RecordType.NodeFailed,
+    RecordType.Handoff,
+    RecordType.RunEnd,
+  ]);
+  // The visit's handoff record follows the terminal record and precedes
+  // the run's end (REQ-15, design.md "Ending a leaf visit (engine)").
+  const terminal = records.at(-3)!;
+  if (terminal.type === RecordType.NodeFailed) {
+    // The terminal record holds the routing event, no output (REQ-3, D-2).
+    expect(terminal.body).toEqual({ event: "gave_up" });
+    expect(terminal.tick).toMatchObject({ path: ["RunFailure"], step: 1, attempt: 1 });
   }
+  const runEnd = records.at(-1)!;
+  if (runEnd.type === RecordType.RunEnd) expect(runEnd.body).toEqual({ outcome: "failed" });
 });
 
 // --- usage-limit-backoff (docs/specs/_built/usage-limit-backoff/spec.md) ---
@@ -1529,25 +1803,22 @@ test("while waiting, running heartbeats carry limitBackoff (probe, nextAttemptAt
   });
   expect(result.node.phase).toBe("succeeded");
 
-  const journalPath = join(testRootDir, ".darkf", "run", result.runId, "journal.jsonl");
-  const events = readFileSync(journalPath, "utf8")
-    .trim()
-    .split("\n")
-    .map((l) => JSON.parse(l) as NodeEvent);
-  const waiting = events.filter(
-    (e) => e.status.phase === "running" && e.status.limitBackoff !== undefined,
+  const waits = readJournal(result.runId).filter(
+    (r): r is Extract<ParsedRecord, { type: "wait-marker" }> => r.type === "wait-marker",
   );
-  // Wait-start emit (immediate, nudge-start precedent) + interval heartbeats
-  // during the 100ms sleep at 20ms cadence.
-  expect(waiting.length).toBeGreaterThanOrEqual(2);
-  const first = waiting[0]!;
-  if (first.status.phase === "running") {
-    expect(first.status.limitBackoff).toEqual({
-      probe: 1,
-      nextAttemptAt: expect.any(Number),
-      waitedMs: 100,
-    });
-    expect(first.status.limitBackoff!.nextAttemptAt).toBeGreaterThan(first.status.lastHeartbeat);
+  // Wait-start record (immediate, nudge-start precedent) + interval
+  // re-marks during the 100ms sleep at 20ms cadence.
+  expect(waits.length).toBeGreaterThanOrEqual(2);
+  const first = waits[0]!;
+  expect(first.body).toEqual({
+    probe: 1,
+    nextAttemptAt: expect.any(Number),
+    waitedMs: 100,
+  });
+  expect(first.body!.nextAttemptAt).toBeGreaterThan(first.tick.at);
+  // Every wait-marker refreshes the open visit on the same attempt (REQ-3).
+  for (const wait of waits) {
+    expect(wait.tick).toMatchObject({ path: ["Agentic"], step: 1, attempt: 1 });
   }
 });
 
@@ -1588,22 +1859,19 @@ test("exhausting usageLimitMaxWaitMs crashes with the last usage-limit reason; p
     });
   }
 
-  const journalPath = join(testRootDir, ".darkf", "run", result.runId, "journal.jsonl");
-  const events = readFileSync(journalPath, "utf8")
-    .trim()
-    .split("\n")
-    .map((l) => JSON.parse(l) as NodeEvent);
+  const journalPath = join(testRootDir, ".darkf", "run", result.runId, "record", "journal.jsonl");
+  const events = parseJournal(readFileSync(journalPath, "utf8")).records;
   const lastWait = events
-    .filter((e) => e.status.phase === "running" && e.status.limitBackoff !== undefined)
+    .filter((r): r is Extract<ParsedRecord, { type: "wait-marker" }> => r.type === "wait-marker")
     .at(-1);
   expect(lastWait).toBeDefined();
-  if (lastWait!.status.phase === "running") {
-    expect(lastWait!.status.limitBackoff).toEqual({
-      probe: 2,
-      nextAttemptAt: expect.any(Number),
-      waitedMs: 100,
-    });
-  }
+  expect(lastWait!.body).toEqual({
+    probe: 2,
+    nextAttemptAt: expect.any(Number),
+    waitedMs: 100,
+  });
+  // The capped wait closes with the crash and the run's own end record.
+  expect(events.map((r) => r.type).slice(-2)).toEqual([RecordType.NodeCrashed, RecordType.RunEnd]);
 });
 
 test("the attempt deadline is recomputed after each usage-limit wait, so a slept interval never eats the next dispatch's timeout", async () => {
@@ -2117,7 +2385,7 @@ test("the default bag's model satisfies default-runner states only", async () =>
   expect(calls).toEqual([]);
 });
 
-test("every running status of an agent dispatch records the selected runner and its kind", async () => {
+test("the node-started record of an agent dispatch records the selected runner and its kind", async () => {
   const agent = { model: "test-model" };
   const workflow: WorkflowDef = {
     initial: "Default",
@@ -2146,7 +2414,7 @@ test("every running status of an agent dispatch records the selected runner and 
     await new Promise((r) => setTimeout(r, 120));
     return {};
   };
-  const events: NodeEvent[] = [];
+  const events: KnownJournalRecord[] = [];
 
   const result = await run({
     workflow,
@@ -2158,21 +2426,585 @@ test("every running status of an agent dispatch records the selected runner and 
   });
 
   expect(result.node.phase).toBe("succeeded");
-  const recorded = (state: string) =>
-    events.flatMap((e) =>
-      e.state === state && e.status.phase === "running"
-        ? [{ runner: e.status.runner, runnerKind: e.status.runnerKind }]
-        : [],
+  // The runner fields ride the `node-started` record of the dispatch's open.
+  const starts = (state: string) =>
+    events.filter(
+      (e): e is Extract<KnownJournalRecord, { type: "node-started" }> =>
+        e.type === "node-started" && e.tick.path[0] === state,
     );
-  const expected = {
-    Default: { runner: undefined, runnerKind: "opencode" },
-    Named: { runner: "claude", runnerKind: "claude-code" },
-    Kindless: { runner: "custom", runnerKind: undefined },
-  };
-  for (const [state, record] of Object.entries(expected)) {
-    const statuses = recorded(state);
-    expect(statuses.length).toBeGreaterThanOrEqual(2); // the open plus heartbeats
-    for (const status of statuses) expect(status).toEqual(record);
+  const heartbeats = (state: string) =>
+    events.filter((e) => e.type === "heartbeat" && e.tick.path[0] === state).length;
+  expect(starts("Default")[0]!.body).toEqual({ runnerKind: "opencode" });
+  expect(starts("Named")[0]!.body).toEqual({ runner: "claude", runnerKind: "claude-code" });
+  expect(starts("Kindless")[0]!.body).toEqual({ runner: "custom" });
+  // A script dispatch opens with no runner record at all.
+  expect(starts("BareDefault")[0]!.body).toEqual({});
+  // The slow agent dispatches heartbeat while open; the progress fields,
+  // not the runner fields, ride those records.
+  for (const state of ["Default", "Named", "Kindless"]) {
+    expect(starts(state).length).toBe(1);
+    expect(heartbeats(state)).toBeGreaterThanOrEqual(2);
   }
-  expect(recorded("BareDefault")[0]).toEqual({ runner: undefined, runnerKind: undefined });
+});
+
+// --- handoff records (REQ-15): the visit's handoff file and its record ---
+//
+// design.md, "Ending a leaf visit (engine)" step 2: after the terminal
+// record, a script's result becomes the visit's handoff file — the engine
+// writes `{event, output}` to `record/handoff/<step>-<node>.<attempt>.json`
+// and journals the `handoff` record with its `FileRef`. An agent wrote its
+// own file there (the prompt contract names the same run-paths path), and
+// the engine hashes it and journals the same record.
+
+/** The bytes of a run file, by the FileRef path a record carried. */
+function readRunFile(runId: string, refPath: string): Buffer {
+  return readFileSync(join(testRootDir, ".darkf", "run", runId, refPath));
+}
+
+test("a script visit ends with its handoff file and a handoff record whose FileRef matches it", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Solo",
+    states: { Solo: { type: "script", file: "solo.ts", on: { ok: EXIT } } },
+  };
+  const scriptRunner: ScriptRunner = {
+    run: async () => ({ event: "ok", output: { n: 1 } }),
+  };
+
+  const result = await run({ workflow, agentRunner: noopAgent, scriptRunner });
+
+  const records = readJournal(result.runId);
+  const terminal = records.findIndex((r) => r.type === RecordType.NodeSucceeded);
+  const handoff = records[terminal + 1];
+  expect(handoff?.type).toBe(RecordType.Handoff);
+  if (handoff?.type === RecordType.Handoff) {
+    // The record rides the visit's tick, after the terminal record (REQ-15).
+    expect(handoff.tick).toMatchObject({ path: ["Solo"], step: 1, attempt: 1 });
+    const file = (handoff.body as HandoffBody).file;
+    // The path is relative to the run directory (D-1), the name carries the
+    // 5-digit step and the attempt (D-8, D-22).
+    expect(file.path).toBe(join("record", "handoff", "00001-Solo.1.json"));
+    expect(file.mediaType).toBe("application/json");
+    // The reference carries the file's hash and byte count (D-1, D-17), and
+    // the file holds exactly the result's `{event, output}`.
+    const bytes = readRunFile(result.runId, file.path);
+    expect(file.bytes).toBe(bytes.byteLength);
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(file.sha256);
+    expect(JSON.parse(bytes.toString("utf8"))).toEqual({ event: "ok", output: { n: 1 } });
+  }
+});
+
+test("each handoff file of a run has its matching handoff record, named by step and node", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Plan",
+    states: {
+      Plan: { type: "script", file: "plan.ts", next: "Build" },
+      Build: { type: "script", file: "build.ts", on: { done: EXIT } },
+    },
+  };
+  const scriptRunner: ScriptRunner = {
+    run: async (id) => (id === "Plan" ? { event: "planned" } : { event: "done" }),
+  };
+
+  const result = await run({ workflow, agentRunner: noopAgent, scriptRunner });
+
+  // REQ-15's check: each handoff file in record/handoff/ has a matching
+  // `handoff` record with its FileRef in the journal.
+  const handoffs = readJournal(result.runId).filter(
+    (r): r is Extract<ParsedRecord, { type: "handoff" }> => r.type === "handoff",
+  );
+  expect(handoffs.map((r) => r.body!.file.path)).toEqual([
+    join("record", "handoff", "00001-Plan.1.json"),
+    join("record", "handoff", "00002-Build.1.json"),
+  ]);
+  for (const handoff of handoffs) {
+    const bytes = readRunFile(result.runId, handoff.body!.file.path);
+    expect(handoff.body!.file.sha256).toBe(createHash("sha256").update(bytes).digest("hex"));
+  }
+});
+
+test("the handoff file name carries the accepted attempt, and only it is written", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Flaky",
+    states: { Flaky: { type: "script", file: "flaky.ts", retries: 2, on: { ok: EXIT } } },
+  };
+
+  let calls = 0;
+  const scriptRunner: ScriptRunner = {
+    run: async () => {
+      calls++;
+      if (calls < 3) throw new Error("transient boom");
+      return { event: "ok" };
+    },
+  };
+
+  const result = await run({ workflow, agentRunner: noopAgent, scriptRunner });
+
+  expect(result.node.phase).toBe("succeeded");
+  expect(calls).toBe(3);
+  // The visit's handoff file is the accepted attempt's file (D-8): the two
+  // crashed attempts left no file, the third names attempt 3.
+  const handoffs = readJournal(result.runId).filter((r) => r.type === "handoff");
+  expect(handoffs).toHaveLength(1);
+  expect(handoffs[0]?.tick).toMatchObject({ path: ["Flaky"], step: 1, attempt: 3 });
+  if (handoffs[0]?.type === RecordType.Handoff) {
+    expect((handoffs[0].body as HandoffBody).file.path).toBe(
+      join("record", "handoff", "00001-Flaky.3.json"),
+    );
+  }
+});
+
+test("an agent visit's handoff record hashes the file the agent wrote", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Agentic",
+    states: {
+      Agentic: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "do it",
+        on: { ok: EXIT },
+      },
+    },
+  };
+  const agentRunner: AgentRunner = {
+    run: async (id, _def, _handoff, info) => {
+      // The agent writes its own handoff file — the prompt contract names
+      // the run-paths path the engine hashes at visit end (REQ-15, D-22).
+      // This is what the real runners write once the agent-runners task
+      // moves them onto the run paths.
+      const file = handoffFilePath(info.rootDir, info.runId, info.step, id, info.attempt);
+      await writeFile(file, JSON.stringify({ event: "ok", output: "done" }), "utf8");
+      return { event: "ok", output: "done" };
+    },
+  };
+
+  const result = await run({ workflow, agentRunner, scriptRunner: noopScript });
+
+  const handoff = readJournal(result.runId).find((r) => r.type === RecordType.Handoff);
+  expect(handoff?.type).toBe(RecordType.Handoff);
+  if (handoff?.type === RecordType.Handoff) {
+    expect(handoff.tick).toMatchObject({ path: ["Agentic"], step: 1, attempt: 1 });
+    const file = (handoff.body as HandoffBody).file;
+    expect(file.path).toBe(join("record", "handoff", "00001-Agentic.1.json"));
+    // The engine hashed the agent's file, never rewrote it: the reference's
+    // hash matches the bytes on disk, and the content is the agent's own.
+    const bytes = readRunFile(result.runId, file.path);
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(file.sha256);
+    expect(JSON.parse(bytes.toString("utf8"))).toEqual({ event: "ok", output: "done" });
+  }
+});
+
+test("an agent that wrote no handoff file leaves a record-rejected marker naming file-missing", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Agentic",
+    states: {
+      Agentic: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "do it",
+        on: { ok: EXIT },
+      },
+    },
+  };
+  // The runner resolves without the file convention: no handoff file exists
+  // at visit end.
+  const agentRunner: AgentRunner = { run: async () => ({ event: "ok" }) };
+
+  const result = await run({ workflow, agentRunner, scriptRunner: noopScript });
+
+  expect(result.node.phase).toBe("succeeded"); // the run goes on (D-16)
+  const records = readJournal(result.runId);
+  expect(records.some((r) => r.type === RecordType.Handoff)).toBe(false);
+  // A file the engine would record but that is not there is not recorded —
+  // the marker names the reason and the file (REQ-17, design.md "Failure
+  // Behavior"), on the visit's tick.
+  const rejected = records.find((r) => r.type === RecordType.RecordRejected);
+  expect(rejected?.type).toBe(RecordType.RecordRejected);
+  if (rejected?.type === RecordType.RecordRejected) {
+    expect(rejected.body as RecordRejectedBody).toEqual({
+      reason: "file-missing",
+      path: join("record", "handoff", "00001-Agentic.1.json"),
+    });
+    expect(rejected.tick).toMatchObject({ path: ["Agentic"], step: 1, attempt: 1 });
+  }
+});
+
+// Ending a leaf visit, step 3 (docs/specs/journal/design.md, "Ending a leaf
+// visit (engine)"): the visit's one `artifacts` record. The check-in helper
+// (the kit's `checkInArtifact`, a later task) copies a file into
+// `record/artifacts/`, hashes it and hands its FileRef to the engine's node
+// writer (REQ-7); the tests below play that helper's role.
+
+/** Node functions a test controls: they capture the engine's node writer. */
+function capturingNodeFunctions() {
+  const writers: NodeWriter[] = [];
+  const nodeFunctions: NodeFunctions = {
+    bind: (writer) => {
+      writers.push(writer);
+    },
+  };
+  return { nodeFunctions, writers };
+}
+
+/** The test's stand-in for the check-in helper: copy into the visit's check-in folder, hash, hand the FileRef over (REQ-7). */
+async function checkInFile(
+  writer: NodeWriter,
+  info: DispatchInfo,
+  nodeId: string,
+  name: string,
+  content: string,
+): Promise<FileRef> {
+  const dir = visitArtifactsDirPath(info.rootDir, info.runId, info.step, nodeId, info.attempt);
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, name), content, "utf8");
+  const bytes = Buffer.from(content, "utf8");
+  const ref: FileRef = {
+    path: relative(runDirPath(info.rootDir, info.runId), join(dir, name)),
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    bytes: bytes.byteLength,
+    mediaType: "text/plain",
+  };
+  writer.checkIn(ref);
+  return ref;
+}
+
+test("a script that checks a file in leaves the visit's one artifacts record whose FileRef matches the copy", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Solo",
+    states: { Solo: { type: "script", file: "solo.ts", on: { ok: EXIT } } },
+  };
+  const { nodeFunctions, writers } = capturingNodeFunctions();
+  const scriptRunner: ScriptRunner = {
+    run: async (id, _def, _handoff, _baseDir, info) => {
+      const writer = writers.at(-1);
+      if (!writer) throw new Error("the engine handed no node writer");
+      await checkInFile(writer, info, id, "report.txt", "artifact bytes");
+      return { event: "ok" };
+    },
+  };
+
+  const result = await run({ workflow, agentRunner: noopAgent, scriptRunner, nodeFunctions });
+
+  expect(result.node.phase).toBe("succeeded");
+  const records = readJournal(result.runId);
+  // One artifacts record per visit — never one per file (REQ-7), on the
+  // visit's tick, after the visit's terminal and handoff records.
+  const artifactRecords = records.filter(
+    (r): r is Extract<ParsedRecord, { type: "artifacts" }> => r.type === RecordType.Artifacts,
+  );
+  expect(artifactRecords).toHaveLength(1);
+  const record = artifactRecords[0]!;
+  expect(record.tick).toMatchObject({ path: ["Solo"], step: 1, attempt: 1 });
+  const [file] = record.body!.files;
+  expect(file).toEqual({
+    path: join("record", "artifacts", "00001-Solo.1", "report.txt"),
+    sha256: createHash("sha256").update("artifact bytes", "utf8").digest("hex"),
+    bytes: Buffer.byteLength("artifact bytes", "utf8"),
+    mediaType: "text/plain",
+  });
+  // The hash in the record matches the copy in record/artifacts/ (REQ-7).
+  const bytes = readRunFile(result.runId, file.path);
+  expect(createHash("sha256").update(bytes).digest("hex")).toBe(file.sha256);
+});
+
+test("a checked-in file that is gone by visit end leaves a marker naming file-missing and no artifacts record", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Solo",
+    states: { Solo: { type: "script", file: "solo.ts", on: { ok: EXIT } } },
+  };
+  const { nodeFunctions, writers } = capturingNodeFunctions();
+  const scriptRunner: ScriptRunner = {
+    run: async (id, _def, _handoff, _baseDir, info) => {
+      const writer = writers.at(-1);
+      if (!writer) throw new Error("the engine handed no node writer");
+      const ref = await checkInFile(writer, info, id, "report.txt", "vanishing bytes");
+      rmSync(join(testRootDir, ".darkf", "run", info.runId, ref.path));
+      return { event: "ok" };
+    },
+  };
+
+  const result = await run({ workflow, agentRunner: noopAgent, scriptRunner, nodeFunctions });
+
+  expect(result.node.phase).toBe("succeeded"); // the run goes on (D-16)
+  const records = readJournal(result.runId);
+  expect(records.some((r) => r.type === RecordType.Artifacts)).toBe(false);
+  // The file the record would name is not recorded — the marker names the
+  // reason and the file, and carries no FileRef (REQ-17, design.md
+  // "Failure Behavior"), on the visit's tick.
+  const rejected = records.find((r) => r.type === RecordType.RecordRejected);
+  expect(rejected?.type).toBe(RecordType.RecordRejected);
+  if (rejected?.type === RecordType.RecordRejected) {
+    expect(rejected.body as RecordRejectedBody).toEqual({
+      reason: "file-missing",
+      path: join("record", "artifacts", "00001-Solo.1", "report.txt"),
+    });
+    expect(rejected.tick).toMatchObject({ path: ["Solo"], step: 1, attempt: 1 });
+  }
+});
+
+test("each visit that checks files in leaves its own one artifacts record", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Plan",
+    states: {
+      Plan: { type: "script", file: "plan.ts", next: "Build" },
+      Build: { type: "script", file: "build.ts", on: { ok: EXIT } },
+    },
+  };
+  const { nodeFunctions, writers } = capturingNodeFunctions();
+  const scriptRunner: ScriptRunner = {
+    run: async (id, _def, _handoff, _baseDir, info) => {
+      const writer = writers.at(-1);
+      if (!writer) throw new Error("the engine handed no node writer");
+      if (id === "Plan") await checkInFile(writer, info, id, "plan.txt", "the plan");
+      // Build checks nothing in — its visit writes no artifacts record.
+      return { event: "ok" };
+    },
+  };
+
+  const result = await run({ workflow, agentRunner: noopAgent, scriptRunner, nodeFunctions });
+
+  expect(result.node.phase).toBe("succeeded");
+  const artifactRecords = readJournal(result.runId).filter(
+    (r): r is Extract<ParsedRecord, { type: "artifacts" }> => r.type === RecordType.Artifacts,
+  );
+  expect(artifactRecords).toHaveLength(1);
+  const record = artifactRecords[0]!;
+  expect(record.tick).toMatchObject({ path: ["Plan"], step: 1, attempt: 1 });
+  expect(record.body!.files).toHaveLength(1);
+  expect(record.body!.files[0]?.path).toBe(join("record", "artifacts", "00001-Plan.1", "plan.txt"));
+});
+
+test("a node's log hand-over lands as a log record on the visit's tick (REQ-14)", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Solo",
+    states: { Solo: { type: "script", file: "solo.ts", on: { ok: EXIT } } },
+  };
+  const { nodeFunctions, writers } = capturingNodeFunctions();
+  const scriptRunner: ScriptRunner = {
+    run: async () => {
+      const writer = writers.at(-1);
+      if (!writer) throw new Error("the engine handed no node writer");
+      writer.log({ level: "info", message: "from the node" });
+      writer.log({ level: "error", message: "a".repeat(600) });
+      return { event: "ok" };
+    },
+  };
+
+  const result = await run({ workflow, agentRunner: noopAgent, scriptRunner, nodeFunctions });
+
+  expect(result.node.phase).toBe("succeeded");
+  const logs = readJournal(result.runId).filter(
+    (r): r is Extract<ParsedRecord, { type: "log" }> => r.type === RecordType.Log,
+  );
+  expect(logs).toHaveLength(2);
+  // The engine stamps the visit's tick and passes the body through
+  // verbatim — the 512-byte cut is the log function's job (NFR-2).
+  expect(logs[0]!.tick).toMatchObject({ path: ["Solo"], step: 1, attempt: 1 });
+  expect(logs[0]!.body).toEqual({ level: "info", message: "from the node" });
+  expect(logs[1]!.body).toEqual({ level: "error", message: "a".repeat(600) });
+});
+
+// --- agent-usage records (REQ-16): one per agent attempt, no usage file ---
+//
+// design.md, "Agent usage (kit runners and engine)": each runner reports
+// the usage of its dispatch in `NodeResult.usage`, and when the run
+// advances on from an agent node the engine writes that attempt's one
+// `agent-usage` record — there is no usage file. The engine strips the
+// usage before the result becomes the next node's handoff (design.md,
+// "Dispatch data").
+
+test("three agent attempts leave three agent-usage records, and a fold sums the tokens of a run (REQ-16)", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Plan",
+    states: {
+      Plan: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "plan",
+        on: { go: "Build" },
+      },
+      Build: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "build",
+        on: { go: "Ship" },
+      },
+      Ship: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "ship",
+        on: { done: EXIT },
+      },
+    },
+  };
+  const reported: AgentUsageBody[] = [
+    { inputTokens: 120, outputTokens: 45, cachedInputTokens: 80, costUsd: 0.5 },
+    { inputTokens: 10, outputTokens: 5 },
+    { inputTokens: 1, outputTokens: 2, cachedInputTokens: 1, costUsd: 0.25 },
+  ];
+  let calls = 0;
+  const agentRunner: AgentRunner = {
+    run: async (id) => {
+      const usage = reported[calls++];
+      return { event: id === "Ship" ? "done" : "go", usage };
+    },
+  };
+
+  const result = await run({ workflow, agentRunner, scriptRunner: noopScript });
+
+  expect(result.node.phase).toBe("succeeded");
+  const records = readJournal(result.runId);
+  const usageRecords = records.filter(
+    (r): r is Extract<ParsedRecord, { type: "agent-usage" }> => r.type === "agent-usage",
+  );
+  // One record per attempt, each on its attempt's own visit tick (D-8) —
+  // never a run total. The optional fields ride only where the harness
+  // reported them (REQ-16).
+  expect(usageRecords.map((r) => r.tick)).toMatchObject([
+    { path: ["Plan"], step: 1, attempt: 1 },
+    { path: ["Build"], step: 2, attempt: 1 },
+    { path: ["Ship"], step: 3, attempt: 1 },
+  ]);
+  expect(usageRecords.map((r) => r.body)).toEqual(reported);
+  // The fold sums the records of the run — from the journal alone (REQ-8,
+  // REQ-16). No usage file exists to read instead.
+  const digest = foldRun(
+    parseJournal(readFileSync(journalFilePath(testRootDir, result.runId), "utf8")),
+  );
+  expect(digest.usage).toEqual({
+    attempts: 3,
+    inputTokens: 131,
+    outputTokens: 52,
+    cachedInputTokens: 81,
+    costUsd: 0.75,
+  });
+});
+
+test("the agent-usage record carries the accepted attempt; an attempt the engine discarded rides no record", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Flaky",
+    states: {
+      Flaky: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "flaky",
+        retries: 1,
+        // Reject the first attempt's payload, accept the second's.
+        validate: (result) => (result.output === "bad" ? "reject the first attempt" : undefined),
+        on: { ok: EXIT },
+      },
+    },
+  };
+  let calls = 0;
+  const agentRunner: AgentRunner = {
+    run: async () => {
+      calls++;
+      return calls === 1
+        ? { event: "ok", output: "bad", usage: discardedUsage }
+        : { event: "ok", output: "good", usage: acceptedUsage };
+    },
+  };
+  const discardedUsage: AgentUsageBody = { inputTokens: 999, outputTokens: 999 };
+  const acceptedUsage: AgentUsageBody = { inputTokens: 7, outputTokens: 3 };
+
+  const result = await run({ workflow, agentRunner, scriptRunner: noopScript });
+
+  expect(result.node.phase).toBe("succeeded");
+  const usageRecords = readJournal(result.runId).filter((r) => r.type === "agent-usage");
+  // The run advanced on from the accepted attempt: its one record, stamped
+  // with attempt 2 (D-8). The engine discarded the first attempt's result —
+  // its usage rides no record (REQ-16 records the advance's attempt).
+  expect(usageRecords).toHaveLength(1);
+  expect(usageRecords[0]?.tick).toMatchObject({ path: ["Flaky"], step: 1, attempt: 2 });
+  expect((usageRecords[0] as { body?: AgentUsageBody } | undefined)?.body).toEqual(acceptedUsage);
+});
+
+test("the usage rides no handoff: the next node and the run result receive the result without it", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Plan",
+    states: {
+      Plan: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "plan",
+        next: "Build",
+      },
+      Build: { type: "script", file: "build.ts", on: { ok: EXIT } },
+    },
+  };
+  let received: NodeResult | undefined;
+  const agentRunner: AgentRunner = {
+    run: async () => ({
+      event: "approved",
+      output: "the plan",
+      usage: { inputTokens: 120, outputTokens: 45 },
+    }),
+  };
+  const scriptRunner: ScriptRunner = {
+    run: async (_id, _def, handoff) => {
+      received = handoff;
+      return { event: "ok" };
+    },
+  };
+
+  const result = await run({ workflow, agentRunner, scriptRunner });
+
+  expect(result.node.phase).toBe("succeeded");
+  // The engine stripped the usage before the result became the next node's
+  // handoff (design.md, "Dispatch data"): the journal holds the record, and
+  // nothing downstream reads the field.
+  expect(received).toBeDefined();
+  expect("usage" in received!).toBe(false);
+  expect(received).toEqual({ event: "approved", output: "the plan" });
+  expect(result.trace[0]?.result).toEqual({ event: "approved", output: "the plan" });
+});
+
+test("a run whose attempts report no usage — or a report no agent-usage body can hold — writes no record and goes on", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Solo",
+    states: {
+      Solo: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "solo",
+        on: { done: EXIT },
+      },
+    },
+  };
+
+  // No report at all: the record's body holds the tokens, and a runner
+  // that reported none leaves nothing to write (REQ-16).
+  const silent = await run({
+    workflow,
+    agentRunner: { run: async () => ({ event: "done" }) },
+    scriptRunner: noopScript,
+  });
+  expect(silent.node.phase).toBe("succeeded");
+  expect(readJournal(silent.runId).some((r) => r.type === RecordType.AgentUsage)).toBe(false);
+
+  // A malformed report: the reader checks the fields where it reads them
+  // (core/types.ts "NodeResult"), writes no record it cannot fill the body
+  // of, and never changes the run's outcome (D-16). The cast is the
+  // fixture's point: a runner that reports a body the declared type does
+  // not hold, and the engine must still check it.
+  const malformed = await run({
+    workflow,
+    agentRunner: {
+      run: async () =>
+        ({
+          event: "done",
+          usage: { inputTokens: "many", outputTokens: 1 },
+        }) as unknown as NodeResult,
+    },
+    scriptRunner: noopScript,
+  });
+  expect(malformed.node.phase).toBe("succeeded");
+  expect(readJournal(malformed.runId).some((r) => r.type === RecordType.AgentUsage)).toBe(false);
 });

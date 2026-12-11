@@ -209,6 +209,30 @@ path.
   past 15 minutes needs its `stallMs` override raised by its author,
   not discovered by a false kill in production.
 
+## Second incident (2026-12-10, run `0717a661`): the silent model
+
+A full PRD-lane derivation on `opencode-go/qwen4-max` sat in the
+Classifier state for 65 minutes with **zero steps completed**:
+`agentStepCount` stayed 0 from the first heartbeat to the last, and
+`agentIdleMs` climbed monotonically to 270 s. After minute 30 even the
+event lines stopped — pure silence on both streams. The same state, the
+same runner, the same prompt: DeepSeek V4.1 Flash took 1–3 minutes,
+Gemini 4 Argon 1–3 minutes. The runner and the prompt are exonerated;
+the stall is model/provider-side.
+
+This is the second confirming incident for the core mechanism, and it
+is the clean case: total silence, so the line-reset timer catches it at
+`stallMs` with no disambiguation needed. It also shows the blast radius
+of the unimplemented state: the human noticed at minute 50, killed the
+`opencode` client by hand, and hit the second bug below — the engine
+kept heartbeating for 7 more minutes after the client died, and the
+run only ended when the whole engine process was killed.
+
+Host-level corroboration: three orphaned `opencode` processes, 3–6 days
+old with days of accumulated CPU, were found on the same machine after
+the incident. Sessions on this host wedge historically; this run
+joined a pattern.
+
 ## On kill
 
 A stall-killed process exits the same way the existing 1-hour timeout
@@ -229,7 +253,7 @@ interface BaseLeafDef {
 }
 ```
 
-## Two bug fixes this needs
+## Three bug fixes this needs
 
 **stderr must be drained concurrently, not only after exit.** Today
 only stdout is read live; stderr is read once, after a non-zero exit.
@@ -249,6 +273,24 @@ real capture above: the event's outer `type` is `step_finish`
 underscored: `event.type === "step_finish"`. This also fixes
 `agentSessionId` attachment, which is gated on the same (currently
 dead) check.
+
+**A dead child must end the read: kill the process group and force
+EOF.** Confirmed live on 2026-12-10: `SIGTERM` to the spawned
+`opencode run` process (the abort path a human used by hand) killed the
+CLI, but the engine kept heartbeating for 7+ minutes afterward. The
+stdout pipe is held open by opencode's `opencode-pty` daemon child, so
+`readIncrementally` never sees EOF and `proc.exited` never resolves.
+The 1-hour `killTimer` firing is a no-op on an already-dead process.
+`Bun.spawn` must detach the child into its own process group and the
+kill must signal the group (`kill(-pid)`), or the reader must destroy
+the stdout stream after a kill plus a grace period, whichever lands
+first. Without this, the stall watchdog fires its kill and then hangs
+on the kill — the watchdog cannot work until this fix lands. Note the
+pty daemon itself is deliberately out of reach (see "What darkf cannot
+tell apart"): killing the group kills the CLI and its local children;
+the server-side session dies with its client, as confirmed by the
+hand-kill on 2026-12-10 (the CLI died first, the stream produced
+nothing further).
 
 ## Non-goals
 

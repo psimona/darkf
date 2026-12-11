@@ -2,7 +2,7 @@ import { EXIT } from "@psimona/darkf/src/core/index.ts";
 import type { LiveStore } from "./store.ts";
 
 // Same vocabulary `darkf status`/`darkf monitor` already use (see
-// darkf-cli/src/index.ts's `printTransition`) — one way to say "what state
+// darkf-cli/src/index.ts's reader commands) — one way to say "what state
 // is this run in," not a second one invented for this band. Active runs
 // come from `pickerCandidates`' classification, never from `views()` —
 // since picker-all-runs that map holds every run ever recorded, and the

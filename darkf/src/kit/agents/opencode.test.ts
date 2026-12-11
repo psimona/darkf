@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentFailure, type AgentStateDef, type DispatchInfo } from "../../core/index.ts";
@@ -82,6 +82,52 @@ describe("scanStepFinish", () => {
     expect(scan.stepCount).toBe(1);
     expect(scan.sessionId).toBe("ses_dded41c03ffe0K2HQarugg1jY8");
     expect(scan.reason).toBe("tool-calls");
+    // Agent usage (REQ-16): the step's tokens and cost ride the scan —
+    // cached input is cache read + cache write.
+    expect(scan.usage).toEqual({
+      inputTokens: 11196,
+      outputTokens: 106,
+      cachedInputTokens: 0,
+      costUsd: 0,
+    });
+  });
+
+  test("sums the usage of every step-finish event, per field", () => {
+    const stdout = ndjson([
+      {
+        type: "step_finish",
+        part: {
+          reason: "tool-calls",
+          cost: 0.01,
+          tokens: { input: 100, output: 10, reasoning: 4, cache: { read: 40, write: 2 } },
+        },
+      },
+      {
+        type: "step_finish",
+        part: {
+          reason: "stop",
+          cost: 0.02,
+          tokens: { input: 300, output: 30, reasoning: 0, cache: { read: 60, write: 0 } },
+        },
+      },
+    ]);
+    const scan = scanStepFinish(stdout);
+    expect(scan.usage).toEqual({
+      inputTokens: 400,
+      outputTokens: 40,
+      cachedInputTokens: 102,
+      costUsd: 0.03,
+    });
+  });
+
+  test("usage is undefined when no step-finish part carries token counts", () => {
+    const stdout = ndjson([
+      { type: "step_finish", part: { reason: "stop", sessionID: "sess-1" } },
+      { type: "step_finish", part: { reason: "stop", tokens: { input: 1 } } }, // no output
+    ]);
+    const scan = scanStepFinish(stdout);
+    expect(scan.stepCount).toBe(2);
+    expect(scan.usage).toBeUndefined();
   });
 
   test("stepCount is the positive-evidence gate: zero means no session id should ever be attached", () => {
@@ -244,12 +290,17 @@ describe("opencodeRunner usage-limit classification + resume", () => {
       attempt: 1,
       step: 1,
       rootDir,
+      dirs: {
+        handoff: join(rootDir, ".darkf", "run", RUN_ID, "record", "handoff"),
+        artifacts: join(rootDir, ".darkf", "run", RUN_ID, "record", "artifacts"),
+        workspace: join(rootDir, ".darkf", "run", RUN_ID, "workspace"),
+      },
       ...over,
     };
   }
 
   function successScript(rootDir: string, argvFile: string, sessionId: string): string {
-    const handoffFile = handoffPath(rootDir, RUN_ID, 1, "N");
+    const handoffFile = handoffPath(rootDir, RUN_ID, 1, "N", 1);
     return [
       `printf '%s\\0' "$@" > "${argvFile}"`,
       `echo '{"type":"step_finish","part":{"reason":"stop","sessionID":"${sessionId}"}}'`,
@@ -438,6 +489,29 @@ describe("opencodeRunner usage-limit classification + resume", () => {
     // The fresh prompt path, unchanged.
     expect(prompt).toContain("FRESH-PROMPT-MARKER");
     expect(prompt).not.toContain("Continue where you left off");
+    rmSync(rootDir, { recursive: true, force: true });
+  });
+
+  test("success: the steps' summed usage rides the returned NodeResult, no usage file is written (REQ-16)", async () => {
+    const { rootDir } = install((dir, _argvFile) => {
+      const handoffFile = handoffPath(dir, RUN_ID, 1, "N", 1);
+      return [
+        `echo '{"type":"step_finish","part":{"reason":"tool-calls","sessionID":"sess-u","cost":0.01,"tokens":{"input":100,"output":10,"reasoning":4,"cache":{"read":40,"write":2}}}}'`,
+        `echo '{"type":"step_finish","part":{"reason":"stop","sessionID":"sess-u","cost":0.02,"tokens":{"input":300,"output":30,"reasoning":0,"cache":{"read":60,"write":0}}}}'`,
+        `mkdir -p "$(dirname "${handoffFile}")"`,
+        `echo '{"event":"ok"}' > "${handoffFile}"`,
+      ].join("\n");
+    });
+
+    const result = await opencodeRunner.run("N", def, {}, info(rootDir));
+
+    expect(result).toEqual({
+      event: "ok",
+      agentSessionId: "sess-u",
+      usage: { inputTokens: 400, outputTokens: 40, cachedInputTokens: 102, costUsd: 0.03 },
+    });
+    // There is no usage file (REQ-16): the run directory holds no `usage/` folder.
+    expect(existsSync(join(rootDir, ".darkf", "run", RUN_ID, "usage"))).toBe(false);
     rmSync(rootDir, { recursive: true, force: true });
   });
 });

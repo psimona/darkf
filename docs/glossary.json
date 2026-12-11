@@ -9,27 +9,19 @@
     },
     "check in": {
       "definition": "To put a file into the record of a run.",
-      "variations": [
-        "checked in",
-        "checks in",
-        "checked"
-      ],
+      "variations": ["checked in", "checks in", "checked"],
       "avoid": [],
       "confusableWith": []
     },
     "composite": {
       "definition": "A node that holds child nodes and runs no work of its own.",
-      "variations": [
-        "composites"
-      ],
+      "variations": ["composites"],
       "avoid": [],
       "confusableWith": []
     },
     "counter": {
       "definition": "The step counter that gives a number to each leaf visit.",
-      "variations": [
-        "counters"
-      ],
+      "variations": ["counters"],
       "avoid": [],
       "confusableWith": []
     },
@@ -47,34 +39,25 @@
     },
     "dispatch": {
       "definition": "One start of an agent for a state of a workflow.",
-      "variations": [
-        "dispatches",
-        "dispatched"
-      ],
+      "variations": ["dispatches", "dispatched"],
       "avoid": [],
       "confusableWith": []
     },
     "handoff": {
       "definition": "The file with the result of a node, with an event and an output.",
-      "variations": [
-        "handoffs"
-      ],
+      "variations": ["handoffs"],
       "avoid": [],
       "confusableWith": []
     },
     "idea": {
       "definition": "The idea file that states the need before the PRD.",
-      "variations": [
-        "ideas"
-      ],
+      "variations": ["ideas"],
       "avoid": [],
       "confusableWith": []
     },
     "journal": {
       "definition": "The durable record of the events of one run. It decides what happened.",
-      "variations": [
-        "journals"
-      ],
+      "variations": ["journals"],
       "avoid": [],
       "confusableWith": []
     },
@@ -86,26 +69,19 @@
     },
     "layout": {
       "definition": "The directory structure of the files of a run.",
-      "variations": [
-        "layouts"
-      ],
+      "variations": ["layouts"],
       "avoid": [],
       "confusableWith": []
     },
     "leaf": {
       "definition": "A node that runs an agent or a script. A composite is not a leaf.",
-      "variations": [
-        "leaves"
-      ],
+      "variations": ["leaves"],
       "avoid": [],
       "confusableWith": []
     },
     "nudge": {
       "definition": "A short message to the same agent session that asks it to repair its output.",
-      "variations": [
-        "nudges",
-        "nudged"
-      ],
+      "variations": ["nudges", "nudged"],
       "avoid": [],
       "confusableWith": []
     },
@@ -128,11 +104,7 @@
     },
     "pin": {
       "definition": "To set an exact model or version, so that no default applies.",
-      "variations": [
-        "pins",
-        "pinned",
-        "pinning"
-      ],
+      "variations": ["pins", "pinned", "pinning"],
       "avoid": [],
       "confusableWith": []
     },
@@ -144,47 +116,31 @@
     },
     "re-dispatch": {
       "definition": "A new dispatch of a state after a dispatch of it failed.",
-      "variations": [
-        "re-dispatches",
-        "re-dispatched"
-      ],
+      "variations": ["re-dispatches", "re-dispatched"],
       "avoid": [],
       "confusableWith": []
     },
     "reconcile": {
       "definition": "To compare an entry of the run registry with the journal and make the entry agree.",
-      "variations": [
-        "reconciles",
-        "reconciled",
-        "reconciliation"
-      ],
+      "variations": ["reconciles", "reconciled", "reconciliation"],
       "avoid": [],
       "confusableWith": []
     },
     "resume": {
       "definition": "To start a run again from its journal.",
-      "variations": [
-        "resumed",
-        "resumes"
-      ],
+      "variations": ["resumed", "resumes"],
       "avoid": [],
       "confusableWith": []
     },
     "run header": {
       "definition": "The first record of a journal. It describes the run.",
-      "variations": [
-        "run headers"
-      ],
+      "variations": ["run headers"],
       "avoid": [],
       "confusableWith": []
     },
     "run registry": {
       "definition": "The darkf record of all runs, with one entry for each run. It is a cache. When it disagrees with the journal of a run, the journal is correct.",
-      "variations": [
-        "run registries",
-        "registry entry",
-        "registry entries"
-      ],
+      "variations": ["run registries", "registry entry", "registry entries"],
       "avoid": [],
       "confusableWith": [
         {
@@ -199,49 +155,37 @@
     },
     "sentinel": {
       "definition": "A reserved target that ends a run, DONE or FAILED.",
-      "variations": [
-        "sentinels"
-      ],
+      "variations": ["sentinels"],
       "avoid": [],
       "confusableWith": []
     },
     "skill": {
       "definition": "A skill is a set of instructions that an agent loads for a task.",
-      "variations": [
-        "skills"
-      ],
+      "variations": ["skills"],
       "avoid": [],
       "confusableWith": []
     },
     "stall": {
       "definition": "A dispatch that shows no progress.",
-      "variations": [
-        "stalls"
-      ],
+      "variations": ["stalls"],
       "avoid": [],
       "confusableWith": []
     },
     "supersedes": {
       "definition": "A spec replaces part of another spec.",
-      "variations": [
-        "superseded"
-      ],
+      "variations": ["superseded"],
       "avoid": [],
       "confusableWith": []
     },
     "tick": {
       "definition": "One round of a loop that polls at a fixed interval.",
-      "variations": [
-        "ticks"
-      ],
+      "variations": ["ticks"],
       "avoid": [],
       "confusableWith": []
     },
     "timeline": {
       "definition": "The events of a run in order, as the journal shows them.",
-      "variations": [
-        "timelines"
-      ],
+      "variations": ["timelines"],
       "avoid": [],
       "confusableWith": []
     }

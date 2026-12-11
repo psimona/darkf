@@ -174,11 +174,12 @@ id it does not recognize. It must not call a model.
 
 ### What a run records
 
-Each agent dispatch's `running` status in the journal carries `runner` (the
-selected name, absent for the default) and `runnerKind` (the resolved
-runner's `kind`, absent when it declares none). `darkf report` prints both.
-Session ids stay inside one node visit, and a state keeps its runner for the
-whole visit, so one harness never receives another's session id.
+Each agent dispatch opens a `node-started` record in the journal whose
+body carries `runner` (the selected name, absent for the default) and
+`runnerKind` (the resolved runner's `kind`, absent when it declares
+none). `darkf report` prints both. Session ids stay inside one node
+visit, and a state keeps its runner for the whole visit, so one harness
+never receives another's session id.
 
 ### Writing your own
 

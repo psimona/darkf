@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.11.0
+
+### Breaking: the journal is the authoritative record of a run
+
+The run folder changes shape, with no migration. `.darkf/` holds only
+`registry/<runId>.json` and `run/<runId>/`. A run directory holds only
+`process/` (`pid`, `log`), `record/` (`journal.jsonl`, `handoff/`,
+`artifacts/`) and `workspace/`. The journal is a typed timeline index: every
+line carries a `type` from the closed `RecordType` registry and a tick, and
+every detail sits in a file that the journal names. Node output no longer
+sits inline. `process/pid` replaces the `ready` file, and `process/log`
+replaces `worker.log`. Usage moved from the `usage/` rows into `agent-usage`
+records. A run recorded with darkf 0.10.0 cannot be read by this release.
+
+### Added
+
+- The kit entry exports the journal API: the record types, `parseJournal`,
+  `foldRun` and `renderShape`. A consumer folds a run folder and renders its
+  flow diagram from the `workflow-start` record alone, with no `workflow.ts`
+  and no registry entry.
+
 ## 0.10.0
 
 ### Added

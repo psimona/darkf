@@ -12,9 +12,8 @@ any mermaid-aware viewer (GitHub renders mermaid code blocks natively) to
 see the graph. This reads only `workflow.ts`; it never runs anything, so
 it's safe to use on a workflow that calls a real paid agent.
 
-Every `darkf run` also writes `.darkf/last-run.mmd` next to the workflow —
-the same render, with the trace's last-visited state highlighted. That
-file is what the quickstart's diagram in this site was generated from.
+Every `darkf run` prints the journal path at the end — the diagram of the
+run's workflow comes from the `workflow-start` record of that journal.
 
 The mermaid definition is a render target, never a parsed input — darkf
 never reads a `.mmd` file back as a workflow. The `WorkflowDef` object in

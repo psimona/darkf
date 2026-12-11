@@ -1,6 +1,13 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { DONE, FAILED, parseEventLog } from "../core/index.ts";
+import {
+  foldRun,
+  journalFilePath,
+  parseJournal,
+  registryDirPath,
+  registryEntryPath,
+  runDirPath,
+} from "../core/index.ts";
 
 export const SCHEMA_VERSION = 1;
 
@@ -42,7 +49,7 @@ export interface RegistryEntry {
    *  docs/specs/_built/registry-lifecycle/spec.md. */
   bootId?: string;
   /** Set only when `status` is `"failed-start"`: the last lines of
-   *  `worker.log` — the worker process's own captured stderr — so the
+   *  `process/log` — the worker process's own captured output — so the
    *  failure self-documents without a foreground reproduction. */
   startFailureDetail?: string;
   /** Version of the darkf engine that started this run, recorded at
@@ -88,36 +95,25 @@ export function projectRoot(cwd: string = process.cwd()): string {
   }
 }
 
+// Every run path below reads the core run paths module — the one source of
+// run and dispatch paths; this file assembles none by hand (D-19).
+
 export function registryDir(root: string): string {
-  return join(root, ".darkf", "registry");
+  return registryDirPath(root);
 }
 
 export function entryPath(root: string, runId: string): string {
-  return join(registryDir(root), `${runId}.json`);
+  return registryEntryPath(root, runId);
 }
 
 export function journalPathFor(entry: RegistryEntry): string {
-  return join(entry.rootDir, ".darkf", "run", entry.runId, "journal.jsonl");
+  return journalFilePath(entry.rootDir, entry.runId);
 }
 
-// These three take `(rootDir, runId)` directly, not a `RegistryEntry` — the
-// readiness-gating in `startCmd` needs them *before* any entry exists.
+// Takes `(rootDir, runId)` directly, not a `RegistryEntry` — callers need it
+// before any entry exists.
 export function runArtifactsDir(rootDir: string, runId: string): string {
-  return join(rootDir, ".darkf", "run", runId);
-}
-
-/** Written by the worker (`workerCmd`) once the workflow module has
- *  loaded — see docs/specs/_built/registry-lifecycle/spec.md. Its mere
- *  existence is the proof `start` waits for; contents are never read. */
-export function readyPath(rootDir: string, runId: string): string {
-  return join(runArtifactsDir(rootDir, runId), "ready");
-}
-
-/** The detached worker's own stderr, captured here instead of discarded —
- *  every startup failure self-documents without a foreground
- *  reproduction. */
-export function workerLogPath(rootDir: string, runId: string): string {
-  return join(runArtifactsDir(rootDir, runId), "worker.log");
+  return runDirPath(rootDir, runId);
 }
 
 /** `undefined` on a non-Linux host, or if the file can't be read — both
@@ -219,20 +215,22 @@ export function readJournalText(journalPath: string): string {
   }
 }
 
-// The journal's authoritative terminal outcome, read from its last line only.
-// A `DONE`-tagged `succeeded` last line means the run's end marker; a
-// `FAILED`-tagged `failed` last line means `run_failure` routed the graph to
-// its failure terminal; a `crashed` last line is the crashing leaf's own
-// terminal emit. Anything else means the run had not reached a terminal state
-// in the journal.
+// The journal's authoritative terminal outcome, read through the typed
+// records (D-24): a readable `run-end` body grades the run. A crash the
+// engine recorded without a following `run-end` — the process died between
+// the two writes — grades too: the crashing visit is the newest closed visit
+// with nothing open, and the engine ends a run right where it records the
+// crash. Anything else means the run had not reached a terminal state in the
+// journal.
 export type TerminalOutcome = "succeeded" | "failed" | "crashed";
 
 export function journalTerminal(journalText: string): TerminalOutcome | undefined {
-  const last = parseEventLog(journalText).at(-1);
-  if (!last) return undefined;
-  if (last.state === DONE && last.status.phase === "succeeded") return "succeeded";
-  if (last.state === FAILED && last.status.phase === "failed") return "failed";
-  if (last.status.phase === "crashed") return "crashed";
+  const run = foldRun(parseJournal(journalText));
+  if (run.outcome !== null) return run.outcome;
+  const last = run.visits.at(-1);
+  if (run.current === null && last?.phase === "crashed" && last.crashReason !== undefined) {
+    return "crashed";
+  }
   return undefined;
 }
 

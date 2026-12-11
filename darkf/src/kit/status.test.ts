@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
-  type CrashReason,
-  EXIT,
-  FAILED,
-  type NodeEvent,
-  type NodeResult,
+  type AgentRunnerKind,
+  type AgentUsageBody,
+  CrashKind,
+  type KnownJournalRecord,
+  RecordType,
   type TaskList,
+  type WorkflowTick,
 } from "../core/index.ts";
 import {
   agentStallWarning,
@@ -18,72 +19,143 @@ import {
   stallWarning,
 } from "./status.ts";
 
+// The typed record shapes the engine writes since the journal feature
+// (docs/specs/journal). Journals written before it have no reader anymore
+// (NG-6: the old layout breaks, with no migration and no fallback).
 const R = "run-id";
-function begin(seed: NodeResult = {}): NodeEvent {
+
+function tick(at: number, path: string[] = [], step = 1, attempt = 1): WorkflowTick {
+  return { at, path, step, attempt };
+}
+
+// Line 1 of every journal: the run's identity (REQ-2). The shape rides the
+// body (REQ-4); the folds read identity only, so one minimal shape serves
+// every fixture.
+const SHAPE = {
+  start: "S",
+  nodes: [{ id: "S", title: "S", kind: "script" as const, transitions: [] }],
+};
+
+function start(at = 1000): KnownJournalRecord {
   return {
-    runId: R,
-    state: EXIT,
-    scopePath: [],
-    status: { phase: "succeeded", result: seed },
-    timestamp: 1000,
+    type: RecordType.WorkflowStart,
+    tick: { at, path: [], step: 0, attempt: 0 },
+    body: { formatVersion: 1, runId: R, pid: 4242, source: { dirty: false }, shape: SHAPE },
   };
 }
-function end(final: NodeResult = {}): NodeEvent {
+
+function runEnd(outcome: "succeeded" | "failed" | "crashed", at: number): KnownJournalRecord {
   return {
-    runId: R,
-    state: EXIT,
-    scopePath: [],
-    status: { phase: "succeeded", result: final },
-    timestamp: 3000,
+    type: RecordType.RunEnd,
+    tick: { at, path: [], step: 0, attempt: 0 },
+    body: { outcome },
   };
 }
-function running(
-  state: string,
-  ts: number,
-  attempt = 1,
-  agentSessionId?: string,
-  nudgeAttempt?: number,
-  nudgeReason?: CrashReason["kind"],
-): NodeEvent {
+
+interface OpenOpts {
+  /** The enclosing composites; the leaf comes last in the tick path. */
+  path?: string[];
+  step?: number;
+  attempt?: number;
+  runner?: string;
+  runnerKind?: AgentRunnerKind;
+  agentSessionId?: string;
+}
+
+function opened(node: string, at: number, opts: OpenOpts = {}): KnownJournalRecord {
+  const { path = [], step = 1, attempt = 1, runner, runnerKind, agentSessionId } = opts;
   return {
-    runId: R,
-    state,
-    scopePath: [],
-    status: {
-      phase: "running",
-      attempt,
-      startedAt: ts,
-      lastHeartbeat: ts,
-      agentSessionId,
-      nudgeAttempt,
-      nudgeReason,
+    type: RecordType.NodeStarted,
+    tick: tick(at, [...path, node], step, attempt),
+    body: {
+      ...(runner !== undefined ? { runner } : {}),
+      ...(runnerKind !== undefined ? { runnerKind } : {}),
+      ...(agentSessionId !== undefined ? { agentSessionId } : {}),
     },
-    timestamp: ts,
   };
 }
-function succeeded(state: string, ts: number, result: NodeResult = {}): NodeEvent {
-  return { runId: R, state, scopePath: [], status: { phase: "succeeded", result }, timestamp: ts };
-}
-function crashed(state: string, ts: number, reason: CrashReason, attempt = 1): NodeEvent {
+
+function heartbeat(
+  node: string,
+  at: number,
+  progress: { agentStepCount?: number; agentIdleMs?: number } = {},
+  opts: OpenOpts = {},
+): KnownJournalRecord {
+  const { path = [], step = 1, attempt = 1 } = opts;
   return {
-    runId: R,
-    state,
-    scopePath: [],
-    status: { phase: "crashed", reason, attempt },
-    timestamp: ts,
+    type: RecordType.Heartbeat,
+    tick: tick(at, [...path, node], step, attempt),
+    body: {
+      ...(progress.agentStepCount !== undefined ? { agentStepCount: progress.agentStepCount } : {}),
+      ...(progress.agentIdleMs !== undefined ? { agentIdleMs: progress.agentIdleMs } : {}),
+    },
   };
 }
-function failedEnd(result: NodeResult = {}): NodeEvent {
+
+function nudged(
+  node: string,
+  at: number,
+  attempt: number,
+  reason: CrashKind,
+  opts: OpenOpts = {},
+): KnownJournalRecord {
+  const { path = [], step = 1 } = opts;
   return {
-    runId: R,
-    state: FAILED,
-    scopePath: [],
-    status: { phase: "failed", result },
-    timestamp: 3000,
+    type: RecordType.NodeNudge,
+    tick: tick(at, [...path, node], step, attempt),
+    body: { reason },
   };
 }
-function journalText(events: NodeEvent[]): string {
-  return events.map((e) => JSON.stringify(e)).join("\n");
+
+function waited(
+  node: string,
+  at: number,
+  backoff: { probe: number; nextAttemptAt: number; waitedMs: number },
+  opts: OpenOpts = {},
+): KnownJournalRecord {
+  const { path = [], step = 1, attempt = 1 } = opts;
+  return {
+    type: RecordType.WaitMarker,
+    tick: tick(at, [...path, node], step, attempt),
+    body: backoff,
+  };
+}
+
+function succeeded(
+  node: string,
+  at: number,
+  event?: string,
+  opts: OpenOpts = {},
+): KnownJournalRecord {
+  const { path = [], step = 1, attempt = 1, agentSessionId } = opts;
+  return {
+    type: RecordType.NodeSucceeded,
+    tick: tick(at, [...path, node], step, attempt),
+    body: {
+      ...(event !== undefined ? { event } : {}),
+      ...(agentSessionId !== undefined ? { agentSessionId } : {}),
+    },
+  };
+}
+
+function crashed(
+  node: string,
+  at: number,
+  attempt: number,
+  reason: CrashKind,
+  text?: string,
+  opts: OpenOpts = {},
+): KnownJournalRecord {
+  const { path = [], step = 1 } = opts;
+  return {
+    type: RecordType.NodeCrashed,
+    tick: tick(at, [...path, node], step, attempt),
+    body: { reason, ...(text !== undefined ? { text } : {}) },
+  };
+}
+
+function lines(records: KnownJournalRecord[]): string {
+  return records.map((r) => JSON.stringify(r)).join("\n");
 }
 
 test("foldJournal on an empty journal returns the empty digest", () => {
@@ -96,51 +168,67 @@ test("foldJournal on an empty journal returns the empty digest", () => {
   });
 });
 
-test("foldJournal on a succeeded journal detects begin/end, final node, visits, runtime", () => {
-  const seed = { output: { message: "hi" } };
-  const final = { output: "done" };
+test("foldJournal on a succeeded run detects begin/end, final event, visits, runtime", () => {
   const digest = foldJournal(
-    journalText([begin(seed), running("S", 2000), succeeded("S", 2500, final), end(final)]),
-  );
-  expect(digest.hasBegin).toBe(true);
-  expect(digest.hasEnd).toBe(true);
-  expect(digest.seed).toEqual(seed);
-  expect(digest.finalResult).toEqual(final);
-  expect(digest.current).toEqual({ state: EXIT, phase: "succeeded" });
-  expect(digest.visits).toEqual({ S: 1 });
-  expect(digest.runtimeMs).toBe(3000 - 1000);
-});
-
-test("foldJournal on a crashed journal records the crash and no end marker", () => {
-  const reason: CrashReason = { kind: "runner-error", error: "boom" };
-  const digest = foldJournal(
-    journalText([begin(), running("Solo", 2000), crashed("Solo", 2600, reason, 2)]),
-  );
-  expect(digest.hasBegin).toBe(true);
-  expect(digest.hasEnd).toBe(false);
-  expect(digest.current).toEqual({ state: "Solo", phase: "crashed" });
-  expect(digest.crash).toEqual({ attempt: 2, reason });
-  expect(digest.visits).toEqual({ Solo: 1 });
-});
-
-test("foldJournal on a FAILED-terminated journal detects hasEnd/finalResult, same as succeeded", () => {
-  const final = { output: { kind: "stuck_signature" } };
-  const digest = foldJournal(
-    journalText([
-      begin(),
-      running("RunFailure", 2000),
-      succeeded("RunFailure", 2500),
-      failedEnd(final),
+    lines([
+      start(1000),
+      opened("S", 2000),
+      succeeded("S", 2500, "done"),
+      runEnd("succeeded", 3000),
     ]),
   );
   expect(digest.hasBegin).toBe(true);
   expect(digest.hasEnd).toBe(true);
-  expect(digest.finalResult).toEqual(final);
-  expect(digest.current).toEqual({ state: FAILED, phase: "failed" });
+  // The routing event is the one result fact the journal holds (D-2).
+  expect(digest.finalResult).toEqual({ event: "done" });
+  // The run is over: no dispatch is open, so the digest is nowhere (REQ-8).
+  expect(digest.current).toBeNull();
+  expect(digest.visits).toEqual({ S: 1 });
+  expect(digest.runtimeMs).toBe(3000 - 1000);
 });
 
-test("foldJournal on a still-running journal shows the running node", () => {
-  const digest = foldJournal(journalText([begin(), running("Write", 2000)]));
+test("foldJournal on a crashed run records the crash kind and attempt", () => {
+  const digest = foldJournal(
+    lines([
+      start(1000),
+      opened("Solo", 2000, { attempt: 2 }),
+      crashed("Solo", 2600, 2, CrashKind.RunnerError, "boom"),
+      runEnd("crashed", 2650),
+    ]),
+  );
+  expect(digest.hasEnd).toBe(true);
+  expect(digest.crash).toEqual({ attempt: 2, reason: CrashKind.RunnerError });
+  expect(digest.current).toBeNull();
+  expect(digest.visits).toEqual({ Solo: 1 });
+});
+
+test("a crash whose run-end never made it to disk still grades the crash", () => {
+  // The process died between the node-crashed record and the run-end
+  // record; the crash the engine recorded is how it ended.
+  const digest = foldJournal(
+    lines([start(1000), opened("Solo", 2000), crashed("Solo", 2600, 2, CrashKind.Timeout)]),
+  );
+  expect(digest.hasEnd).toBe(false);
+  expect(digest.crash).toEqual({ attempt: 2, reason: CrashKind.Timeout });
+});
+
+test("foldJournal on a failed run detects hasEnd/finalResult, same as succeeded", () => {
+  const digest = foldJournal(
+    lines([
+      start(1000),
+      opened("RunFailure", 2000),
+      succeeded("RunFailure", 2500, "gave_up"),
+      runEnd("failed", 3000),
+    ]),
+  );
+  expect(digest.hasBegin).toBe(true);
+  expect(digest.hasEnd).toBe(true);
+  expect(digest.finalResult).toEqual({ event: "gave_up" });
+  expect(digest.current).toBeNull();
+});
+
+test("foldJournal on a still-running run shows the running node", () => {
+  const digest = foldJournal(lines([start(1000), opened("Write", 2000)]));
   expect(digest.current).toEqual({
     state: "Write",
     phase: "running",
@@ -152,7 +240,9 @@ test("foldJournal on a still-running journal shows the running node", () => {
 });
 
 test("foldJournal surfaces a running node's agentSessionId, omits it when absent", () => {
-  const withSession = foldJournal(journalText([begin(), running("Write", 2000, 1, "sess-123")]));
+  const withSession = foldJournal(
+    lines([start(), opened("Write", 2000, { agentSessionId: "sess-123" })]),
+  );
   expect(withSession.current).toEqual({
     state: "Write",
     phase: "running",
@@ -161,18 +251,13 @@ test("foldJournal surfaces a running node's agentSessionId, omits it when absent
     agentSessionId: "sess-123",
   });
 
-  const withoutSession = foldJournal(journalText([begin(), running("Write", 2000)]));
+  const withoutSession = foldJournal(lines([start(), opened("Write", 2000)]));
   expect(withoutSession.current?.agentSessionId).toBeUndefined();
 });
 
 test("foldJournal: heartbeats neither inflate visits nor reset liveness", () => {
   const digest = foldJournal(
-    journalText([
-      begin(),
-      running("Write", 2000),
-      running("Write", 2030), // heartbeat — same dispatch still open
-      running("Write", 2060), // heartbeat
-    ]),
+    lines([start(1000), opened("Write", 2000), heartbeat("Write", 2030), heartbeat("Write", 2060)]),
   );
   expect(digest.visits).toEqual({ Write: 1 });
   expect(digest.current?.phase).toBe("running");
@@ -182,22 +267,17 @@ test("foldJournal: heartbeats neither inflate visits nor reset liveness", () => 
 
 test("stallWarning fires only for a running node with stale heartbeats", () => {
   const NOW = 200_000;
-  const stale = foldJournal(journalText([begin(), running("Write", 2000)]));
+  const stale = foldJournal(lines([start(1000), opened("Write", 2000)]));
   // lastHeartbeat = 2000, now = 200_000 → far past the 90s stall window
   expect(stallWarning(stale, NOW)).toContain("stall suspected");
-  const fresh = foldJournal(journalText([begin(), running("Write", NOW - 1000)]));
+  const fresh = foldJournal(lines([start(1000), opened("Write", NOW - 1000)]));
   expect(stallWarning(fresh, NOW)).toBeNull();
   const done = foldJournal(
-    journalText([
-      begin(),
-      running("Write", 2000),
-      {
-        runId: R,
-        state: "Write",
-        scopePath: [],
-        status: { phase: "succeeded", result: {} },
-        timestamp: 3000,
-      },
+    lines([
+      start(1000),
+      opened("Write", 2000),
+      succeeded("Write", 3000),
+      runEnd("succeeded", 3000),
     ]),
   );
   expect(stallWarning(done, NOW)).toBeNull();
@@ -205,53 +285,40 @@ test("stallWarning fires only for a running node with stale heartbeats", () => {
 
 test("foldJournal surfaces a running node's nudgeAttempt/nudgeReason, omits them when absent", () => {
   const nudging = foldJournal(
-    journalText([begin(), running("Write", 2000, 1, "sess-1", 2, "handoff-missing")]),
+    lines([
+      start(),
+      opened("Write", 2000, { agentSessionId: "sess-1" }),
+      nudged("Write", 2050, 2, CrashKind.HandoffMissing),
+      nudged("Write", 2100, 3, CrashKind.HandoffMissing),
+    ]),
   );
   expect(nudging.current).toEqual({
     state: "Write",
     phase: "running",
     startedAt: 2000,
-    lastHeartbeat: 2000,
+    lastHeartbeat: 2100, // the newest record on the visit, nudge or not
     agentSessionId: "sess-1",
     nudgeAttempt: 2,
-    nudgeReason: "handoff-missing",
+    nudgeReason: CrashKind.HandoffMissing,
   });
 
-  const plain = foldJournal(journalText([begin(), running("Write", 2000)]));
+  const plain = foldJournal(lines([start(), opened("Write", 2000)]));
   expect(plain.current?.nudgeAttempt).toBeUndefined();
   expect(plain.current?.nudgeReason).toBeUndefined();
 });
 
-function runningWithAgentProgress(
-  state: string,
-  heartbeatTs: number,
-  agentStepCount: number,
-  agentIdleMs: number,
-): NodeEvent {
-  return {
-    runId: R,
-    state,
-    scopePath: [],
-    status: {
-      phase: "running",
-      attempt: 1,
-      startedAt: heartbeatTs,
-      lastHeartbeat: heartbeatTs,
-      agentStepCount,
-      agentIdleMs,
-    },
-    timestamp: heartbeatTs,
-  };
-}
-
 test("foldJournal surfaces a running node's agentStepCount/agentIdleMs, omits them when absent", () => {
   const withProgress = foldJournal(
-    journalText([begin(), runningWithAgentProgress("Write", 2000, 5, 1200)]),
+    lines([
+      start(),
+      opened("Write", 1000),
+      heartbeat("Write", 2000, { agentStepCount: 5, agentIdleMs: 1200 }),
+    ]),
   );
   expect(withProgress.current?.agentStepCount).toBe(5);
   expect(withProgress.current?.agentIdleMs).toBe(1200);
 
-  const plain = foldJournal(journalText([begin(), running("Write", 2000)]));
+  const plain = foldJournal(lines([start(), opened("Write", 2000)]));
   expect(plain.current?.agentStepCount).toBeUndefined();
   expect(plain.current?.agentIdleMs).toBeUndefined();
 });
@@ -260,84 +327,81 @@ test("agentStallWarning fires only once agent idle time (as of now) exceeds the 
   const NOW = 20 * 60_000; // 20 minutes
   // lastHeartbeat at t=0, agentIdleMs=1000 as of that heartbeat → live idle
   // is ~20 minutes by `now`, past the 15-minute default.
-  const stale = foldJournal(journalText([begin(), runningWithAgentProgress("Write", 0, 3, 1000)]));
+  const stale = foldJournal(
+    lines([
+      start(),
+      opened("Write", 0),
+      heartbeat("Write", 0, { agentStepCount: 3, agentIdleMs: 1000 }),
+    ]),
+  );
   const warning = agentStallWarning(stale, NOW);
   expect(warning).toContain("agent stall suspected");
   expect(warning).toContain("steps so far: 3");
 
   // Fresh heartbeat, same idle-as-of-heartbeat value → live idle is small.
   const fresh = foldJournal(
-    journalText([begin(), runningWithAgentProgress("Write", NOW - 1000, 3, 1000)]),
+    lines([
+      start(),
+      opened("Write", NOW - 1000),
+      heartbeat("Write", NOW - 1000, { agentStepCount: 3, agentIdleMs: 1000 }),
+    ]),
   );
   expect(agentStallWarning(fresh, NOW)).toBeNull();
 });
 
 test("agentStallWarning never fires without agentIdleMs evidence (script dispatch, or no progress reported yet)", () => {
   const NOW = 20 * 60_000;
-  const noProgress = foldJournal(journalText([begin(), running("Build", 0)]));
+  const noProgress = foldJournal(lines([start(), opened("Build", 0)]));
   expect(agentStallWarning(noProgress, NOW)).toBeNull();
 });
 
 test("nudgeWarning fires only for a running node with an active nudge", () => {
   const nudging = foldJournal(
-    journalText([begin(), running("Write", 2000, 1, "sess-1", 2, "handoff-missing")]),
+    lines([
+      start(),
+      opened("Write", 2000, { agentSessionId: "sess-1" }),
+      nudged("Write", 2050, 2, CrashKind.HandoffMissing),
+      nudged("Write", 2100, 3, CrashKind.HandoffMissing),
+    ]),
   );
   expect(nudgeWarning(nudging)).toBe("nudging attempt 2/3 (handoff-missing) — supervisor decides");
 
-  const plain = foldJournal(journalText([begin(), running("Write", 2000)]));
+  const plain = foldJournal(lines([start(), opened("Write", 2000)]));
   expect(nudgeWarning(plain)).toBeNull();
 
   const done = foldJournal(
-    journalText([
-      begin(),
-      running("Write", 2000, 1, "sess-1", 2, "handoff-missing"),
-      succeeded("Write", 2500, {}),
+    lines([
+      start(),
+      opened("Write", 2000, { agentSessionId: "sess-1" }),
+      nudged("Write", 2050, 2, CrashKind.HandoffMissing),
+      succeeded("Write", 2500, "ok", { attempt: 2 }),
     ]),
   );
   expect(nudgeWarning(done)).toBeNull();
 });
 
-function runningWithLimitBackoff(
-  state: string,
-  heartbeatTs: number,
-  backoff: { probe: number; nextAttemptAt: number; waitedMs: number },
-): NodeEvent {
-  return {
-    runId: R,
-    state,
-    scopePath: [],
-    status: {
-      phase: "running",
-      attempt: 1,
-      startedAt: heartbeatTs,
-      lastHeartbeat: heartbeatTs,
-      limitBackoff: backoff,
-    },
-    timestamp: heartbeatTs,
-  };
-}
-
 test("foldJournal surfaces a running node's limitBackoff, omits it when absent", () => {
   const waiting = foldJournal(
-    journalText([
-      begin(),
-      runningWithLimitBackoff("Write", 2000, { probe: 1, nextAttemptAt: 2600, waitedMs: 600 }),
+    lines([
+      start(),
+      opened("Write", 2000),
+      waited("Write", 2100, { probe: 1, nextAttemptAt: 2600, waitedMs: 600 }),
     ]),
   );
   expect(waiting.current?.limitBackoff).toEqual({ probe: 1, nextAttemptAt: 2600, waitedMs: 600 });
 
-  const plain = foldJournal(journalText([begin(), running("Write", 2000)]));
+  const plain = foldJournal(lines([start(), opened("Write", 2000)]));
   expect(plain.current?.limitBackoff).toBeUndefined();
 });
 
-test("limitWarning renders the probe countdown from the latest waiting heartbeat", () => {
+test("limitWarning renders the probe countdown from the latest wait marker", () => {
   const NOW = 3_600_000;
   // 22 minutes until the next attempt; defaults give a 24h/30min = 48 total.
   const digest = foldJournal(
-    journalText([
-      begin(),
-      running("Write", NOW - 8 * 60_000),
-      runningWithLimitBackoff("Write", NOW - 1_000, {
+    lines([
+      start(NOW - 8 * 60_000),
+      opened("Write", NOW - 8 * 60_000),
+      waited("Write", NOW - 1_000, {
         probe: 3,
         nextAttemptAt: NOW + 22 * 60_000,
         waitedMs: 90 * 60_000,
@@ -347,37 +411,41 @@ test("limitWarning renders the probe countdown from the latest waiting heartbeat
   expect(limitWarning(digest, NOW)).toBe("usage limit — probe 3/48, next attempt in 22m");
 });
 
-test("limitWarning is null for a plain running heartbeat, and once the wait ends (latest running status has no limitBackoff)", () => {
-  const plain = foldJournal(journalText([begin(), running("Write", 2000)]));
+test("limitWarning is null for a plain running heartbeat, and once the wait ends (the visit re-opened)", () => {
+  const plain = foldJournal(lines([start(), opened("Write", 2000)]));
   expect(limitWarning(plain)).toBeNull();
 
-  // The post-wait re-dispatch's running status carries no limitBackoff — the
-  // warning must clear while the probe dispatch itself is running.
+  // The post-wait re-dispatch opens the visit again (same path, no
+  // wait-marker since) — the warning must clear while the probe dispatch
+  // itself is running.
   const probing = foldJournal(
-    journalText([
-      begin(),
-      runningWithLimitBackoff("Write", 2000, { probe: 1, nextAttemptAt: 2600, waitedMs: 600 }),
-      running("Write", 2600),
+    lines([
+      start(),
+      opened("Write", 2000),
+      waited("Write", 2100, { probe: 1, nextAttemptAt: 2600, waitedMs: 600 }),
+      opened("Write", 2600),
     ]),
   );
   expect(limitWarning(probing)).toBeNull();
 });
 
-test("foldJournal counts distinct visits, not retry attempts", () => {
-  // Write visited once (two attempts), then Test visited once
-  const events = [
-    begin(),
-    running("Write", 1100, 1),
-    running("Write", 1200, 2),
-    succeeded("Write", 1300),
-    running("Test", 1400, 1),
-  ];
-  const digest = foldJournal(journalText(events));
-  expect(digest.visits).toEqual({ Write: 1, Test: 1 });
+test("foldJournal counts one visit per dispatch (REQ-3) — a retried visit's re-entry opens again", () => {
+  // Write dispatched twice (the retry's re-entry; D-8 puts the attempt in
+  // every record), then Test dispatched once.
+  const digest = foldJournal(
+    lines([
+      start(1000),
+      opened("Write", 1100, { attempt: 1 }),
+      opened("Write", 1200, { attempt: 2 }),
+      succeeded("Write", 1300, "ok", { attempt: 2 }),
+      opened("Test", 1400),
+    ]),
+  );
+  expect(digest.visits).toEqual({ Write: 2, Test: 1 });
 });
 
-test("foldJournal tolerates a torn trailing line (parseEventLog skips it)", () => {
-  const digest = foldJournal(`${journalText([begin(), running("S", 2000)])}\n{torn`);
+test("foldJournal tolerates a torn trailing line (the parser skips it)", () => {
+  const digest = foldJournal(`${lines([start(), opened("S", 2000)])}\n{torn`);
   expect(digest.current).toEqual({
     state: "S",
     phase: "running",
@@ -386,77 +454,53 @@ test("foldJournal tolerates a torn trailing line (parseEventLog skips it)", () =
   });
 });
 
-test("classifyTerminal: journal's last line is authoritative for succeeded/crashed", () => {
-  expect(classifyTerminal(journalText([begin(), end()]), false)).toBe("succeeded");
-  expect(classifyTerminal(journalText([begin(), end()]), true)).toBe("succeeded"); // PID state irrelevant
-  expect(
-    classifyTerminal(
-      journalText([begin(), crashed("S", 2000, { kind: "timeout", elapsedMs: 1 })]),
-      true,
-    ),
-  ).toBe("crashed");
+test("classifyTerminal: the run-end outcome is authoritative, PID state irrelevant", () => {
+  const done = lines([start(), runEnd("succeeded", 3000)]);
+  expect(classifyTerminal(done, false)).toBe("succeeded");
+  expect(classifyTerminal(done, true)).toBe("succeeded");
+
+  const failed = lines([
+    start(),
+    opened("RunFailure", 2000),
+    succeeded("RunFailure", 2500, "gave_up"),
+    runEnd("failed", 3000),
+  ]);
+  expect(classifyTerminal(failed, true)).toBe("failed");
+  expect(classifyTerminal(failed, false)).toBe("failed");
+
+  const crashedRun = lines([
+    start(),
+    opened("S", 2000),
+    crashed("S", 2600, 1, CrashKind.Timeout),
+    runEnd("crashed", 2650),
+  ]);
+  expect(classifyTerminal(crashedRun, true)).toBe("crashed");
 });
 
-test("classifyTerminal: a FAILED-tagged last line reads as failed, not crashed", () => {
-  expect(
-    classifyTerminal(journalText([begin(), succeeded("RunFailure", 2000), failedEnd()]), true),
-  ).toBe("failed");
-  expect(
-    classifyTerminal(journalText([begin(), succeeded("RunFailure", 2000), failedEnd()]), false),
-  ).toBe("failed"); // PID state irrelevant, same as succeeded/crashed
+test("classifyTerminal: a crash recorded without a run-end still grades crashed", () => {
+  // The process died between the node-crashed record and the run-end record.
+  const died = lines([start(), opened("S", 2000), crashed("S", 2600, 1, CrashKind.Timeout)]);
+  expect(classifyTerminal(died, false)).toBe("crashed");
 });
 
-test("classifyTerminal: no terminal marker -> running if PID alive, else orphaned", () => {
-  const notDone = journalText([begin(), running("S", 2000)]);
-  expect(classifyTerminal(notDone, true)).toBe("running");
-  expect(classifyTerminal(notDone, false)).toBe("orphaned");
+test("classifyTerminal: no terminal outcome -> running if PID alive, else orphaned", () => {
+  const runningJournal = lines([start(), opened("S", 2000)]);
+  expect(classifyTerminal(runningJournal, true)).toBe("running");
+  expect(classifyTerminal(runningJournal, false)).toBe("orphaned");
   expect(classifyTerminal("", false)).toBe("orphaned"); // missing journal + dead PID
   expect(classifyTerminal("", true)).toBe("running");
 });
 
 describe("foldReport", () => {
-  test("one dispatch row per running->terminal pair, attempt-normalized", () => {
-    // Terminal journal events do NOT carry `attempt` — only running events do.
-    // The fold must match them despite that (regression: rows were dropped).
-    const journal = [
-      {
-        runId: "r",
-        state: "[*]",
-        scopePath: [],
-        status: { phase: "succeeded", result: {} },
-        timestamp: 0,
-      },
-      {
-        runId: "r",
-        state: "Implement",
-        scopePath: [],
-        status: { phase: "running", attempt: 1 },
-        timestamp: 100,
-      },
-      {
-        runId: "r",
-        state: "Implement",
-        scopePath: [],
-        status: { phase: "succeeded", result: { event: "implemented" } },
-        timestamp: 600,
-      },
-      {
-        runId: "r",
-        state: "Verify",
-        scopePath: [],
-        status: { phase: "running", attempt: 1 },
-        timestamp: 600,
-      },
-      {
-        runId: "r",
-        state: "Verify",
-        scopePath: [],
-        status: { phase: "succeeded", result: { event: "green" } },
-        timestamp: 1600,
-      },
-    ]
-      .map((e) => JSON.stringify(e))
-      .join("\n");
+  test("one dispatch row per node-started->terminal pair", () => {
+    const journal = lines([
+      start(0),
+      opened("Implement", 100),
+      succeeded("Implement", 600, "implemented"),
+      opened("Verify", 600),
+      succeeded("Verify", 1600, "green"),
+      runEnd("succeeded", 1600),
+    ]);
 
     const report = foldReport(journal);
     expect(report.spanMs).toBe(1600);
@@ -466,31 +510,26 @@ describe("foldReport", () => {
       durationMs: 500,
       phase: "succeeded",
       event: "implemented",
-      reason: undefined,
     });
     expect(report.dispatches[1]).toEqual({
       state: "Verify",
       durationMs: 1000,
       phase: "succeeded",
       event: "green",
-      reason: undefined,
     });
     expect(report.visits).toEqual({ Implement: 1, Verify: 1 });
   });
 
-  test("copies the running event's runner fields onto succeeded and crashed rows", () => {
-    const ran = (state: string, ts: number, fields: { runner?: string; runnerKind?: string }) => {
-      const event = running(state, ts);
-      return { ...event, status: { ...event.status, ...fields } } as NodeEvent;
-    };
-    const journal = journalText([
-      begin(),
-      ran("Plan", 100, { runner: "claude", runnerKind: "claude-code" }),
-      succeeded("Plan", 200),
-      ran("Build", 200, { runnerKind: "opencode" }),
-      succeeded("Build", 300),
-      ran("Review", 300, { runner: "custom" }),
-      crashed("Review", 400, { kind: "malformed-result" }),
+  test("copies the node-started runner fields onto succeeded and crashed rows", () => {
+    const journal = lines([
+      start(),
+      opened("Plan", 100, { runner: "claude", runnerKind: "claude-code" }),
+      succeeded("Plan", 200, "ok"),
+      opened("Build", 200, { runnerKind: "opencode" }),
+      succeeded("Build", 300, "ok"),
+      opened("Review", 300, { runner: "custom" }),
+      crashed("Review", 400, 1, CrashKind.MalformedResult),
+      runEnd("crashed", 400),
     ]);
 
     expect(
@@ -500,23 +539,46 @@ describe("foldReport", () => {
       ["Build", undefined, "opencode", 100],
       ["Review", "custom", undefined, 100],
     ]);
+    const report = foldReport(journal);
+    expect(report.dispatches[2]!.reason).toBe(CrashKind.MalformedResult);
+    expect(report.crashReasons).toEqual(["malformed-result"]);
   });
 
-  test("a FAILED-tagged end marker is its own dispatch row, not silently dropped", () => {
-    const journal = journalText([
-      begin(),
-      running("RunFailure", 100),
-      succeeded("RunFailure", 600, { event: "gave_up" }),
-      failedEnd({ event: "gave_up", output: { kind: "cap_exceeded" } }),
+  test("the run-end record is not a dispatch row", () => {
+    // The legacy report carried the FAILED end marker as a zero-duration
+    // row; the typed run-end outcome is the run's grading (D-24), not a
+    // dispatch.
+    const journal = lines([
+      start(1000),
+      opened("RunFailure", 2000),
+      succeeded("RunFailure", 2500, "gave_up"),
+      runEnd("failed", 3000),
     ]);
-
     const report = foldReport(journal);
-    expect(report.dispatches).toHaveLength(2);
-    expect(report.dispatches[1]).toEqual({
-      state: FAILED,
-      durationMs: 0,
-      phase: "failed",
-      event: "gave_up",
+    expect(report.dispatches).toHaveLength(1);
+    expect(report.dispatches[0]!.state).toBe("RunFailure");
+  });
+
+  test("sums the agent-usage records of the run (REQ-16)", () => {
+    const usage = (at: number, body: AgentUsageBody): KnownJournalRecord => ({
+      type: RecordType.AgentUsage,
+      tick: tick(at, ["Plan"]),
+      body,
+    });
+    const journal = lines([
+      start(0),
+      opened("Plan", 100),
+      usage(150, { inputTokens: 10, outputTokens: 4, cachedInputTokens: 2, costUsd: 0.5 }),
+      usage(200, { inputTokens: 1, outputTokens: 1 }),
+      usage(250, { inputTokens: 3, outputTokens: 2, costUsd: 0.25 }),
+    ]);
+    const report = foldReport(journal);
+    expect(report.usage).toEqual({
+      attempts: 3,
+      inputTokens: 14,
+      outputTokens: 7,
+      cachedInputTokens: 2,
+      costUsd: 0.75,
     });
   });
 });

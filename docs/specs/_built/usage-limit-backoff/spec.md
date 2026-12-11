@@ -240,3 +240,26 @@ when it is designed.
 5. **Script nodes.** A script calling an LLM itself can hit the same wall,
    outside the runner's classification. Out of scope here — scripts own
    their error handling — but worth a line in the docs.
+
+## Part: `journal`
+
+`docs/specs/journal/` moves this spec's wait visibility onto a typed
+record. Its D-25 names the split — this spec owns the wait markers and
+their payload; `journal` owns the record that carries them — and its
+REQ-9 requires this part.
+
+Rules `journal` changes or supersedes:
+
+- **Wait record.** While the engine waits out a limit, it writes a
+  `wait-marker` record per probe, with this spec's payload as the body:
+  `probe`, `nextAttemptAt`, `waitedMs` (`journal` REQ-3, D-25). The
+  Visibility section's `limitBackoff` extension on `running` heartbeats is
+  superseded: there is no `running` line to extend.
+- **Refresh, not open.** A `wait-marker` refreshes the open visit and
+  opens no new visit (`journal` REQ-3), so a wait cannot inflate visit
+  counts, and `status`/`monitor` render `limitWarning` from the
+  `wait-marker` records.
+- **Everything else stays.** Detection, the session resume rules, the wait
+  and cap settings, and the terminal `usage-limit` crash remain this
+  spec's. `journal` records the facts of the wait; it changes none of the
+  wait semantics.

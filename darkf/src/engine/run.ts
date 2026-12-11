@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { mkdirSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import {
   type AgentProgress,
@@ -10,24 +10,38 @@ import {
   type DispatchInfo,
   DONE,
   DuplicateStateIdError,
+  dispatchDirsFor,
   effectiveAgent,
   enter,
   FAILED,
+  type FileRef,
   isAgentFailure,
   isComposite,
   isNodeResult,
-  type NodeEvent,
+  JOURNAL_FORMAT_VERSION,
+  journalFilePath,
+  type KnownJournalRecord,
+  type LogBody,
   type NodeResult,
-  type NodeStatus,
+  processDirPath,
+  RecordType,
   type RegistryEntry,
+  type RejectReason,
   type RunResult,
   resolveTarget,
+  runDirPath,
   type ScriptRunner,
   type StepTrace,
+  toWorkflowShape,
   validateWorkflow,
   type WorkflowDef,
+  type WorkflowTick,
 } from "../core/index.ts";
-import { createJsonlEventLogger } from "./eventLog.ts";
+import { createArtifactsWriter } from "./artifacts-writer.ts";
+import { createHandoffWriter } from "./handoff-writer.ts";
+import { createJournalWriter } from "./journal-writer.ts";
+import { createNodeRecorder } from "./node-recorder.ts";
+import { createUsageReader } from "./usage-reader.ts";
 
 const DEFAULT_HEARTBEAT_MS = 30_000;
 const DEFAULT_TIMEOUT_MS = 60 * 60 * 1000; // 1h — high default ceiling, not a tuning knob
@@ -92,6 +106,40 @@ const defaultScriptRunner: ScriptRunner = {
   },
 };
 
+/**
+ * The engine's node writer: what run() hands the run's node functions when
+ * a dispatch attempt opens (docs/specs/journal/design.md, "Node
+ * functions"). A node hands its checked-in references and its rejections
+ * back through it — no raw append sits on it, so a node still cannot write
+ * a journal line by hand (REQ-1, D-14). The engine stamps every hand-over
+ * with the dispatch's own tick.
+ */
+export interface NodeWriter {
+  /** A checked-in file: the visit's one `artifacts` record names its `FileRef` (REQ-7). */
+  checkIn(ref: FileRef): void;
+  /** A file the node did not record: the engine journals the reason (REQ-17, NFR-4). */
+  reject(reason: RejectReason, path?: string): void;
+  /**
+   * A log line: the engine journals it as a `log` record on the visit's
+   * tick, with the time of the call (REQ-14, D-9). The body is the only
+   * record body a node fills (REQ-14); the kit's `log` function cuts the
+   * message to its 512-byte cap before it hands the body over (NFR-2).
+   */
+  log(body: LogBody): void;
+}
+
+/**
+ * The node functions of a run: the kit's `log` and `checkInArtifact`. They
+ * run in the engine's process (D-14) and reach the journal only through the
+ * node writer the engine hands them, so the records of a node go through
+ * the engine writer at one point in the process (REQ-1, design.md "Node
+ * functions"). Injected like the runners are.
+ */
+export interface NodeFunctions {
+  /** The engine hands its node writer once per attempt of a dispatch. */
+  bind(writer: NodeWriter): void;
+}
+
 export interface RunOptions {
   workflow: WorkflowDef;
   /** Seed handed to the first node's dispatch, in place of a predecessor's result. Same shape as every other handoff — no special-casing. Default `{}`. */
@@ -101,16 +149,47 @@ export interface RunOptions {
   /** Runners an agent state selects by name through `AgentStateDef.runner`. */
   agentRunners?: Record<string, AgentRunner>;
   scriptRunner?: ScriptRunner;
+  /**
+   * The run's node functions — the kit's `log` and `checkInArtifact`. run()
+   * binds them to the engine's node writer for every dispatch attempt; a
+   * workflow calls the functions and never sees the writer (REQ-1,
+   * design.md "Node functions").
+   */
+  nodeFunctions?: NodeFunctions;
   /** Live-runtime heartbeat cadence for open dispatches (default 30s, 0 disables). */
   heartbeatMs?: number;
   baseDir?: string;
   maxSteps?: number;
-  /** Fires on every transition of every node's execution machine, live, as it happens. */
-  onEvent?: (event: NodeEvent) => void;
-  /** Root for run artifacts. Default: cwd. Every run always journals to `<rootDir>/.darkf/run/<runId>/journal.jsonl` — not optional. */
+  /**
+   * Fires the typed `JournalRecord` of every journal line, live, as the
+   * engine writes it (REQ-1). This replaces the erased event objects the
+   * engine used to hand out — see docs/specs/journal/design.md, "onEvent".
+   */
+  onEvent?: (record: KnownJournalRecord) => void;
+  /** Root for run artifacts. Default: cwd. Every run always journals to `<rootDir>/.darkf/run/<runId>/record/journal.jsonl` — not optional. */
   rootDir?: string;
   /** Run identifier. A UUID when omitted. Honored by callers that must key external state (e.g. `darkf-cli`'s registry entry) to the run's own journal directory. */
   runId?: string;
+  /**
+   * The run's own message — the CLI's `[message]` argument. Stored in the
+   * `workflow-start` body (REQ-2); the first dispatch's seed stays `input`.
+   */
+  message?: string;
+  /**
+   * The workflow source's git remote, without its credentials (REQ-2). The
+   * caller reads it — `runCmd`/`workerCmd`, design.md "Writing the
+   * workflow-start record (engine)" — and passes it here; absent when there
+   * is none.
+   */
+  repositoryRemote?: string;
+  /**
+   * The git state of the workflow source (REQ-2): the `HEAD` commit, and
+   * whether the source differs from it or no commit exists. The caller reads
+   * it and passes it here. A source outside a git repository — or a caller
+   * that could not read the state — passes none, and the record shows a
+   * dirty source with no commit (design.md, "Failure Behavior").
+   */
+  source?: { commit?: string; dirty: boolean };
 }
 
 export async function run(opts: RunOptions): Promise<RunResult> {
@@ -123,39 +202,120 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   const baseDir = opts.baseDir ?? process.cwd();
   const rootDir = opts.rootDir ?? process.cwd();
 
-  const journalPath = join(rootDir, ".darkf", "run", runId, "journal.jsonl");
-  const jsonlLogger = createJsonlEventLogger(journalPath);
-
-  function emit(status: NodeStatus, state: string, scopePath: string[]): void {
-    const event: NodeEvent = { runId, state, scopePath, status, timestamp: Date.now() };
-    jsonlLogger(event);
-    opts.onEvent?.(event);
+  // Every run path comes from the run paths module — the one source (D-19,
+  // docs/specs/journal/design.md, "Run paths (core)").
+  const runDir = runDirPath(rootDir, runId);
+  // The journal writer: the engine's one append point (D-14, NFR-1). The
+  // Node recorder builds the dispatch loop's lifecycle records (REQ-3) and
+  // hands each one to `emitRecord`, which queues it on the writer and fires
+  // the live `onEvent` observer — the journal file and the stream carry the
+  // same records. A workflow never sees either, so it cannot write a
+  // journal line (REQ-1).
+  const writer = createJournalWriter(journalFilePath(rootDir, runId));
+  const emitRecord = (record: KnownJournalRecord): void => {
+    writer.append(record);
+    opts.onEvent?.(record);
+  };
+  const recorder = createNodeRecorder(emitRecord);
+  // The Script handoff writer: at visit end it puts the visit's handoff
+  // where REQ-15 stores it and journals the `handoff` record with its
+  // `FileRef` (design.md, "Ending a leaf visit (engine)", step 2). Its
+  // records ride the same emit point, its markers the same reject point.
+  const handoffs = createHandoffWriter(rootDir, runId, {
+    emit: emitRecord,
+    reject: (reason, ref) => writer.reject(reason, ref),
+  });
+  // The Artifacts writer: at visit end it journals the visit's one
+  // `artifacts` record from the references the check-in helper handed over
+  // (REQ-7, design.md "Ending a leaf visit (engine)", step 3), and names
+  // `file-missing` for a checked-in file that is gone by visit end
+  // (REQ-17). Its records ride the same emit point, its markers the same
+  // reject point as the handoff writer's.
+  const artifacts = createArtifactsWriter(rootDir, runId, {
+    emit: emitRecord,
+    reject: (reason, ref) => writer.reject(reason, ref),
+  });
+  // The Usage reader: when the run advances on from an agent node it
+  // journals the accepted attempt's `agent-usage` record from the usage the
+  // runner reported in `NodeResult.usage` (REQ-16, design.md "Agent usage
+  // (kit runners and engine)"). Its records ride the same emit point.
+  const usageReader = createUsageReader({ emit: emitRecord });
+  const dispatchDirs = dispatchDirsFor(rootDir, runId);
+  // The run lays its own tree out at start (REQ-5): every folder of the run
+  // directory exists from the first journal line on, and each writer owns
+  // files, not folders. The pid and the process log wait for their writer.
+  for (const dir of [
+    runDir,
+    processDirPath(rootDir, runId),
+    dispatchDirs.handoff,
+    dispatchDirs.artifacts,
+    dispatchDirs.workspace,
+  ]) {
+    mkdirSync(dir, { recursive: true });
   }
 
-  function crashed(
+  /**
+   * Settle the journal queue before the run returns. The journal is the
+   * authoritative record of the run (REQ-8), so `run-end` and every queued
+   * record must be on disk — or replaced by a `record-rejected` marker — by
+   * the time the caller sees the outcome (D-24). Each pending write settles
+   * within the writer's guard (NFR-1); the outcome is already decided, so
+   * the wait never changes it (D-16). Called on every exit of `run()`.
+   */
+  function settleJournal(): Promise<void> {
+    return writer.flush();
+  }
+
+  async function crashed(
     reason: CrashReason,
     attempt: number,
     state: string,
     scopePath: string[],
-  ): RunResult {
-    const status: NodeStatus = { phase: "crashed", reason, attempt };
-    emit(status, state, scopePath);
-    return { runId, trace, node: status };
+    visit?: { step: number },
+  ): Promise<RunResult> {
+    const at = Date.now();
+    // A crashing visit closes with `node-crashed`; the run itself always
+    // ends with `run-end` (REQ-3, D-24). Run-level guards crash without a
+    // visit — they carry only the run-end record.
+    if (visit) {
+      recorder.crashed({ at, path: [...scopePath, state], step: visit.step, attempt }, reason);
+    }
+    recorder.runEnded("crashed", at);
+    await settleJournal();
+    return { runId, trace, node: { phase: "crashed", reason, attempt } };
   }
 
-  // Run begin marker: the run machine's own first transition. Emitted before
-  // buildRegistry (not merely before the dispatch loop) so it is
-  // journal.jsonl's first line even if the registry build crashes and
-  // returns before the loop. `handoff` here is the run's seed
-  // (`opts.input ?? {}`), unchanged since it was set above.
-  emit({ phase: "succeeded", result: handoff }, DONE, []);
+  // The run's own begin transition is the `workflow-start` record — line 1
+  // of the journal, written before the registry build so a run that dies
+  // there still has it (REQ-2). Its tick is the run-level tick: the empty
+  // path, step 0, attempt 0 (REQ-2). The body carries the run's identity
+  // (REQ-2): the format version of the record registry and the run layout
+  // (D-12), the run id, the process, the caller's message, the git state of
+  // the workflow source and the flow of the workflow as its shape (REQ-4) —
+  // the shape is all of `workflow.ts` the journal holds. The git facts come
+  // from the caller (design.md, "Writing the workflow-start record
+  // (engine)"); a caller that read none passes none, and the body shows a
+  // dirty source with no commit.
+  emitRecord({
+    type: RecordType.WorkflowStart,
+    tick: { at: Date.now(), path: [], step: 0, attempt: 0 },
+    body: {
+      formatVersion: JOURNAL_FORMAT_VERSION,
+      runId,
+      pid: process.pid,
+      ...(opts.message !== undefined ? { message: opts.message } : {}),
+      ...(opts.repositoryRemote !== undefined ? { repositoryRemote: opts.repositoryRemote } : {}),
+      source: opts.source ?? { dirty: true },
+      shape: toWorkflowShape(opts.workflow),
+    },
+  });
 
   let registry: Map<string, RegistryEntry>;
   try {
     registry = buildRegistry(opts.workflow);
   } catch (err) {
     if (err instanceof DuplicateStateIdError) {
-      return crashed({ kind: "duplicate-id", id: err.id }, 0, err.id, []);
+      return await crashed({ kind: "duplicate-id", id: err.id }, 0, err.id, []);
     }
     throw err;
   }
@@ -165,7 +325,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     hasDefault: opts.agentRunner !== undefined,
   });
   if (validationErrors.length > 0) {
-    return crashed(
+    return await crashed(
       { kind: "invalid-workflow", errors: validationErrors },
       0,
       opts.workflow.initial,
@@ -187,15 +347,24 @@ export async function run(opts: RunOptions): Promise<RunResult> {
 
   for (;;) {
     if (steps++ >= maxSteps) {
-      return crashed({ kind: "max-steps", steps, state: current }, 0, current, []);
+      return await crashed({ kind: "max-steps", steps, state: current }, 0, current, []);
     }
 
     const entry = registry.get(current);
     if (!entry || isComposite(entry.def)) {
-      return crashed({ kind: "unresolved-target", from: current, target: current }, 0, current, []);
+      return await crashed(
+        { kind: "unresolved-target", from: current, target: current },
+        0,
+        current,
+        [],
+      );
     }
     const def = entry.def;
     const scopePath = entry.scopePath;
+    // The step counter already counted this visit (`steps++` in the guard
+    // above); capture it so every journal record and every DispatchInfo of
+    // this visit carries the same step, constant across the visit's attempts.
+    const visitStep = steps;
     const previousScopeSet = new Set(previousScopePath);
 
     for (let i = scopePath.length - 1; i >= 0; i--) {
@@ -206,7 +375,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
       if (maxCycles === undefined) continue;
       const count = previousScopeSet.has(compositeId) ? (cycleCounters.get(compositeId) ?? 0) : 0;
       if (count >= maxCycles) {
-        return crashed(
+        return await crashed(
           { kind: "cycle-limit", composite: compositeId, cycles: maxCycles },
           0,
           current,
@@ -229,7 +398,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     // this visit (docs/specs/_built/usage-limit-backoff/spec.md).
     let limitWaitedMs = 0;
     let limitProbes = 0;
-    // What each `running` status records about the harness. Fixed for the visit.
+    // The runner fields the `node-started` body records. Fixed for the visit.
     const runnerRecord = def.type === "agent" ? describeRunner(opts, def) : {};
 
     attemptLoop: for (attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -245,9 +414,34 @@ export async function run(opts: RunOptions): Promise<RunResult> {
       // dispatch, never a wait.
       let deadline = Date.now() + timeoutMs;
       let nudgeAttempt = 0;
+      // The visit's tick: the node path with the leaf last, the leaf visit
+      // counter constant across the visit's attempts, the attempt per
+      // dispatch (REQ-2, D-5, D-8).
+      const visitTick = (at: number): WorkflowTick => ({
+        at,
+        path: [...scopePath, current],
+        step: visitStep,
+        attempt,
+      });
+      // The node functions run in this process (D-14): the attempt hands
+      // them the engine's node writer, so a check-in or a rejection a node
+      // reports enters the journal at the one append point, stamped with
+      // this visit's tick (REQ-1, design.md "Node functions").
+      opts.nodeFunctions?.bind({
+        checkIn: (ref) => artifacts.checkIn(ref, visitTick(Date.now())),
+        reject: (reason, path) =>
+          writer.reject(reason, {
+            ...(path !== undefined ? { path } : {}),
+            tick: visitTick(Date.now()),
+          }),
+        // The kit's `log` hands the body of a `log` record over (REQ-14,
+        // D-9); the engine stamps the visit's tick with the time of the
+        // call and rides the same emit point — the journal file and the
+        // live `onEvent` stream carry it like every other record.
+        log: (body) => emitRecord({ type: RecordType.Log, tick: visitTick(Date.now()), body }),
+      });
 
       for (;;) {
-        const nudgeReason = nudgeAttempt > 0 ? reason?.kind : undefined;
         const info: DispatchInfo = {
           runId,
           validEvents: Object.keys(def.on ?? {}),
@@ -255,8 +449,9 @@ export async function run(opts: RunOptions): Promise<RunResult> {
           attempt,
           agentSessionId,
           previousFailure: reason,
-          step: steps,
+          step: visitStep,
           rootDir,
+          dirs: dispatchDirs,
         };
         const startedAt = Date.now();
         // Reset fresh per dispatch attempt (including each nudge) — a new
@@ -266,33 +461,33 @@ export async function run(opts: RunOptions): Promise<RunResult> {
         const onProgress = (p: AgentProgress) => {
           latestProgress = p;
         };
-        const runningStatus = (
-          lastHeartbeat: number,
-          limitBackoff?: { probe: number; nextAttemptAt: number; waitedMs: number },
-        ): NodeStatus => ({
-          phase: "running",
-          attempt,
-          startedAt,
-          lastHeartbeat,
-          agentSessionId,
-          ...runnerRecord,
-          ...(latestProgress
-            ? {
-                agentStepCount: latestProgress.stepCount,
-                agentIdleMs: lastHeartbeat - latestProgress.at,
-              }
-            : {}),
-          ...(nudgeAttempt > 0 ? { nudgeAttempt, nudgeReason } : {}),
-          ...(limitBackoff ? { limitBackoff } : {}),
-        });
-        emit(runningStatus(startedAt), current, scopePath);
-        // Live-runtime heartbeats: journal a refreshed `running` status while the
-        // dispatch is open, so status/monitor can advance runtime and prove
-        // liveness (spec: docs/specs/_built/live-runtime). unref'd — a pending
-        // timer must never keep the process alive past the run's own exit.
+        // The dispatch opens the visit with the runner fields and the
+        // session id (REQ-3); a nudge re-entry marks itself on the open
+        // visit instead — it refreshes, and never opens a new one. `reason`
+        // is the failure the nudge re-enters from; always set when
+        // `nudgeAttempt > 0`.
+        if (nudgeAttempt > 0) {
+          recorder.nudged(visitTick(startedAt), reason!);
+        } else {
+          recorder.opened(visitTick(startedAt), {
+            ...runnerRecord,
+            ...(agentSessionId !== undefined ? { agentSessionId } : {}),
+          });
+        }
+        // Live-runtime heartbeats: the engine writes a `heartbeat` at
+        // `heartbeatMs` while the dispatch is open; the body carries the
+        // newest progress of the agent (REQ-3, D-25). A heartbeat refreshes
+        // the open visit and opens no new one. unref'd — a pending timer
+        // must never keep the process alive past the run's own exit.
         const heartbeat =
           heartbeatMs > 0
-            ? setInterval(() => emit(runningStatus(Date.now()), current, scopePath), heartbeatMs)
+            ? setInterval(() => {
+                const at = Date.now();
+                recorder.heartbeat(visitTick(at), {
+                  ...(latestProgress ? { agentStepCount: latestProgress.stepCount } : {}),
+                  ...(latestProgress ? { agentIdleMs: at - latestProgress.at } : {}),
+                });
+              }, heartbeatMs)
             : undefined;
         heartbeat?.unref?.();
 
@@ -418,13 +613,15 @@ export async function run(opts: RunOptions): Promise<RunResult> {
               waitedMs: limitWaitedMs,
             };
             // Journal the wait immediately (nudge-start precedent: not gated
-            // behind a heartbeat cadence), then heartbeat it for as long as
-            // it lasts, so status/monitor show the wait instead of silence.
-            emit(runningStatus(Date.now(), limitBackoff), current, scopePath);
+            // behind a heartbeat cadence), then re-mark it at the heartbeat
+            // cadence for as long as it lasts, so status/monitor show the
+            // wait instead of silence. A wait-marker refreshes the open
+            // visit and opens no new one (REQ-3, D-25).
+            recorder.waited(visitTick(Date.now()), limitBackoff);
             const waitHeartbeat =
               heartbeatMs > 0
                 ? setInterval(
-                    () => emit(runningStatus(Date.now(), limitBackoff), current, scopePath),
+                    () => recorder.waited(visitTick(Date.now()), limitBackoff),
                     heartbeatMs,
                   )
                 : undefined;
@@ -440,20 +637,80 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     }
 
     if (!result) {
-      return crashed(reason!, attempt - 1, current, scopePath);
+      return await crashed(reason!, attempt - 1, current, scopePath, { step: visitStep });
     }
 
-    emit({ phase: "succeeded", result }, current, scopePath);
+    // The visit closes with its verdict and the routing event (REQ-3): a
+    // `[-]`-routed result is a failed verdict — the failure terminal grades
+    // it (docs/specs/_built/failed-terminal) — every other routed result
+    // closes the visit succeeded.
+    recorder.closed(
+      { at: Date.now(), path: [...scopePath, current], step: visitStep, attempt },
+      target === FAILED ? "failed" : "succeeded",
+      result,
+    );
+    // Agent usage (docs/specs/journal/design.md, "Agent usage (kit runners
+    // and engine)", REQ-16): the run advances on from an agent node, so the
+    // accepted attempt's usage — what the runner reported in
+    // `NodeResult.usage` — becomes the attempt's one `agent-usage` record,
+    // stamped with the visit's tick and the accepted attempt (D-8). A
+    // runner that reported none writes none; the reader checks the fields
+    // where it reads them, and a report it cannot fill the body with
+    // writes no record.
+    if (def.type === "agent") {
+      usageReader.record(
+        { at: Date.now(), path: [...scopePath, current], step: visitStep, attempt },
+        result.usage,
+      );
+    }
+    // The usage rides no handoff: the engine strips it before the result
+    // becomes the next node's handoff (design.md, "Dispatch data"). The
+    // journal already holds the record; nothing downstream reads the field.
+    if (result.usage !== undefined) {
+      const { usage: _reported, ...withoutUsage } = result;
+      result = withoutUsage;
+    }
     trace.push({ state: current, scopePath, result, timestamp: Date.now() });
     handoff = result;
+
+    // Ending a leaf visit (docs/specs/journal/design.md, "Ending a leaf
+    // visit (engine)", step 2): after the terminal record, the visit's
+    // handoff. A script's result becomes the visit's handoff file — the
+    // engine writes `{event, output}` to
+    // `record/handoff/<step>-<node>.<attempt>.json` and journals the
+    // `handoff` record with its `FileRef` (REQ-15, D-22). An agent wrote
+    // its own file there, and the engine hashes it and journals the same
+    // record. The file that is not there is not recorded — a
+    // `record-rejected` marker names `file-missing` (REQ-17). Neither ever
+    // throws: the run goes on with the same outcome (D-16).
+    const handoffTick: WorkflowTick = {
+      at: Date.now(),
+      path: [...scopePath, current],
+      step: visitStep,
+      attempt,
+    };
+    if (def.type === "script") {
+      await handoffs.writeScriptHandoff(handoffTick, result);
+    } else {
+      await handoffs.recordAgentHandoff(handoffTick);
+    }
+    // Ending a leaf visit (docs/specs/journal/design.md, "Ending a leaf
+    // visit (engine)", step 3): one `artifacts` record for the visit, with
+    // the `FileRef` of every file the visit checked in and that is still
+    // there. A checked-in file that is gone by visit end is not recorded —
+    // a `record-rejected` marker names `file-missing` (REQ-7, REQ-17).
+    // Neither ever throws: the run goes on with the same outcome (D-16).
+    await artifacts.recordVisit(handoffTick);
 
     // `target` is always set alongside `result` in the success branch above.
     const nextTarget = target!;
     if (nextTarget === DONE) {
-      // Run end marker: the run machine's terminal transition — the last
-      // journal line on success. A crashed run never reaches here, so it has
-      // no end marker; the crashing leaf's own `crashed` emit is its last.
-      emit({ phase: "succeeded", result }, DONE, []);
+      // Run end: the run machine's terminal transition — `run-end` with the
+      // outcome (REQ-3, D-24), the journal's last record on success. A
+      // crashed run never reaches here; its `node-crashed` record and its
+      // own `run-end` close it in `crashed()` above.
+      recorder.runEnded("succeeded", Date.now());
+      await settleJournal();
       return { runId, trace, node: { phase: "succeeded", result } };
     }
     // Both sentinel checks must sit strictly before the unresolved-target
@@ -461,11 +718,12 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     // after the guard every FAILED-routed dispatch would crash as
     // unresolved-target instead of grading as failed.
     if (nextTarget === FAILED) {
-      emit({ phase: "failed", result }, FAILED, []);
+      recorder.runEnded("failed", Date.now());
+      await settleJournal();
       return { runId, trace, node: { phase: "failed", result } };
     }
     if (!registry.has(nextTarget)) {
-      return crashed(
+      return await crashed(
         { kind: "unresolved-target", from: current, target: nextTarget },
         attempt,
         current,

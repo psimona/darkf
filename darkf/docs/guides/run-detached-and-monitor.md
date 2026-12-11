@@ -28,7 +28,7 @@ bunx darkf status
 
 Reads the journal directly — no connection to the worker process is
 needed. Exit code doubles as the answer: `0` succeeded, `1` crashed, `2`
-orphaned (worker PID is gone, journal has no terminal marker), `3`
+orphaned (worker PID is gone, journal has no terminal record), `3`
 running. Pass `--run <runId>` when more than one run is live.
 
 While a node is waiting out a provider usage limit, the digest prints a
@@ -43,12 +43,13 @@ budget runs out.
 bunx darkf monitor --window 60
 ```
 
-Tails the journal and prints each transition as it's written, for up to
-`--window` seconds (default 30) before returning `6` ("still running") so
-a calling script can decide whether to keep waiting. `--once` checks and
-returns immediately instead of polling. Exit codes match `status`'s.
-During a usage-limit wait, the wait line re-prints each time the probe
-count advances.
+Tails the journal and prints each record as it's written — a dispatch
+opening, closing, or re-entering; a heartbeat or a wait-marker as a
+one-line pulse — for up to `--window` seconds (default 30) before
+returning `6` ("still running") so a calling script can decide whether
+to keep waiting. `--once` checks and returns immediately instead of
+polling. Exit codes match `status`'s. During a usage-limit wait, the
+wait line re-prints each time the probe count advances.
 
 ### After it's done
 
@@ -57,8 +58,9 @@ bunx darkf report
 ```
 
 Prints a timeline of every dispatch (state, duration, outcome), visit
-counts, any crash reasons, and — if any agent dispatch wrote a usage
-sidecar — a token/cost summary. Useful after the fact, whether the run
+counts, any crash reasons, a token/cost summary summed from the run's
+`agent-usage` records, and the workflow's diagram from the
+`workflow-start` record. Useful after the fact, whether the run
 succeeded or crashed.
 
 ### Before any of this

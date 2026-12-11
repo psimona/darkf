@@ -2,8 +2,10 @@ import { afterAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -11,7 +13,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { parseEventLog } from "../core/index.ts";
+import {
+  parseJournal,
+  pidFilePath,
+  processDirPath,
+  processLogPath,
+  runDirPath,
+} from "../core/index.ts";
 import {
   isPidAlive,
   journalPathFor,
@@ -99,10 +107,15 @@ function startRun(root: string, dir: string): Promise<{ runId: string; pid: numb
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-function journalLineCount(root: string, runId: string): number {
+/** How many dispatches the journal has opened so far: its `node-started`
+ *  records. The first dispatch's own record is the "the run is past startup"
+ *  signal the orphan and host-died tests wait on. */
+function journalDispatchCount(root: string, runId: string): number {
   const entry = readEntry(root, runId);
   if (!entry) return 0;
-  return parseEventLog(readJournalText(journalPathFor(entry))).length;
+  return parseJournal(readJournalText(journalPathFor(entry))).records.filter(
+    (r) => r.type === "node-started",
+  ).length;
 }
 function journalTerminalState(
   root: string,
@@ -135,6 +148,23 @@ function killWorker(pid: number): void {
   } catch {
     // already gone
   }
+}
+
+/** The process files of a run (REQ-5, D-6): the process folder holds the
+ *  pid file — the ready flag, carrying the worker's own pid — and the log,
+ *  and the deleted `ready`/`worker.log` pair is gone. */
+function expectProcessFiles(root: string, runId: string, pid?: number): void {
+  const runDir = runDirPath(root, runId);
+  const pidBody = JSON.parse(readFileSync(pidFilePath(root, runId), "utf8")) as {
+    pid: number;
+    startedAt: number;
+    bootId?: string;
+  };
+  expect(typeof pidBody.startedAt).toBe("number");
+  if (pid !== undefined) expect(pidBody.pid).toBe(pid);
+  expect(readdirSync(processDirPath(root, runId)).sort()).toEqual(["log", "pid"]);
+  expect(existsSync(join(runDir, "ready"))).toBe(false);
+  expect(existsSync(join(runDir, "worker.log"))).toBe(false);
 }
 
 // --- fixtures (all use a stub agentRunner / no LLM) ---
@@ -220,7 +250,7 @@ test("start fails loudly (nonzero, no fake identity) when the worker crashes on 
   expect(res.code).not.toBe(0);
   expect(res.stdout.trim()).toBe(""); // no {runId,pid} printed for a confirmed-dead worker
   expect(res.stderr).toContain("exited during startup");
-  expect(res.stderr).toContain("boom at module load"); // worker.log tail, self-documenting
+  expect(res.stderr).toContain("boom at module load"); // process/log tail, self-documenting
 
   // registry-lifecycle: no "running" entry is left behind — instead, a
   // self-documenting "failed-start" entry carrying the same failure detail,
@@ -231,6 +261,14 @@ test("start fails loudly (nonzero, no fake identity) when the worker crashes on 
   expect(entries[0]?.startFailureDetail).toContain("boom at module load");
   expect(entries[0]?.finishedAt).not.toBeNull();
   expect(entries[0]?.bootId).toBeDefined();
+
+  // The log carries the crash as a tagged line, and with the engine never
+  // having run, the run directory holds its process folder only.
+  const failedRunId = entries[0]!.runId;
+  const failedLog = readFileSync(processLogPath(root, failedRunId), "utf8");
+  expect(failedLog).toContain("[stderr]");
+  expect(failedLog).toContain("boom at module load");
+  expect(readdirSync(runDirPath(root, failedRunId))).toEqual(["process"]);
 });
 
 test("status and monitor report failed-start for a worker that crashed before loading the workflow", async () => {
@@ -257,7 +295,7 @@ test("status and monitor report failed-start for a worker that crashed before lo
 test("status and monitor report succeeded for a detached run", async () => {
   const root = makeProjectRoot();
   writeFixture(root, "succeed", SUCCEED);
-  const { runId } = await startRun(root, "succeed");
+  const { runId, pid } = await startRun(root, "succeed");
 
   // while it is still mid-run (the fixture sleeps 600ms, start returned at
   // ~250ms), a bare `status` auto-resolves the single running run
@@ -266,6 +304,9 @@ test("status and monitor report succeeded for a detached run", async () => {
   expect(stRunning.stdout).toContain("state: running");
 
   expect(await waitForTerminal(root, runId, 5000)).toBe("succeeded");
+  expectProcessFiles(root, runId, pid); // pid file carries the worker's own pid
+  // The engine's tree: record/ and workspace/ next to process/ (REQ-5).
+  expect(readdirSync(runDirPath(root, runId)).sort()).toEqual(["process", "record", "workspace"]);
 
   const st = await runCli(["status", "--run", runId], root);
   expect(st.code).toBe(0);
@@ -359,6 +400,16 @@ test("run passes agentRunners to the engine and records the default runner's kin
   expect(res.stdout).toContain('by: "default"');
   expect(res.stdout).toContain('second: "other"');
   expect(listEntries(root)[0]?.agentRunnerKind).toBe("opencode");
+
+  // The foreground run keeps the same process files (REQ-5, D-6): a pid
+  // file written after the module load and a tagged log copy, and the
+  // engine's record/ and workspace/ next to them.
+  const fgRunId = listEntries(root)[0]!.runId;
+  expectProcessFiles(root, fgRunId);
+  expect(readdirSync(runDirPath(root, fgRunId)).sort()).toEqual(["process", "record", "workspace"]);
+  expect(readFileSync(processLogPath(root, fgRunId), "utf8")).toContain(
+    "[stdout] status: succeeded",
+  );
 });
 
 test("the detached worker passes agentRunners and records the default runner's kind", async () => {
@@ -436,12 +487,12 @@ test("status and monitor report orphaned when the worker is killed mid-run", asy
   writeFixture(root, "slow", SLOW);
   const { runId, pid } = await startRun(root, "slow");
 
-  // wait until the journal has grown past its begin marker (last line is a
-  // live node's running event, not an EXIT-succeeded marker)
+  // wait until the journal holds the first dispatch's own record (the
+  // run has opened its first visit, not only started up)
   await waitFor(
-    () => journalLineCount(root, runId) >= 2,
+    () => journalDispatchCount(root, runId) >= 1,
     3000,
-    "journal to hold begin + a running line",
+    "journal to hold the first dispatch's record",
   );
   killWorker(pid);
   await waitFor(() => !isPidAlive(pid), 3000, "worker to be confirmed dead");
@@ -464,9 +515,9 @@ test("status and monitor report host-died, not orphaned, when the recorded bootI
   const { runId, pid } = await startRun(root, "slow");
 
   await waitFor(
-    () => journalLineCount(root, runId) >= 2,
+    () => journalDispatchCount(root, runId) >= 1,
     3000,
-    "journal to hold begin + a running line",
+    "journal to hold the first dispatch's record",
   );
   killWorker(pid);
   await waitFor(() => !isPidAlive(pid), 3000, "worker to be confirmed dead");
@@ -492,9 +543,9 @@ test("status still reports orphaned (not host-died) when bootId is absent (pre-t
   const { runId, pid } = await startRun(root, "slow");
 
   await waitFor(
-    () => journalLineCount(root, runId) >= 2,
+    () => journalDispatchCount(root, runId) >= 1,
     3000,
-    "journal to hold begin + a running line",
+    "journal to hold the first dispatch's record",
   );
   killWorker(pid);
   await waitFor(() => !isPidAlive(pid), 3000, "worker to be confirmed dead");
@@ -648,6 +699,104 @@ test("--allow-dirty-workflow overrides the guard", async () => {
   workerPids.push(parsed.pid);
 });
 
+// --- the git source state in workflow-start (REQ-2, design.md "Writing the
+// --- workflow-start record (engine)", steps 1–2) ---
+
+/** The git state the first journal line carries: `workflow-start`'s body. */
+function journalWorkflowStart(
+  root: string,
+  runId: string,
+): { message?: string; repositoryRemote?: string; source: { commit?: string; dirty: boolean } } {
+  const entry = readEntry(root, runId);
+  expect(entry).toBeTruthy();
+  const firstLine = readJournalText(journalPathFor(entry!)).split("\n")[0]!;
+  const parsed = JSON.parse(firstLine) as {
+    type: string;
+    body: {
+      message?: string;
+      repositoryRemote?: string;
+      source: { commit?: string; dirty: boolean };
+    };
+  };
+  expect(parsed.type).toBe("workflow-start");
+  return parsed.body;
+}
+
+/** A git read of the fixture root, for the `HEAD` the tests compare against. */
+function gitOut(args: string[], cwd: string): string {
+  const res = Bun.spawnSync(["git", ...args], { cwd });
+  if (!res.success) {
+    throw new Error(`git ${args.join(" ")} failed: ${new TextDecoder().decode(res.stderr)}`);
+  }
+  return new TextDecoder().decode(res.stdout).trim();
+}
+
+test("a foreground run records the git source and its own message in workflow-start", async () => {
+  const root = makeRealGitRoot();
+  // The run folder is runtime data, gitignored like a real project keeps it,
+  // so the committed source reads back clean.
+  writeFileSync(join(root, ".gitignore"), ".darkf/\n");
+  writeFixture(root, "darkf/succeed", SUCCEED);
+  git(["add", "-A"], root);
+  git(["commit", "-q", "-m", "init"], root);
+  git(["remote", "add", "origin", "https://user:token123@github.com/psimona/darkf.git"], root);
+  const head = gitOut(["rev-parse", "HEAD"], root);
+
+  const res = await runCli(["run", "darkf/succeed", "hello journal"], root);
+  expect(res.stdout).toContain("status: succeeded");
+
+  const body = journalWorkflowStart(root, listEntries(root)[0]!.runId);
+  expect(body.source).toEqual({ commit: head, dirty: false });
+  // The remote arrives without its credentials (design.md security facts).
+  expect(body.repositoryRemote).toBe("https://github.com/psimona/darkf.git");
+  expect(body.message).toBe("hello journal");
+});
+
+test("an uncommitted workflow edit marks the recorded source dirty", async () => {
+  const root = makeRealGitRoot();
+  writeFileSync(join(root, ".gitignore"), ".darkf/\n");
+  writeFixture(root, "darkf/succeed", SUCCEED);
+  git(["add", "-A"], root);
+  git(["commit", "-q", "-m", "init"], root);
+  const head = gitOut(["rev-parse", "HEAD"], root);
+  writeFileSync(
+    join(root, "darkf/succeed/workflow.ts"),
+    `${SUCCEED["workflow.ts"]}\n// uncommitted edit\n`,
+  );
+
+  const res = await runCli(["run", "darkf/succeed"], root);
+  expect(res.stdout).toContain("status: succeeded");
+
+  const body = journalWorkflowStart(root, listEntries(root)[0]!.runId);
+  expect(body.source).toEqual({ commit: head, dirty: true });
+});
+
+test("the detached worker records the git source too", async () => {
+  const root = makeRealGitRoot();
+  writeFileSync(join(root, ".gitignore"), ".darkf/\n");
+  writeFixture(root, "darkf/succeed", SUCCEED);
+  git(["add", "-A"], root);
+  git(["commit", "-q", "-m", "init"], root);
+  const head = gitOut(["rev-parse", "HEAD"], root);
+  const runId = randomUUID();
+  // The entry exists before the worker starts, as `start` leaves it.
+  writeEntry(root, {
+    schemaVersion: SCHEMA_VERSION,
+    runId,
+    pid: process.pid,
+    rootDir: root,
+    startedAt: Date.now(),
+    status: "running",
+    finishedAt: null,
+  });
+
+  const worker = await runCli(["__worker", "darkf/succeed", runId], root);
+  expect(worker.code).toBe(0);
+  expect(journalTerminalState(root, runId)).toBe("succeeded");
+
+  expect(journalWorkflowStart(root, runId).source).toEqual({ commit: head, dirty: false });
+});
+
 // --- detached survival ---
 
 test("the detached worker keeps running (and the journal grows) after the launcher exits", async () => {
@@ -655,13 +804,9 @@ test("the detached worker keeps running (and the journal grows) after the launch
   writeFixture(root, "slow", SLOW);
   const { runId, pid } = await startRun(root, "slow"); // the `start` process has already exited here
 
-  // the launcher is gone, but the worker is still alive and past its begin marker
+  // the launcher is gone, but the worker is still alive and past its first dispatch
   expect(isPidAlive(pid)).toBe(true);
-  await waitFor(
-    () => journalLineCount(root, runId) >= 2,
-    3000,
-    "journal to grow past the begin marker",
-  );
+  await waitFor(() => journalDispatchCount(root, runId) >= 1, 3000, "journal to grow past startup");
 
   // it completes on its own once the launcher is no longer around
   expect(await waitForTerminal(root, runId, 8000)).toBe("succeeded");

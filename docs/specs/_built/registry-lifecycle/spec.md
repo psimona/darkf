@@ -104,3 +104,28 @@ Message names the dirty files. `--allow-dirty-workflow` overrides.
 - Should `status` suggest deleting a stale registry entry when the run is
   `host-died`/`crashed` and the pid is gone (the recurring
   `cached "running" but PID gone` warning), or stay read-only?
+
+## Part: `journal`
+
+`docs/specs/journal/` renames this spec's two run files. Its D-23 names
+the change, and its REQ-9 requires this part. This spec keeps ownership of
+readiness and the worker log, and the gate does not change: `start` still
+waits for proof, and a worker that dies before the proof still lands as
+`failed-start` with the captured tail.
+
+Rules `journal` changes or supersedes:
+
+- **`ready` → `process/pid`.** The ready file moves from
+  `.darkf/run/<id>/ready` to `.darkf/run/<id>/process/pid`
+  (`journal` REQ-5, D-6, D-23). The body is one JSON object: `pid`,
+  `startedAt` and `bootId`, written in one atomic step after the workflow
+  module loads. Its presence stays the ready flag `start` waits on.
+- **`worker.log` → `process/log`.** The captured child output moves from
+  `.darkf/run/<id>/worker.log` to `.darkf/run/<id>/process/log`
+  (`journal` REQ-5, D-6, D-23). It holds tagged stdout and stderr lines,
+  in detached runs and in foreground `darkf run`s alike. The
+  `failed-start` report reads its tail from this file.
+- **`bootId` stamping.** The registry entry keeps its optional `bootId`
+  (Design §3 unchanged). The pid file now carries the same value, so the
+  run folder alone also states which boot the run was born on
+  (`journal` REQ-8, D-6).

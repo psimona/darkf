@@ -4,45 +4,43 @@ description: The one durable, authoritative record of a run.
 ---
 
 Every run writes an unconditional, append-only JSONL journal to
-`.darkf/run/<runId>/journal.jsonl`. One line per transition of any
-node's execution machine, at any depth: a dispatch starting, a retry
-re-entering `running`, a terminal `succeeded`/`crashed`.
+`.darkf/run/<runId>/record/journal.jsonl`. One line per record, in run
+order, and every line is a typed record of the closed `RecordType`
+registry (docs/specs/journal). The dispatch loop records the lifecycle
+of every node visit: the dispatch opening, its heartbeats, its nudge
+re-entries and usage-limit waits, and one terminal record —
+`node-succeeded`, `node-failed` or `node-crashed` — that closes the
+visit. The run itself ends with a `run-end` record carrying the
+outcome.
 
-Each line is one `NodeEvent`:
+Each line is one envelope — `type`, `tick` and an optional `body`:
 
 ```ts
-export interface NodeEvent {
-  runId: string;
-  state: string;
-  scopePath: string[];
-  status: NodeStatus;
-  timestamp: number;
+interface JournalRecord {
+  type: RecordType;      // the closed registry: the strings on disk
+  tick: WorkflowTick;    // { at, path, step, attempt }
+  body?: Body;           // one flat body type per record
 }
 ```
 
-| Field | Required | What it is |
-|---|---|---|
-| `runId` | Yes | Which run this line belongs to. |
-| `state` | Yes | The id of the node whose transition this line records. |
-| `scopePath` | Yes | The chain of enclosing composite ids, outermost first — empty at the top level. |
-| `status` | Yes | A [`NodeStatus`](../failure-modes/) — `pending`, `running`, `succeeded`, or `crashed`, with that phase's own payload. |
-| `timestamp` | Yes | When this transition was written. |
+| Field | What it is |
+|---|---|
+| `type` | A record type of the registry — `node-started`, `heartbeat`, `wait-marker`, `node-succeeded`, `node-failed`, `node-crashed`, `run-end`, and the rest. |
+| `tick` | Where and when: epoch milliseconds, the node path (enclosing composites, leaf last), the leaf visit counter, and the attempt inside the visit. |
+| `body` | Flat and one type per record. A heartbeat carries the agent's progress; a terminal record carries the routing event or the crash kind; `run-end` carries the outcome. Node output is not in the journal — details sit in files the journal names. |
 
-Every field here is required — a journal line never omits one. What
-varies line to line is only the shape nested inside `status`.
-
-The journal always opens with a begin marker — the run's seed input. On
-success, it closes with an end marker — the final `NodeResult`. Both
-are tagged with the engine's `EXIT` sentinel.
-
-A crash writes no end marker. The crashing leaf's own `crashed` line is
-the file's last line. That asymmetry is deliberate: the file alone
-answers "did it finish, and how," with no separate state to go stale.
+A visit holds one `node-started` record and one terminal record. A
+`heartbeat`, `node-nudge` or `wait-marker` record refreshes the open
+visit and never opens one, so a fold of the journal shows one visit per
+dispatch. A run always ends with `run-end` — `succeeded`, `failed` or
+`crashed` — wherever it ends: after the last visit closed, or from a
+run-level guard before any dispatch. The engine writes every line, and
+a workflow cannot write one.
 
 This is why darkf's CLI commands — `status`, `monitor`, `report` — all
 read the journal directly, rather than querying a live process. `darkf
 status` classifies a run as `succeeded`, `crashed`, `orphaned` (the
-worker PID is gone and the journal has no terminal marker), or
+worker PID is gone and the journal has no terminal record), or
 `running`, purely from the journal plus a liveness check on the
 recorded PID. Nothing comes from in-memory state of its own.
 
@@ -69,24 +67,26 @@ you opt into. Every run writes one, unconditionally, whether or not
 anything ever reads it back. There's no flag that turns it off, and no
 per-state configuration that changes what gets logged.
 
-darkf writes three things to it without being asked:
+darkf writes these to it without being asked:
 
-- Every phase transition of every node, at every depth. Not just
-  leaves — a composite's own `running`/`succeeded` lines are in there
-  too.
-- A **heartbeat** every 30 seconds, for any dispatch still `running`.
-  It updates `lastHeartbeat` on that same line's status. This is what
-  lets `darkf status` tell "still working" apart from "silently
-  stuck," without asking the worker process anything.
-- A **usage sidecar** (`.darkf/run/<runId>/usage/<step>-<nodeId>.json`)
-  for every agent dispatch — cost and token counts. It's written next
-  to the journal, not into it, since usage is telemetry about a
-  dispatch, deliberately kept out of the `NodeResult` data flow
-  `on`/`next` route on.
+- Every lifecycle record of every leaf dispatch, at every depth: the
+  `node-started` that opens the visit, one terminal record that closes
+  it, and the `node-nudge` re-entries inside it.
+- A **heartbeat** every 30 seconds for any open dispatch, carrying the
+  agent's step count and idle time (REQ-3). This is what lets `darkf
+  status` tell "still working" apart from "silently stuck," without
+  asking the worker process anything.
+- A **wait-marker** for every usage-limit wait, carrying the probe
+  count, the next attempt time and the total waited time.
+- One **`run-end`** record with the outcome of the run, when the run
+  ends.
 
 The journal is deliberately not a queryable database. Reading it back
 for anything beyond what `status`/`monitor`/`report` already show —
 say, a dashboard of every `Classify` outcome across a run — means
-writing that read yourself. `parseEventLog` from `@psimona/darkf/src/core` is the
+writing that read yourself. `parseJournal` from `@psimona/darkf/src/core` is the
 function to start from; it's the same one those commands use
-internally.
+internally. It hands back each line as a typed record, and a line
+whose record type it does not know as a raw envelope (REQ-10 of
+docs/specs/journal). `foldRun` folds the parsed records into the state
+of the run — what it is, where it is and how it ended.

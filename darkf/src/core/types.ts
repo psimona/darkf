@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { WorkflowValidationError } from "./graph.ts";
+import type { AgentUsageBody } from "./usage.ts";
 
 // What a leaf node's dispatch produces when it succeeds. This is also the
 // ONLY data a node ever receives from its predecessor — see `handoff` on
@@ -17,6 +18,13 @@ export interface NodeResult {
    * interprets or persists it beyond that.
    */
   agentSessionId?: string;
+  /**
+   * The usage of one agent attempt, as the harness reported it (REQ-16).
+   * A runner sets it; the engine writes one `agent-usage` record from it and
+   * strips it before the result becomes the next node's handoff
+   * (docs/specs/journal/design.md, "Dispatch data").
+   */
+  usage?: AgentUsageBody;
 }
 
 // Same shape as the NodeResult interface above, one level of runtime
@@ -29,6 +37,9 @@ const NodeResultSchema = z.object({
   event: z.string().optional(),
   output: z.unknown().optional(),
   agentSessionId: z.string().optional(),
+  // Passes through unchecked: the engine checks the usage fields where it
+  // reads them, when it writes the `agent-usage` record (REQ-16).
+  usage: z.unknown().optional(),
 });
 
 export function isNodeResult(value: unknown): value is NodeResult {
@@ -51,6 +62,12 @@ export { DONE as EXIT };
 export type Target = string;
 
 export interface BaseLeafDef {
+  /**
+   * Display title of the state. The journal's `WorkflowShape` records it —
+   * a shape node shows this when present, else its id
+   * (docs/specs/journal/design.md, "Domain Types", REQ-4).
+   */
+  title?: string;
   on?: Record<string, Target>;
   next?: Target;
   /** Bounded re-dispatch attempts after a crash, before giving up. Default 0 (no retry). Leaf-only. */
@@ -89,6 +106,8 @@ export interface ScriptStateDef extends BaseLeafDef {
 
 // Pure organizational nesting — no on/next of its own. The engine only ever executes leaves.
 export interface CompositeStateDef {
+  /** Same meaning as on a leaf: the display title for the journal shape. */
+  title?: string;
   initial: string;
   states: Record<string, StateDef>;
   /**
@@ -118,6 +137,18 @@ export interface WorkflowDef {
 
 export function isComposite(def: StateDef): def is CompositeStateDef {
   return "states" in def;
+}
+
+// The three folders of the run directory a dispatch may write into. The
+// engine fills them from the run paths — the one source of every run path;
+// a runner or script never assembles a run path by hand (D-19).
+export interface DispatchDirs {
+  /** Where this visit's handoff file goes (REQ-15). */
+  handoff: string;
+  /** Where the check-in helper copies checked-in files (REQ-7). */
+  artifacts: string;
+  /** The working files of the workflow. The engine never reads this folder (D-18). */
+  workspace: string;
 }
 
 // What a leaf gets alongside its own def/ctx on every dispatch attempt.
@@ -151,6 +182,12 @@ export interface DispatchInfo {
    * `AgentRunner` has no equivalent, so it's carried here instead.
    */
   rootDir: string;
+  /**
+   * The run's dispatch folders: this visit's handoff folder (REQ-15), the
+   * check-in folder for artifacts (REQ-7) and the workflow's workspace.
+   * Absolute paths — a runner joins only the file name onto them.
+   */
+  dirs: DispatchDirs;
 }
 
 // Open literal union (`LiteralUnion` idiom): the `(string & {})` branch
@@ -318,17 +355,10 @@ export interface StepTrace {
   timestamp: number;
 }
 
-// One of these per transition of ANY node's execution machine — a dispatch
-// starting, a retry re-entering `running`, a terminal succeeded/crashed. This
-// is the full recording; `trace` (below) is just the succeeded-leaf summary
-// used for routing/debugging, `onEvent` is the complete stream.
-export interface NodeEvent {
-  runId: string;
-  state: string;
-  scopePath: string[];
-  status: NodeStatus;
-  timestamp: number;
-}
+// The full recording of a run is the journal: `onEvent` hands the typed
+// `JournalRecord` of every journal line to the caller, live, as the engine
+// writes it (REQ-1). `trace` below is just the succeeded-leaf summary the
+// engine uses for routing and debugging.
 
 export interface RunResult {
   runId: string;

@@ -33,6 +33,7 @@ export interface AgentStateDef {
   agent?: Record<string, unknown>;
   runner?: string;
   outputType?: OutputSchema; // optional to the compiler; required by validateWorkflow
+  title?: string;
   on?: Record<string, string>;
   next?: string;
   retries?: number;
@@ -46,6 +47,7 @@ export interface AgentStateDef {
 | Field | Required | Default | What it does |
 |---|---|---|---|
 | `type` | Yes | — | `"agent"`. The discriminant — how darkf tells this state apart from a `script` or a `composite`. |
+| `title` | No | the state's id | Display title the journal's workflow shape records — `darkf report`'s diagram and the journal's shape show it instead of the raw id. |
 | `prompt` | Yes | — | darkf builds the full prompt a runner sees by combining it with the incoming handoff and `validEvents` — computed straight from `on`'s own keys, so there's nothing to keep in sync by hand. |
 | `agent` | No | `{}` | An untyped bag each runner interprets its own way: `claudeCodeRunner` reads `model`/`permissionMode`, `opencodeRunner` reads `model`/`auto`. The engine reads one key itself: the effective bag (after the `WorkflowDef.agent` merge) must hold a non-empty string `model`, whatever the runner, custom runners included. A state without one fails `darkf validate` and run start as `missing-model`. |
 | `runner` | No | the default `agentRunner` | Key into the workflow's `agentRunners` export, selecting the harness for this state. The name is the workflow's own, not the runner's `kind`. An unknown name fails `darkf validate` and run start as `unknown-runner`; it never falls back to the default. See [Pick an agent runner](../../guides/pick-an-agent-runner/). |
@@ -66,6 +68,7 @@ A workflow author must always supply `prompt`, a `model` — in the state's own 
 export interface ScriptStateDef {
   type: "script";
   file: string;
+  title?: string;
   on?: Record<string, string>;
   next?: string;
   retries?: number;
@@ -79,6 +82,7 @@ export interface ScriptStateDef {
 | Field | Required | Default | What it does |
 |---|---|---|---|
 | `type` | Yes | — | `"script"`. The discriminant. |
+| `title` | No | the state's id | Same meaning as on an agent state — the display title the journal's workflow shape records. |
 | `file` | Yes | — | Resolved relative to the workflow's `scripts/` directory. Must export a default `(handoff, info) => NodeResult \| Promise<NodeResult>`. darkf imports it, calls it, and treats whatever comes back exactly like an agent's result. |
 | `on` | No | — | Same as the agent case: routes by the event the returned result carries. |
 | `next` | No | — | Same as the agent case: unconditional alternative to `on`. |
@@ -93,6 +97,7 @@ export interface ScriptStateDef {
 
 ```ts
 export interface CompositeStateDef {
+  title?: string;
   initial: string;
   states: Record<string, StateDef>;
   maxCycles?: number;
@@ -104,6 +109,7 @@ own. It's organizational nesting.
 
 | Field | Required | Default | What it does |
 |---|---|---|---|
+| `title` | No | the state's id | Same meaning as on a leaf — the display title the journal's workflow shape records. |
 | `initial` | Yes | — | Which of this composite's own `states` is active first. The engine never dispatches a composite directly — it resolves down to whichever leaf is active, at any depth, by following `initial` chains until it hits one. |
 | `states` | Yes | — | This composite's own nested state map, same shape as a `WorkflowDef`'s top-level one. States inside it can themselves be composites. |
 | `maxCycles` | No | unset (unbounded) | A circuit breaker on a runaway loop spanning multiple leaves inside this composite — the kind no single dispatch's `retries`/`timeoutMs` would ever catch. Exceeding it crashes with `cycle-limit`. Unset, only the engine-wide `maxSteps` backstop remains. |
@@ -177,6 +183,7 @@ export interface NodeResult {
   event?: string;
   output?: unknown;
   agentSessionId?: string;
+  usage?: AgentUsageBody;
 }
 ```
 
@@ -185,8 +192,9 @@ export interface NodeResult {
 | `event` | No | What `on`/`next` route on. Omit it and only `next` can match. |
 | `output` | No | This node's payload for whatever node runs next. See [Handoff](../handoff/) for the rule governing it — nothing carries further than one hop unless a node re-emits it. |
 | `agentSessionId` | No | Opaque, runner-native session id, relayed back into `DispatchInfo` on this same node's next retry attempt, so a stateless runner can resume instead of starting cold. core never interprets it. |
+| `usage` | No | One agent attempt's tokens and cost, set by a runner. The engine journals it as an `agent-usage` record and strips it — the next node never sees it. |
 
-All three are optional — every field on `NodeResult` carries a `?`. A leaf can return `{}` and still be valid, as long as some edge's `next` is there to catch it.
+All four are optional — every field on `NodeResult` carries a `?`. A leaf can return `{}` and still be valid, as long as some edge's `next` is there to catch it.
 
 The engine doesn't know or care which kind produced a result. Routing
 (`on`/`next`), retries, `validate`, and journaling all treat an agent's

@@ -35,7 +35,7 @@ dispatch to the module's `agentRunner` export, or to the `agentRunners`
 entry their `runner` field names. `start` does the same. `message`
 overrides the workflow module's own `input` export, becoming
 `{ output: { message } }` for the first dispatch. Prints each dispatch's
-event, the final status, and the journal path. Writes `.darkf/last-run.mmd`.
+event, the final status, and the journal path.
 
 ### `darkf start <dir> [message]`
 
@@ -57,7 +57,7 @@ monitor", names the most recent finished run as a hint if omitted).
 |---|---|
 | `0` | succeeded |
 | `1` | crashed |
-| `2` | orphaned — worker PID gone, journal has no terminal marker |
+| `2` | orphaned — worker PID gone, journal has no terminal record |
 | `3` | running |
 | `4` | no such run for the given `--run` |
 | `5` | ambiguous — multiple runs cached as running; pass `--run` |
@@ -65,7 +65,8 @@ monitor", names the most recent finished run as a hint if omitted).
 
 ### `darkf monitor [--run <runId>] [--window <seconds>] [--once]`
 
-Tails the journal, printing each new transition as it's written, until the
+Tails the journal, printing each new lifecycle record as it's written
+(dispatches opening, closing, and re-entering), until the
 run finishes, `--window` elapses (default 30s), or `--once` is set. While
 a node waits out a provider usage limit, the wait line re-prints each
 time the probe count advances.
@@ -76,9 +77,13 @@ without the run finishing; otherwise the same exit codes as `status`.
 
 Prints a full dispatch timeline (state, duration, outcome per step, and
 for an agent dispatch `runner=<name>` and `kind=<runnerKind>`), visit
-counts, crash reasons, and a token/cost summary if any agent dispatch
-wrote a usage sidecar. `runner=` is absent for the default runner, and
-`kind=` for a runner that declares no `kind`. Works on any resolvable run, finished or not — but,
+counts, crash reasons, a token/cost summary summed from the run's
+`agent-usage` records (no usage file — see
+[Journal](../../concepts/journal/)), and the workflow's diagram, drawn
+from the `WorkflowShape` the run's own journal carries — no
+`workflow.ts` needed. `runner=` is absent for the default runner, and
+`kind=` for a runner that declares no `kind`. Works on any resolvable
+run, finished or not — but,
 like `status`, needs `--run <runId>` once that run is no longer cached as
 `running`.
 
