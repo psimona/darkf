@@ -9,7 +9,7 @@ related: [agent-handoff, registry-lifecycle, detached-run-monitor, live-runtime,
 
 A reader of a run cannot state the facts of the run from its journal alone. The readers are `darkf status`, `monitor`, `report`, a viewer and tools outside darkf. The journal holds node events and nothing else. The identity of the run and the shape of the workflow live in other files. The start and end of each visit live there too.
 
-The journal also holds the full output of each node inline. In the fynara-pms runs, node output is 2.77 MB of 16,322 events. Single lines reach 27 KB. A person cannot read such a journal as a timeline.
+The journal also holds the full output of each node inline. In a consumer repo's runs, node output is 2.77 MB of 16,322 events. Single lines reach 27 KB. A person cannot read such a journal as a timeline.
 
 Nodes cannot add artifacts or events to the journal. The files of a run sit in loose folders. No rule states which files are a record and which hold the state of the work. The owner cannot use the journal as the authoritative record of the run.
 
