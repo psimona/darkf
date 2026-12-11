@@ -120,6 +120,27 @@ describe("parseTaskList narrowing", () => {
     expect((notStrings as { error: string }).error).toContain("tasks[0].satisfies[1]");
   });
 
+  test("files parse as an optional array of strings", () => {
+    const withFiles = parseTaskList({
+      id: "x",
+      tasks: [{ id: "T-1", title: "t", status: "pending", files: ["darkf/src/core/tasks.ts"] }],
+    });
+    const list = withFiles as { tasks?: { files?: string[] }[] };
+    expect(list.tasks?.[0]?.files).toEqual(["darkf/src/core/tasks.ts"]);
+
+    const without = parseTaskList({
+      id: "x",
+      tasks: [{ id: "T-1", title: "t", status: "pending" }],
+    });
+    expect((without as { tasks?: { files?: string[] }[] }).tasks?.[0]?.files).toBeUndefined();
+
+    const notArray = parseTaskList({
+      id: "x",
+      tasks: [{ id: "T-1", title: "t", status: "pending", files: "darkf/src" }],
+    });
+    expect((notArray as { error: string }).error).toContain("tasks[0].files");
+  });
+
   test("tasks not an array", () => {
     const parsed = parseTaskList({ id: "x", tasks: "T-1,T-2" });
     expect(parsed).toHaveProperty("error");

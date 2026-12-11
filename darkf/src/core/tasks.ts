@@ -93,6 +93,11 @@ function parseTask(value: unknown, index: number): Task | { error: string } {
     if (isError(satisfies)) return satisfies;
     task.satisfies = satisfies;
   }
+  if (value.files !== undefined) {
+    const files = parseStringArray(value.files, `${at}.files`);
+    if (isError(files)) return files;
+    task.files = files;
+  }
   if (value.priority !== undefined) {
     const priority = parsePriority(value.priority, `${at}.priority`);
     if (isError(priority)) return priority;

@@ -382,6 +382,9 @@ export interface Task {
   status: TaskStatus;
   /** Requirement ids this task satisfies, when the list carries requirements. */
   satisfies?: string[];
+  /** Repo-root-relative paths this task may create or change — the task's
+   *  declared scope, fallout files included. */
+  files?: string[];
   priority?: TaskPriority;
 }
 
