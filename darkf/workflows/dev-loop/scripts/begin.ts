@@ -1,11 +1,10 @@
 import type { DispatchInfo } from "@psimona/darkf/src/core/index.ts";
+import { FEATURE } from "../workflow.ts";
 
 // Ported from a sibling project's build-backend create_branch: cut feature/<slug>
 // from the current tree. Uncommitted work (the feature under construction)
 // rides along on the branch — Finish commits it there before the squash.
-// The slug is a workflow-file constant for the pilot; editing this file per
-// feature is the contract until engine-side input plumbing exists.
-const FEATURE = "mandatory-agent-output-types";
+// The slug comes from workflow.ts, the one file edited per feature.
 
 function sh(cwd: string, ...args: string[]): [string, number] {
   const proc = Bun.spawnSync(args, { cwd, stdout: "pipe", stderr: "pipe" });

@@ -1,4 +1,5 @@
 import type { DispatchInfo, NodeResult } from "@psimona/darkf/src/core/index.ts";
+import { FEATURE } from "../workflow.ts";
 
 // Ported from a sibling project's build-backend finish_branch (node 4): commit the
 // loop's work on the feature branch, squash-merge onto master as one commit
@@ -10,7 +11,7 @@ import type { DispatchInfo, NodeResult } from "@psimona/darkf/src/core/index.ts"
 //   - refuses unless master is an ancestor of the branch (master must not
 //     have moved mid-run — the only case where the squash could conflict);
 //   - rolls back (reset --hard + checkout back) on any git failure.
-const FEATURE = "mandatory-agent-output-types";
+// The slug comes from workflow.ts, the one file edited per feature.
 
 function sh(cwd: string, ...args: string[]): [string, number] {
   const proc = Bun.spawnSync(args, { cwd, stdout: "pipe", stderr: "pipe" });
