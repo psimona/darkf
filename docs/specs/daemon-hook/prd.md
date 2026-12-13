@@ -1,129 +1,180 @@
 ---
-status: draft
+status: approved
+related: [tracking, backplane-connection, _built/detached-run-monitor]
 ---
 
-# Daemon hook: darkf hands reporting over to the daemon — PRD
+# PRD: Daemon hook, the daemon start and the reporting block
 
-## Context
+## Problem
 
-darkf stays open source and ships no daemon. Reporting is the job of
-`darkf-daemon`, a private package from its own repository, started by darkf
-(`tracking` D-2, D-8). Four commands host the handover as an optional teaser:
-`darkf run`, `darkf start`, `darkf login`, and `darkf status`. Each starts the
-daemon in the background when a login exists, hands over the run root, and
-never waits for it (`tracking` REQ-10). On `darkf status`, a reporting block
-prints after the command's own output: it asks the daemon over its local
-socket and tells the truth about every run (`tracking` REQ-18, REQ-19, D-10).
+`darkf status` shows only the local run state. Nothing starts the daemon, and
+no reporting state reaches the user. The `darkf-daemon` package is private and
+not ready. Nobody can build or check the report flow against it.
 
-The daemon side of every rule below already lives in `darkf-daemon` (`tracking`
-REQ-11 to REQ-17). This spec owns the CLI half: when darkf starts the daemon,
-what it hands over, and how it renders the block. It adds no behavior to the
-daemon and restates none of its rules.
+## Goal
 
-## Goals
+Four commands start the daemon. `darkf status` prints the reporting block. The
+daemon stays current. Tests use a mock daemon process, with no package and no
+network.
 
-One command line starts reporting. `darkf status` tells the truth about
-reporting. No command ever waits on the daemon, and none fails because of it.
+## Scope
+
+- In: the start of the daemon from `darkf run`, `darkf start`, `darkf login`,
+  and `darkf status`, the run root, one status query, the reporting block, the
+  newest `1.x` and the stop of a daemon with a lower version, and a mock daemon
+  process for tests.
+- Out: the internals of the daemon, the connection, the upload, the OS
+  supervisor, and the release gate.
 
 ## Non-goals
 
-- NG-1: The daemon's internals — the watcher, the fold, the send chain, the
-  socket. `darkf-daemon` owns them (`tracking` REQ-11 to REQ-17).
-- NG-2: Login, token, and logout semantics. `backplane-connection` owns them.
-  This spec owns only the command surface darkf presents.
-- NG-3: The socket protocol. `tracking` REQ-16 and D-10 own it.
-- NG-4: The upload control ops on the socket. `upload` D-11 owns them.
-- NG-5: `darkf monitor` stays a journal-local viewer. It starts no daemon and
-  prints no reporting block.
+- NG-1: The internals of the daemon: the watcher, the fold, and the send chain.
+  `tracking` owns them.
+- NG-2: The login, logout, and token semantics. backplane-connection owns them.
+- NG-3: The upload control operations on the socket. `upload` owns them.
+- NG-4: The OS supervisor of the daemon: boot start and crash restart.
+- NG-5: The release gate on a fresh daemon version.
+- NG-6: `darkf monitor`. It starts no daemon and prints no block.
 
 ## Requirements
 
 ### Handover
 
-- REQ-1 (Must): When `darkf run` or `darkf start` launches a run while a login
-  exists and no daemon holds the lock, the CLI shall start the daemon detached
-  in the background and shall not wait for it (`tracking` REQ-10, REQ-19). The
-  command completes as usual whether or not the daemon comes up.
-- REQ-2 (Must): The start shall hand over the run root of the command's
-  project as `--root <path>`; the daemon discovers runs from the journals
-  under it (`tracking` REQ-10, D-1). The root is the nearest `.darkf` ancestor
-  of the command, as the run registry defines it.
-- REQ-3 (Must): With no stored login, no daemon starts and nothing is sent
-  (`backplane-connection` CON-1, `tracking` REQ-15). The reporting block
-  states `login: none` and `reporting: unknown (no login)`.
-- REQ-4 (Must): The start shall spawn `bun x darkf-daemon@1`, pinned to the
-  major (`tracking` D-2). Where the package or the registry is missing, the
-  run stays unchanged and the block states the reason (`tracking` REQ-15).
-- REQ-5 (Must): `darkf login` starts the daemon after it saves the login, so a
-  later run start never waits on a package download (`tracking` D-2).
+- REQ-1 (Must): When `darkf run` or `darkf start` starts a run while a login
+  exists, or the environment supplies one (D-6), the system shall start the
+  daemon detached in the background and shall not wait for it. The command
+  completes as usual whether or not the daemon starts.
+- REQ-2 (Must): The start shall pass the run root of the project as
+  `--root <path>`. The root is the nearest parent directory of the command that
+  holds `.git`. The `.darkf` folder is in that directory
+  (`darkf/src/kit/registry.ts`, `darkf/src/core/run-paths.ts`). The daemon
+  learns runs only from the roots it receives.
+- REQ-3 (Must): While no stored login exists and the environment supplies none,
+  the system shall start no daemon and send nothing. The block states
+  `login: none` and `reporting: unknown (no login)`.
+- REQ-4 (Must): The start shall spawn `bun x darkf-daemon@<version>`, where the
+  version is the one REQ-12 resolves. With no resolved version it spawns
+  `bun x darkf-daemon@1`. Where the package or the registry does not exist, the
+  run stays unchanged, and the next `darkf status` states the reason (REQ-10).
+- REQ-5 (Must): `darkf login` shall start the daemon after it writes the login.
+  `darkf logout` shall remove the login and end the daemon.
+- REQ-6 (Must): On `darkf status`, while a login exists, the system shall start
+  the daemon in the background, pass the root of REQ-2, and send one status
+  query with the run ids of the project. The start shall not wait for
+  readiness. The query shall carry a 2-second budget.
 
 ### The reporting block
 
-- REQ-6 (Must): On `darkf status`, after its own output, the CLI shall print a
-  reporting block with the login state (active at its address, or none), the
-  daemon state (running with its pid, or not running), and the reporting state
-  of each named run (`tracking` REQ-18). The block names the runs of the
-  command's project.
-- REQ-7 (Must): The block shall come from one query to the daemon socket. The
-  CLI shall never read a daemon file (`tracking` D-10) and shall add no
-  interpretation of its own: the reply's words are the block's words.
-- REQ-8 (Must): The query shall carry a 2-second budget. When no socket
-  answers in time, the block shall print `daemon: starting` and
-  `reporting: unknown (starting)` (`tracking` REQ-19).
-- REQ-9 (Must): When the daemon answers with a version reply, the block shall
-  print `reporting: unknown` (`tracking`, version seams).
-- REQ-10 (Must): The block shall show no token and shall not change the exit
-  code of the command (`tracking` REQ-18).
+- REQ-7 (Must): On `darkf status`, the system shall print a reporting block
+  after the local output, on every exit path. The block names the login, the
+  daemon, and every run of the project.
+- REQ-8 (Must): The block takes the login line from the stored login and the
+  daemon and run lines from the one reply. The CLI shall read no daemon file.
+  It shall add nothing of its own: the reply gives the run states, and the
+  block prints them (D-4).
+- REQ-9 (Must): The block shall use only this text:
+  - `login: active at <address>`, or `login: none`.
+  - `daemon: running pid <pid>`, `daemon: starting`, or
+    `daemon: not running (<reason>)`.
+  - `reporting: unknown (<reason>)`, when no run state is available.
+  - One line per run, that starts with its id: `<id>: reporting: not started`,
+    `<id>: reporting: waiting (<acked> of <total> entries)`,
+    `<id>: reporting: complete`, or `<id>: reporting: stopped (<reason>)`.
+- REQ-10 (Must): The reasons shall be `no login`, `starting`, `spawn failed`,
+  `no socket`, and `bad reply`. `starting` applies when the socket answers
+  nothing within the budget. `spawn failed` applies when the spawn reports a
+  failure at once. `bad reply` applies to a reply that the CLI cannot read and
+  to an unknown protocol version.
+- REQ-11 (Must): The block shall show no token. It shall not change the local
+  output or the exit code of the command (D-5).
 
-### Login and logout
+### Versions
 
-- REQ-11 (Must): `darkf login` and `darkf logout` shall hand over to the
-  daemon binary; the checks, the storage, and the semantics are
-  `backplane-connection`'s (D-8). `darkf login <address> --token <join-token>`
-  exchanges, saves, and starts the daemon; a naked `darkf login` shows the
-  connection status summary (`backplane-connection` REQ-12). The address-only
-  login of `backplane-connection` REQ-21 is the first login darkf can present.
+- REQ-12 (Must): The start shall read the version cache and shall not wait on the
+  registry. At most once a day, the system shall refresh the cache in the
+  background. The spawn shall name the cached exact `1.x`, or `@1` when the
+  cache is empty.
+- REQ-13 (Must): When the registry does not answer, the refresh shall keep the
+  last cached version.
+- REQ-14 (Must): The system shall never spawn `@latest`.
+- REQ-15 (Must): A new daemon that finds another daemon running compares
+  versions. The one with the higher version shall serve. The other shall stop
+  (D-14). The CLI shall not compare versions. It shall not stop a daemon for a
+  version reason.
 
-## Cut-lines
+### Tests
 
-- The OS supervisor of the daemon (boot start, crash restart): a follow-up
-  setting, owned with the supervisor cut-lines of `tracking` and `upload`.
-- The machine-wide sweep: the daemon learns runs only from roots that darkf
-  hands over (`tracking` cut-line).
-- `darkf monitor`: stays journal-local (NG-5).
-- The browser login flow: `login-web` owns it, in the daemon repository.
-- The web pages the daemon serves: the backplane owns them.
+- REQ-16 (Must): The test suite shall run against a mock daemon process that
+  binds the socket, answers `status`, and records the request. The suite shall
+  pass offline and shall download no `darkf-daemon` package (D-12).
 
-## Decisions, assumptions, open questions
+## Constraints and at-risk NFRs
 
-- D-1: darkf hosts the four commands and hands the work over to the daemon;
-  the daemon repository owns the connection, the sender, and the socket
-  (`tracking` D-8). This closes `backplane-connection` OQ-1.
-- D-2: The spawn is `bun x darkf-daemon@1`, pinned to the major, detached, and
-  never awaited. Login pre-warms the package (`tracking` D-2).
-- D-3: The block renders the socket reply verbatim. The CLI derives nothing:
-  one source of truth answers every question about reporting (D-10).
-- D-4: The reporting block is additive. `darkf status` keeps its local
-  journal-based run status (`_built/detached-run-monitor`), and the block
-  prints after it. A machine without a login shows the same local output as
-  today.
-- D-5: The handshake lives in exactly four commands: `run`, `start`, `login`,
-  `status`. Every other command stays daemon-free.
-- D-6: The login and logout commands are thin handovers to
-  `darkf-daemon login` and `darkf-daemon logout`; the daemon repository ships
-  their implementation with its connection milestone (CONN-1 there). Until it
-  ships, `darkf login` states that reporting setup is not available yet.
+- CON-1: The mock speaks the line protocol of the `tracking` spec. The socket
+  protocol belongs to the daemon spec.
+- NFR-1 (Must): A run start shall not wait on the daemon hook. The version
+  cache read, the registry refresh, and the spawn shall not delay `darkf run`
+  or `darkf start` beyond their behavior today.
+
+## Decisions and open questions
+
+- D-1: `_built/detached-run-monitor` owns the local output of `darkf status`.
+  This spec adds the block and does not restate that output.
+- D-2: The `tracking` spec owns the socket, the request, the reply, and the run
+  state names. This spec owns the block text. The tracking spec points here for
+  the block.
+- D-3: The backplane-connection spec owns the login status summary. The login
+  line of the block follows it.
+- D-4: The CLI reads no daemon file. The socket reply is the only source of the
+  daemon state.
+- D-5: The block is an addition. It does not change the local output or the
+  exit code.
+- D-6: A login from the environment joins on the daemon, because the connection
+  store belongs to the daemon. The CLI starts the daemon when the environment
+  supplies an address and a token.
+- D-7: No command waits on reporting. A missing or slow daemon leaves the
+  command unchanged.
+- D-8: The block shows no token.
+- D-9: One daemon runs for each user.
+- D-10: The commands `darkf run`, `darkf start`, `darkf login`, and
+  `darkf status` share one start helper. No other command starts the daemon.
+- D-11: The CLI never checks for a running daemon. It starts one at every host
+  command. The daemon lock stops a duplicate.
+- D-12: The mock arrives through a test seam, not a production switch.
+- D-13: With no stored login and no login from the environment, the block
+  prints `login: none` and starts nothing.
+- D-14: A starter with a higher version replaces a daemon with a lower version.
+  The lock record carries the daemon version. A starter that finds a live
+  process that holds the lock compares versions. A starter with a higher
+  version sends SIGTERM and waits a short time for the lock. It loads the run
+  roots of the old daemon and serves. A starter with an equal or lower version
+  exits. A bare pid in the lock record counts as lower than any version. A
+  process that ignores SIGTERM keeps the lock, and the starter exits. A change
+  to a lower version needs a logout or a reboot. The daemon spec owns the lock
+  record and the signal path.
+- D-15: The block shows the stored login. The environment source shows in
+  `darkf login`.
 - A-1: A CLI command runs as the same operating system user as the daemon, so
-  the 0600 socket answers it (`tracking` REQ-17). A different user gets no
-  reply, and the block shows the unknown state.
-- OQ-1: The command surface of the browser login (`darkf login --web` versus a
-  naked `darkf login`) is owned by `login-web` OQ-1 in the daemon repository.
-  This spec follows whatever that locks.
+  the 0600 socket answers it. A different user gets no reply, and the block
+  shows the unknown state.
+- A-2: The machine resolves `darkf-daemon` to the Gitea registry through its
+  bun setup, and REQ-12 uses the same access as the install.
+- A-3: The environment variable names for the login come from
+  backplane-connection. This spec asks only whether the environment holds both.
+- OQ-1: How does a test replace the spawn command? Answer A: a dependency given
+  by the test in the CLI test. Answer B: an environment variable. Advice: A, so
+  that no production variable exists.
+- OQ-2: How does a test supply the login store? Answer A: a temporary HOME
+  through the existing XDG rules. Answer B: a test seam. Advice: A, because it
+  needs no new seam.
 
 ## Changelog
 
-- 2026-12-11: New draft, split by repository. The block's behavior lives in
-  `darkf-daemon` `tracking` REQ-18 and REQ-19; this spec owns the CLI surface:
-  the handshake on four commands, the run-root handover, the block rendering,
-  and the login/logout forwarding. References `tracking` D-8 and D-10 and
-  closes `backplane-connection` OQ-1 by D-1.
+- 2026-12-11: Narrowed to the status path with a mock daemon.
+- 2026-12-11: Review pass 3 (PASS). Deleted a duplicate requirement. Added
+  `project` to the glossary.
+- 2026-12-11: Widened to the full hook: the other three commands, the block
+  text, the environment login, and the update. Tests keep the mock daemon.
+- 2026-12-12: The version check moved off the run path. The start reads the
+  cache and refreshes it in the background (REQ-12, REQ-13). Added NFR-1: a run
+  start does not wait on the hook.
