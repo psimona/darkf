@@ -247,6 +247,7 @@ export function RunsTabContent(props: {
   selectedRunId: string | undefined;
   contentFocused: boolean;
   onSelectRun: (runId: string | undefined) => void;
+  onSelectTile: (runId: string) => void;
   accent: RGBA;
   errorColor: RGBA;
 }): JSX.Element {
@@ -285,6 +286,7 @@ export function RunsTabContent(props: {
       <TileGrid
         store={props.store}
         panel={props.panel}
+        onSelectTile={props.onSelectTile}
         accent={props.accent}
         errorColor={props.errorColor}
       />
