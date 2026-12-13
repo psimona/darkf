@@ -62,6 +62,15 @@ const DIM = createTextAttributes({ dim: true });
 export function TileGrid(props: {
   store: LiveStore;
   panel: PanelInput;
+  /** The mouse half of tile promotion (decision 10). `Tab`'s region cycle is
+   *  the keyboard half; without this, a click on a tile was a no-op — and
+   *  while runs are active the grid replaces the runs list (grid > list >
+   *  detail precedence), so no clickable path into a run existed at all.
+   *  The container owns region state, so the handler is this callback, not a
+   *  direct `setFocusedTileRunId` write: the projection effect follows from
+   *  the region change, keeping the cycle, the vanish handoff, and the
+   *  promotion in step. */
+  onSelectTile: (runId: string) => void;
   accent: RGBA;
   errorColor: RGBA;
 }): JSX.Element {
@@ -135,6 +144,7 @@ export function TileGrid(props: {
                   focusable={true}
                   focusedBorderColor={props.accent}
                   focused={tileBoxFocused(runId, focusedTileRunId(), props.panel.focused)}
+                  onMouseDown={() => props.onSelectTile(runId)}
                 >
                   <text attributes={DIM} wrapMode="none">
                     {title(runId)}

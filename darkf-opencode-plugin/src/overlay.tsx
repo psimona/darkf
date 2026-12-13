@@ -18,6 +18,7 @@ import {
   setFocusedTileRunId,
   setPanelOpen,
   TAB_STRIP_REGION,
+  tileRegionId,
   tileRunIdOfRegion,
   tileRunIds,
   vanishHandoffTarget,
@@ -678,6 +679,7 @@ function OverlayContent(props: {
               selectedRunId={selectedRunId()}
               contentFocused={listInputFocused()}
               onSelectRun={setSelectedRunId}
+              onSelectTile={(runId) => setRegion(tileRegionId(runId))}
               accent={accent}
               errorColor={errorColor}
             />
