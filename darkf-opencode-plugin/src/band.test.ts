@@ -1,26 +1,34 @@
 import { describe, expect, test } from "bun:test";
+import { CrashKind, EXIT } from "@psimona/darkf/src/core/index.ts";
 import type { PlanView, TaskListView } from "./digest.ts";
 import type { PickerEntry } from "./locate.ts";
+import { SPINNER_FRAMES } from "./spinner.ts";
 import type { LiveStore } from "./store.ts";
-import { summaryLine } from "./summary.ts";
+import { bandStatus } from "./summary.ts";
 
-function storeWith(views: PlanView[], picker: PickerEntry[]): LiveStore {
+function storeWith(
+  views: PlanView[],
+  picker: PickerEntry[],
+  taskViews: TaskListView[] = [],
+): LiveStore {
   const viewMap = new Map(views.map((v) => [v.runId, v]));
+  const taskMap = new Map(taskViews.map((v) => [v.runId, v]));
   return {
     views: () => viewMap,
-    taskViews: () => new Map<string, TaskListView>(),
+    taskViews: () => taskMap,
     pickerCandidates: () => picker,
     bindingFor: () => undefined,
     tick: () => 0,
   };
 }
 
-function view(runId: string, current: PlanView["current"]): PlanView {
+function view(runId: string, current: PlanView["current"], extra: Partial<PlanView> = {}): PlanView {
   return {
     runId,
     root: { id: "w", kind: "composite", children: [] },
     current,
     visits: {},
+    ...extra,
   } as unknown as PlanView;
 }
 
@@ -38,13 +46,13 @@ function picker(runId: string, active: boolean): PickerEntry {
   };
 }
 
-describe("summaryLine", () => {
+describe("bandStatus", () => {
   test("no active runs — history alone renders nothing", () => {
     const s = storeWith(
       [view("done-1", { state: "EXIT", phase: "done" })],
       [picker("done-1", false)],
     );
-    expect(summaryLine(s)).toBe("");
+    expect(bandStatus(s)).toBeUndefined();
   });
 
   test("one live run among finished ones shows that run's status, not a count", () => {
@@ -55,9 +63,52 @@ describe("summaryLine", () => {
       ],
       [picker("done-1", false), picker("live-1", true)],
     );
-    const line = summaryLine(s);
-    expect(line).toContain("impl");
-    expect(line).not.toContain("runs active");
+    const status = bandStatus(s);
+    expect(status?.state).toBe("impl");
+    expect(status?.details).not.toContain("runs active");
+  });
+
+  test("a live run spins: the glyph is the tick's spinner frame, one cell wide", () => {
+    const s = storeWith(
+      [view("live-1", { state: "impl", phase: "running", startedAt: Date.now() - 5000 })],
+      [picker("live-1", true)],
+    );
+    const status = bandStatus(s);
+    expect(status?.glyph).toBe(SPINNER_FRAMES[0]);
+    expect(status?.glyph).toHaveLength(1);
+    expect(status?.tone).toBe("accent");
+  });
+
+  test("one live run shows state first, then elapsed time, then plan progress", () => {
+    const s = storeWith(
+      [view("live-1", { state: "verify", phase: "running", startedAt: Date.now() - 5000 })],
+      [picker("live-1", true)],
+      [
+        {
+          runId: "live-1",
+          state: "valid",
+          tasks: [],
+          done: 3,
+          total: 9,
+          current: null,
+          stall: null,
+        },
+      ],
+    );
+    const status = bandStatus(s);
+    expect(status?.state).toBe("verify");
+    expect(status?.details).toBe("5s · 3/9");
+  });
+
+  test("without a valid task list the details keep only elapsed time", () => {
+    const s = storeWith(
+      [view("live-1", { state: "impl", phase: "running", startedAt: Date.now() - 5000 })],
+      [picker("live-1", true)],
+      [{ runId: "live-1", state: "absent" }],
+    );
+    const status = bandStatus(s);
+    expect(status?.state).toBe("impl");
+    expect(status?.details).toBe("5s");
   });
 
   test("two active runs count", () => {
@@ -65,11 +116,59 @@ describe("summaryLine", () => {
       [view("a", { state: "EXIT", phase: "done" }), view("b", { state: "EXIT", phase: "done" })],
       [picker("a", true), picker("b", true)],
     );
-    expect(summaryLine(s)).toBe("2 darkf runs active");
+    const status = bandStatus(s);
+    expect(status?.state).toBe("2 runs");
+    expect(status?.tone).toBe("accent");
   });
 
   test("active run with no view yet renders nothing", () => {
     const s = storeWith([], [picker("just-registered", true)]);
-    expect(summaryLine(s)).toBe("");
+    expect(bandStatus(s)).toBeUndefined();
+  });
+
+  test("a problem run names the problem in the error tone, with the ✗ glyph", () => {
+    const crashed = storeWith(
+      [view("c", { state: "impl", phase: "running" }, { crash: { attempt: 2, reason: CrashKind.Timeout } })],
+      [picker("c", true)],
+    );
+    expect(bandStatus(crashed)).toEqual({
+      glyph: "✗",
+      tone: "error",
+      state: "crashed",
+      details: `"timeout" (attempt 2)`,
+    });
+
+    const stalled = storeWith(
+      [view("s", { state: "impl", phase: "running" }, { stall: "2 tasks in-progress" })],
+      [picker("s", true)],
+    );
+    expect(bandStatus(stalled)?.details).toBe("2 tasks in-progress");
+
+    const broken = storeWith(
+      [view("b", { state: "impl", phase: "running" }, { workflowError: "duplicate state id X" })],
+      [picker("b", true)],
+    );
+    expect(bandStatus(broken)?.state).toBe("workflow error");
+  });
+
+  test("ended runs show the ✓ verdict, no tone, no details", () => {
+    const s = storeWith([view("live-1", { state: EXIT, phase: "done" })], [picker("live-1", true)]);
+    expect(bandStatus(s)).toEqual({ glyph: "✓", tone: undefined, state: "finished", details: "" });
+  });
+
+  test("every status the band can show carries a one-cell glyph", () => {
+    const statuses = [
+      view("live", { state: "impl", phase: "running", startedAt: Date.now() }),
+      view("ended", { state: EXIT, phase: "done" }),
+      view("gone", null),
+      view("stuck", { state: "impl", phase: "running" }, { stall: "stalled" }),
+      view("crashed", { state: "impl", phase: "running" }, { crash: { attempt: 1, reason: CrashKind.Timeout } }),
+    ].flatMap((v) => {
+      const s = storeWith([v], [picker(v.runId, true)]);
+      return bandStatus(s) ? [bandStatus(s)!.glyph] : [];
+    });
+    expect(statuses.length).toBe(5);
+    for (const glyph of statuses) expect(glyph).toHaveLength(1);
+    for (const frame of SPINNER_FRAMES) expect(frame).toHaveLength(1);
   });
 });

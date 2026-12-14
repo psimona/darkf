@@ -1,66 +1,103 @@
 /** @jsxImportSource @opentui/solid */
 import type { Plugin } from "@opencode/plugin/tui";
-import type { RGBA } from "@opentui/core";
+import { createTextAttributes, type RGBA } from "@opentui/core";
 import type { JSX } from "@opentui/solid/jsx-runtime";
-import { For, Show } from "solid-js";
-import type { PlanNode, PlanView } from "./digest.ts";
+import { Show } from "solid-js";
+import type { PlanView, TaskListView } from "./digest.ts";
+import {
+  currentActivityLabel,
+  currentNodeLabel,
+  elapsedFor,
+  progressBar,
+  statusGlyph,
+  statusLabel,
+  statusTone,
+  type TaskCounts,
+  taskCounts,
+  type WorkflowCoverage,
+  workflowCoverage,
+} from "./insights.ts";
 import type { LiveStore } from "./store.ts";
 import { tileRunIds } from "./tiles.ts";
 
-const TYPE_ICON: Record<"agent" | "script", string> = { agent: "🤖", script: "▸" };
+const BOLD = createTextAttributes({ bold: true });
+const DIM = createTextAttributes({ dim: true });
 
-interface Row {
-  node: PlanNode;
-  depth: number;
-}
-
-function flatten(nodes: PlanNode[], depth: number): Row[] {
-  const out: Row[] = [];
-  for (const node of nodes) {
-    out.push({ node, depth });
-    if (node.children) out.push(...flatten(node.children, depth + 1));
-  }
-  return out;
-}
-
-function lineFor({ node, depth }: Row): string {
-  const indent = "  ".repeat(depth);
-  const icon = node.kind === "composite" ? "" : `${TYPE_ICON[node.kind]} `;
-  const visits = node.visits > 0 ? ` (${node.visits}x)` : "";
-  return `${indent}${icon}${node.id}${visits}`;
-}
-
-/** The run's compact view: the flattened node lines with the active node
- *  highlighted in accent, plus the workflow-error, crash, and stall lines —
- *  this file's own sidebar content, extracted so another surface reuses it
- *  verbatim instead of restating it. The tile grid renders this as each
- *  non-focused tile's content (spec:
- *  docs/specs/_built/opencode-overlay-tiles/spec.md — decision 10), which is why
- *  it is exported rather than folded into the slot render below. Takes the
- *  resolved `PlanView` directly — which run that is (by session here, by
- *  tile membership in the grid) stays the caller's job. The plain column
- *  box keeps the content self-contained without the sidebar's `darkf`
- *  chrome, which only the slot render below wants. */
+/** The run's compact summary — the detail view's `RunSummary` order at
+ *  sidebar density: status line (shared glyph + status word, elapsed), then
+ *  the problems, then plan progress, current node, supervisor, and coverage
+ *  last as the dimmest fact. Shared by the sidebar and the tile grid so
+ *  every overview surface reads the same. */
 export function CompactRunView(props: {
   view: PlanView;
+  taskView?: TaskListView;
   accent: RGBA;
   errorColor: RGBA;
 }): JSX.Element {
+  const view = () => props.view;
+  const counts = () => taskCounts(props.taskView);
+  const coverage = () => workflowCoverage(view());
+  const status = () => statusLabel(view());
+  const elapsed = () => elapsedFor(view());
+  const tone = () => statusTone(view());
+  const statusColor = () => {
+    if (tone() === "error") return props.errorColor;
+    if (tone() === "accent") return props.accent;
+    return undefined;
+  };
+  const nodeLine = () => {
+    const node = currentNodeLabel(view());
+    const activity = currentActivityLabel(view());
+    return activity ? `${node} · ${activity}` : node;
+  };
+  const supervisorLine = () => {
+    const supervisor = view().supervisor;
+    if (!supervisor) return undefined;
+    return supervisor.lastMessage
+      ? `${supervisor.status.type} — ${supervisor.lastMessage}`
+      : supervisor.status.type;
+  };
+
   return (
     <box flexDirection="column">
-      <Show when={props.view.workflowError}>
-        <text fg={props.errorColor}>workflow error: {props.view.workflowError}</text>
-      </Show>
-      <For each={flatten(props.view.root, 0)}>
-        {(row) => <text fg={row.node.active ? props.accent : undefined}>{lineFor(row)}</text>}
-      </For>
-      <Show when={props.view.crash}>
-        <text fg={props.errorColor}>
-          crashed: {JSON.stringify(props.view.crash!.reason)} (attempt {props.view.crash!.attempt})
+      <text fg={statusColor()} attributes={BOLD}>
+        {statusGlyph(view())} {status()}
+        {elapsed() !== undefined ? ` · ${elapsed()}` : ""}
+      </text>
+      <Show when={view().workflowError}>
+        <text fg={props.errorColor} wrapMode="word">
+          workflow error: {view().workflowError}
         </text>
       </Show>
-      <Show when={props.view.stall}>
-        <text fg={props.errorColor}>{props.view.stall}</text>
+      <Show when={view().crash}>
+        <text fg={props.errorColor} wrapMode="word">
+          crashed: {JSON.stringify(view().crash!.reason)} (attempt {view().crash!.attempt})
+        </text>
+      </Show>
+      <Show when={view().stall}>
+        <text fg={props.errorColor} wrapMode="word">
+          {view().stall}
+        </text>
+      </Show>
+      <Show when={counts()}>
+        {(resolved: () => TaskCounts) => (
+          <text wrapMode="word">
+            tasks {progressBar(resolved().done, resolved().total, 8)} {resolved().done}/
+            {resolved().total}
+            {resolved().failed > 0 ? ` · ${resolved().failed} failed` : ""}
+          </text>
+        )}
+      </Show>
+      <text wrapMode="word">node {nodeLine()}</text>
+      <Show when={supervisorLine()}>
+        <text wrapMode="word">agent {supervisorLine()}</text>
+      </Show>
+      <Show when={coverage()}>
+        {(resolved: () => WorkflowCoverage) => (
+          <text attributes={DIM}>
+            nodes {resolved().visited}/{resolved().total} visited
+          </text>
+        )}
       </Show>
     </box>
   );
@@ -83,19 +120,7 @@ function runForSession(
 /** What the `sidebar.content` slot renders for this session, after decision
  *  12's duplication suppression: the run bound to the session, unless the
  *  open panel currently shows that same run as a tile — then `undefined`,
- *  the same render-nothing the no-bound-run case gets. The docs don't say
- *  whether `sidebar.content` and an open `session.panel` can coexist
- *  showing the same run twice, so the plugin doesn't depend on unspecified
- *  host behavior — it suppresses the duplicate itself (spec:
- *  docs/specs/_built/opencode-overlay-tiles/spec.md — decision 12). Membership
- *  comes from `tiles.ts`'s `tileRunIds` — the store read, not the panel's
- *  component tree, exactly the "readable from `sidebar.tsx` without
- *  depending on the panel's own component tree" shape the spec requires —
- *  and it is `[]` while the panel is closed, so the sidebar shows again the
- *  moment nothing tiles the run. Called inside the slot render's reactive
- *  scope, the membership re-evaluates per poll tick and per open/close, so
- *  a run leaving the grid (its next poll tick) un-suppresses the entry on
- *  that same tick. */
+ *  the same render-nothing the no-bound-run case gets. */
 export function sidebarRunForSession(store: LiveStore, sessionID: string): PlanView | undefined {
   const resolved = runForSession(store, sessionID);
   if (resolved === undefined) return undefined;
@@ -118,7 +143,12 @@ export function registerSidebar(context: Plugin.Context, store: LiveStore): void
       return (
         <Show when={view() !== undefined}>
           <box flexDirection="column" title="darkf">
-            <CompactRunView view={view()!} accent={accent()} errorColor={errorColor()} />
+            <CompactRunView
+              view={view()!}
+              taskView={store.taskViews().get(view()!.runId)}
+              accent={accent()}
+              errorColor={errorColor()}
+            />
           </box>
         </Show>
       );

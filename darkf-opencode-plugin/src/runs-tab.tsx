@@ -6,8 +6,10 @@ import { createTextAttributes } from "@opentui/core";
 import type { JSX } from "@opentui/solid/jsx-runtime";
 import type { RegistryEntry as RunEntry } from "@psimona/darkf";
 import { createSignal, For, Show } from "solid-js";
+import { compactInsight } from "./insights.ts";
 import { type PickerEntry, pickerOrder } from "./locate.ts";
 import { DIM_INVERSE, INVERSE, rowGutter } from "./row-focus.ts";
+import { spinnerFrame } from "./spinner.ts";
 import type { LiveStore } from "./store.ts";
 
 // The `runs` tab's list content (docs/specs/opencode-overlay-tabs/spec.md):
@@ -23,18 +25,6 @@ import type { LiveStore } from "./store.ts";
 const DIM = createTextAttributes({ dim: true });
 
 const FILTER_PLACEHOLDER = "search (title or run id)";
-
-/** The spinner's glyph set (r14): braille dots, one frame per store poll
- *  tick. Small on purpose — the tick is 1s, so this set loops in 10s. */
-export const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-
-/** The glyph for one poll tick (r14): `tick` is the store's monotonic 1s
- *  counter, so consecutive ticks walk the set in order, wrapping at the
- *  end. Every active row reads the same counter, so they spin in step —
- *  the frame comes from the existing poll loop, never a timer of its own. */
-export function spinnerFrame(tick: number): string {
-  return SPINNER_FRAMES[tick % SPINNER_FRAMES.length];
-}
 
 /** The run's display title (r12): the free-text `message` passed at
  *  `darkf run <dir> [message]` time when set, else the workflow directory's
@@ -93,26 +83,28 @@ export function clampIndex(index: number, length: number): number {
 }
 
 /** The `runs` tab's default content (r5): the filter input, then every run
- *  — spinner glyph on active rows (r14), `○` not — as `date title` rows in
- *  a scrollbox of its own. The input must stay put while the list scrolls,
- *  so the component owns its scroll region rather than living inside the
- *  tab-container's shared one (the `workflows` tab keeps that one).
- *  Active rows carry the ordering too (r8): `pickerOrder` puts them on top
- *  of the list. Reading the store's `tick` here is what animates the rows —
- *  each 1s poll advances the counter, and the active-row glyphs move.
- *  Clicking a row reports it through `onSelect`; the caller — the
- *  container-held selection in `run-detail.tsx` — decides what that shows
- *  (r6). `contentFocused` — the panel container's region focus (decision 6)
- *  — is what now drives the input's native focus instead of a hardcoded
- *  `true`: the filter input is the content area's own native focus holder
- *  while the plain list is showing and the content region is current (the
- *  region box itself stands down there — a focusable `Box` paints its
- *  `focusedBorderColor` while a focused descendant holds input, so the
- *  region border still shows). Gating on the region also keeps the input
- *  out of the host's focus while any other region holds it, and while the
- *  panel doesn't own input at all (`panel.focused`) — a hardcoded `true`
- *  would swallow chat typing on a non-modal panel the way overlay.tsx's
- *  root box already documents for the dialog era. */
+ *  — spinner glyph on active rows (r14), `○` not — as `glyph title  date`
+ *  rows in a scrollbox of its own. The title leads and the date follows as
+ *  dim metadata: a scan looks for names, not timestamps, so the run's
+ *  identity carries the row and the timestamp reads second. The input must
+ *  stay put while the list scrolls, so the component owns its scroll region
+ *  rather than living inside the tab-container's shared one (the `workflows`
+ *  tab keeps that one). Active rows carry the ordering too (r8):
+ *  `pickerOrder` puts them on top of the list. Reading the store's `tick`
+ *  here is what animates the rows — each 1s poll advances the counter, and
+ *  the active-row glyphs move. Clicking a row reports it through `onSelect`;
+ *  the caller — the container-held selection in `run-detail.tsx` — decides
+ *  what that shows (r6). `contentFocused` — the panel container's region
+ *  focus (decision 6) — is what now drives the input's native focus instead
+ *  of a hardcoded `true`: the filter input is the content area's own native
+ *  focus holder while the plain list is showing and the content region is
+ *  current (the region box itself stands down there — a focusable `Box`
+ *  paints its `focusedBorderColor` while a focused descendant holds input,
+ *  so the region border still shows). Gating on the region also keeps the
+ *  input out of the host's focus while any other region holds it, and while
+ *  the panel doesn't own input at all (`panel.focused`) — a hardcoded
+ *  `true` would swallow chat typing on a non-modal panel the way
+ *  overlay.tsx's root box already documents for the dialog era. */
 export function RunsTab(props: {
   store: LiveStore;
   contentFocused: boolean;
@@ -123,6 +115,11 @@ export function RunsTab(props: {
   const [cursor, setCursor] = createSignal(0);
   const rows = () => runRows(props.store.pickerCandidates(), filter());
   const anyRuns = () => props.store.pickerCandidates().length > 0;
+  const metaFor = (runId: string): string | undefined => {
+    const view = props.store.views().get(runId);
+    if (!view) return undefined;
+    return compactInsight(view, props.store.taskViews().get(runId));
+  };
   // The filter can shrink the list out from under a cursor the user already
   // moved past the new end — every read clamps rather than trusting the
   // stored index (`clampIndex`), so this never indexes past `rows()`.
@@ -175,7 +172,7 @@ export function RunsTab(props: {
   return (
     <box flexDirection="column" flexGrow={1} minHeight={0}>
       <input placeholder={FILTER_PLACEHOLDER} focused={props.contentFocused} onInput={setFilter} />
-      <scrollbox flexGrow={1} minHeight={0} scrollY scrollX border>
+      <scrollbox flexGrow={1} minHeight={0} scrollY scrollX>
         <Show
           when={rows().length > 0}
           fallback={
@@ -189,24 +186,36 @@ export function RunsTab(props: {
               // cells — no color, unlike the accent this row used to paint
               // itself with.
               const active = () => i() === activeIndex();
+              const meta = () => metaFor(candidate.entry.runId);
               return (
                 <box
-                  flexDirection="row"
+                  flexDirection="column"
                   flexShrink={0}
                   onMouseDown={() => {
                     setCursor(i());
                     props.onSelect(candidate.entry.runId);
                   }}
                 >
-                  <text attributes={active() ? DIM_INVERSE : DIM} wrapMode="none">
-                    {rowGutter(active())}
-                    {candidate.active ? spinnerFrame(props.store.tick()) : "○"}{" "}
-                    {formatDate(candidate.entry.startedAt)}
-                  </text>
-                  <text attributes={active() ? INVERSE : undefined} wrapMode="none">
-                    {" "}
-                    {runTitle(candidate.entry)}
-                  </text>
+                  <box flexDirection="row">
+                    <text attributes={active() ? DIM_INVERSE : DIM} wrapMode="none">
+                      {rowGutter(active())}
+                      {candidate.active ? spinnerFrame(props.store.tick()) : "○"}
+                    </text>
+                    <text attributes={active() ? INVERSE : undefined} wrapMode="none">
+                      {" "}
+                      {runTitle(candidate.entry)}
+                    </text>
+                    <text attributes={active() ? DIM_INVERSE : DIM} wrapMode="none">
+                      {"  "}
+                      {formatDate(candidate.entry.startedAt)}
+                    </text>
+                  </box>
+                  <Show when={meta()}>
+                    <text attributes={active() ? DIM_INVERSE : DIM} wrapMode="word">
+                      {"    "}
+                      {meta()}
+                    </text>
+                  </Show>
                 </box>
               );
             }}

@@ -343,7 +343,7 @@ function TabBar(props: {
       focused={props.regionFocused}
     >
       {label("workflows")}
-      <text>│</text>
+      <text attributes={DIM}>│</text>
       {label("runs")}
     </box>
   );
@@ -694,7 +694,7 @@ function OverlayContent(props: {
               hit this — it owns its own scrollbox and sits next to the
               filter input, which holds native focus while the list is the
               content region's focus holder. */}
-          <scrollbox flexGrow={1} minHeight={0} scrollY border>
+          <scrollbox flexGrow={1} minHeight={0} scrollY>
             <WorkflowsTab errorColor={errorColor} />
           </scrollbox>
         </Show>

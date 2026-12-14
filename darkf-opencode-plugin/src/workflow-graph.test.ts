@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { DONE, FAILED, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
-import { buildWorkflowGraph } from "./workflow-graph.ts";
+import { buildWorkflowGraph, graphStats } from "./workflow-graph.ts";
 
 // A small synthetic workflow, not a bundled example — deliberately: importing
 // an example owned by a different package would be the exact
@@ -90,5 +90,14 @@ describe("buildWorkflowGraph", () => {
 
   test("pure: the same definition walks to an equal tree every time", () => {
     expect(buildWorkflowGraph(WORKFLOW)).toEqual(buildWorkflowGraph(WORKFLOW));
+  });
+
+  test("graphStats counts states, kinds, and edges for the catalog overview", () => {
+    expect(graphStats(buildWorkflowGraph(WORKFLOW))).toEqual({
+      states: 7,
+      agents: 2,
+      scripts: 4,
+      edges: 8,
+    });
   });
 });

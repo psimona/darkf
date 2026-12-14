@@ -5,18 +5,10 @@ import { EXIT, type Task, type TaskStatus } from "@psimona/darkf/src/core/index.
 import { For, Show } from "solid-js";
 import type { PlanNode, PlanView, TaskListView } from "./digest.ts";
 
-// The run-scoped view building blocks: `PlanGraph` (the live plan tree, the
-// active node highlighted), `TaskPane` (the tasks.json rows), and
-// `SupervisorPanel` (status + last-message synopsis). They lived in
-// `overlay.tsx` back when the overlay was one run's dialog; the tab container
-// (docs/specs/opencode-overlay-tabs/spec.md) has no run scope of its own, and
-// these now compose the `runs` tab's detail view — left the graph, right the
-// tasks, the supervisor below (r6/r11). Their own module, not `overlay.tsx`:
-// the container mounts the runs tab's content and the detail view mounts
-// these, so one shared file would make the modules import each other (the
-// same split `toggle-tab.tsx` already made for the same reason).
-
-const TYPE_ICON: Record<"agent" | "script", string> = { agent: "🤖", script: "⚙️" };
+const TYPE_LABEL: Record<"agent" | "script", string> = {
+  agent: "agent",
+  script: "script",
+};
 const BOLD = createTextAttributes({ bold: true });
 const DIM = createTextAttributes({ dim: true });
 const TASK_GLYPHS: Record<TaskStatus, string> = {
@@ -32,7 +24,7 @@ const TASK_GLYPHS: Record<TaskStatus, string> = {
  *  again the instant execution leaves it, with no extra bookkeeping.
  *
  *  `prefix` carries the accumulated `│   `/`    ` connectors from ancestor
- *  levels and `isLast` picks this node's own `├── `/`└── ` branch, so the
+ *  levels and `isLast` picks this node's own `├─ `/`└─ ` branch, so the
  *  tree reads like a standard directory listing instead of nested boxes. */
 function renderNode(
   node: PlanNode,
@@ -45,32 +37,49 @@ function renderNode(
   toggleOpen: (path: string) => void,
 ): JSX.Element {
   const color = node.active ? accent : undefined;
-  const visits = node.visits > 0 ? ` (${node.visits}x)` : "";
-  const branch = prefix + (isLast ? "└── " : "├── ");
+  const branch = prefix + (isLast ? "└─ " : "├─ ");
   const dot = node.active ? "●" : "○";
+  const visits = node.visits > 0 ? ` ×${node.visits}` : "";
 
   if (node.kind !== "composite") {
     return (
-      <text fg={color} attributes={BOLD}>
-        {branch}
-        {dot} {TYPE_ICON[node.kind]} {node.id}
-        {visits}
-      </text>
+      <box flexDirection="row">
+        {/* The connectors are structure, not content — dim, so the state id
+            carries the row's weight and the eye follows the names, not the
+            branches. The dot stays with the id: it is the live marker and
+            rides the id's color (accent while active). */}
+        <text attributes={DIM} wrapMode="none">
+          {branch}
+        </text>
+        <text fg={color} attributes={node.active ? BOLD : undefined} wrapMode="word">
+          {dot} {node.id}
+        </text>
+        <text attributes={DIM} wrapMode="none">
+          {" · "}
+          {TYPE_LABEL[node.kind]}
+          {visits}
+        </text>
+      </box>
     );
   }
 
   const expanded = () => isOpen(path) || node.active;
-  const childPrefix = prefix + (isLast ? "    " : "│   ");
+  const childPrefix = prefix + (isLast ? "   " : "│  ");
   const children = node.children ?? [];
   return (
     <box flexDirection="column">
-      <box onMouseDown={() => toggleOpen(path)}>
-        <text fg={color} attributes={BOLD}>
+      <box flexDirection="row" onMouseDown={() => toggleOpen(path)}>
+        <text attributes={DIM} wrapMode="none">
           {branch}
-          {dot} {expanded() ? "⏷ " : "▶ "}
-          {node.id}
-          {visits}
         </text>
+        <text fg={color} attributes={node.active ? BOLD : undefined} wrapMode="word">
+          {dot} {expanded() ? "▾" : "▸"} {node.id}
+        </text>
+        <Show when={visits}>
+          <text attributes={DIM} wrapMode="none">
+            {visits}
+          </text>
+        </Show>
       </box>
       <Show when={expanded()}>
         <For each={children}>
@@ -92,10 +101,10 @@ function renderNode(
   );
 }
 
-/** The run's workflow graph with the current active node highlighted — the
- *  detail view's left pane (r6), unchanged from its overlay-dialog days.
- *  Manual-open state is the caller's (`isOpen`/`toggleOpen`), so the pane
- *  carries none across mounts by itself. */
+/** The run's workflow graph with the current active node highlighted. The
+ *  problems (workflow error, crash, stall) are `RunSummary`'s lines — one
+ *  fact, one place, one wording; this graph only marks its own terminal
+ *  state. */
 export function PlanGraph(props: {
   view: PlanView;
   accent: RGBA;
@@ -106,7 +115,10 @@ export function PlanGraph(props: {
   return (
     <box flexDirection="column">
       <Show when={props.view.workflowError}>
-        <text fg={props.errorColor}>workflow definition error: {props.view.workflowError}</text>
+        {/* The graph is empty on a broken definition; this names the empty
+            state without repeating the error message the summary above
+            already carries. */}
+        <text attributes={DIM}>graph unavailable — workflow definition error</text>
       </Show>
       <For each={props.view.root}>
         {(node, i) =>
@@ -122,40 +134,16 @@ export function PlanGraph(props: {
           )
         }
       </For>
-      <Show when={props.view.crash}>
-        <text fg={props.errorColor}>
-          crashed: {JSON.stringify(props.view.crash!.reason)} (attempt {props.view.crash!.attempt})
-        </text>
-      </Show>
-      <Show when={props.view.stall}>
-        <text fg={props.errorColor}>{props.view.stall}</text>
-      </Show>
       <Show when={props.view.current?.state === EXIT}>
-        <text>finished successfully</text>
+        <text attributes={DIM}>✓ finished</text>
       </Show>
     </box>
   );
 }
 
-/** The supervisor-output panel — the detail view's second line (r11),
- *  unchanged: status type plus last-message synopsis, bound session only. */
-export function SupervisorPanel(props: { view: PlanView }): JSX.Element {
-  return (
-    <Show when={props.view.supervisor}>
-      <box flexDirection="column">
-        <text>{props.view.supervisor!.status.type}</text>
-        <Show when={props.view.supervisor!.lastMessage}>
-          <text>{props.view.supervisor!.lastMessage}</text>
-        </Show>
-      </box>
-    </Show>
-  );
-}
-
 // One task row: `<glyph> <id> <title>`, `!` before the title for must
-// priority. Glyph/color per the locked mapping — the dot pair (○/●) stays
-// "where the run is", ✓/✗ read terminal state. Only the active (in-progress)
-// row grows a second, dim `↳` line with its satisfies links.
+// priority. Only the active (in-progress) row grows a second, dim line with
+// its satisfies links.
 function TaskRow(props: {
   task: Task;
   active: boolean;
@@ -178,20 +166,21 @@ function TaskRow(props: {
   const must = task.priority === "must";
   return (
     <box flexDirection="column">
-      <text fg={style.fg} attributes={style.attributes}>
+      <text fg={style.fg} attributes={style.attributes} wrapMode="word">
         {TASK_GLYPHS[task.status]} {task.id}
         {must ? " ! " : " "}
         {task.title}
       </text>
       <Show when={props.active && (task.satisfies?.length ?? 0) > 0}>
-        <text attributes={DIM}>↳ {(task.satisfies ?? []).join(", ")}</text>
+        <text attributes={DIM} wrapMode="word">
+          ↳ {(task.satisfies ?? []).join(", ")}
+        </text>
       </Show>
     </box>
   );
 }
 
-/** The run's plan/task tree — the detail view's right pane (r6), appearing
- *  once tasks.json exists (the `absent` state renders nothing). Absent is
+/** The run's plan/task tree, appearing once tasks.json exists. Absent is
  *  normal before the plan phase; invalid shows the parseTaskList error
  *  inline; valid renders the rows plus any stall warning. */
 export function TaskPane(props: {
@@ -211,7 +200,9 @@ export function TaskPane(props: {
   return (
     <box flexDirection="column">
       <Show when={invalidError()}>
-        <text fg={props.errorColor}>tasks.json is invalid: {invalidError()}</text>
+        <text fg={props.errorColor} wrapMode="word">
+          tasks.json is invalid: {invalidError()}
+        </text>
       </Show>
       <For each={valid()?.tasks ?? []}>
         {(task) => (
@@ -224,7 +215,9 @@ export function TaskPane(props: {
         )}
       </For>
       <Show when={valid()?.stall}>
-        <text fg={props.errorColor}>{valid()?.stall}</text>
+        <text fg={props.errorColor} wrapMode="word">
+          {valid()?.stall}
+        </text>
       </Show>
     </box>
   );

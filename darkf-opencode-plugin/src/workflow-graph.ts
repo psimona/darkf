@@ -103,3 +103,27 @@ function walk(states: Record<string, StateDef>): WorkflowGraphNode[] {
 export function buildWorkflowGraph(workflow: WorkflowDef): WorkflowGraph {
   return { initial: workflow.initial, nodes: walk(workflow.states) };
 }
+
+export interface WorkflowGraphStats {
+  states: number;
+  agents: number;
+  scripts: number;
+  edges: number;
+}
+
+/** Compact definition stats for the workflows catalog overview. */
+export function graphStats(graph: WorkflowGraph): WorkflowGraphStats {
+  const stats: WorkflowGraphStats = { states: 0, agents: 0, scripts: 0, edges: 0 };
+  const visit = (node: WorkflowGraphNode): void => {
+    stats.states++;
+    if (node.kind === "composite") {
+      for (const child of node.children ?? []) visit(child);
+    } else {
+      if (node.kind === "agent") stats.agents++;
+      else stats.scripts++;
+      stats.edges += node.edges.length;
+    }
+  };
+  for (const node of graph.nodes) visit(node);
+  return stats;
+}

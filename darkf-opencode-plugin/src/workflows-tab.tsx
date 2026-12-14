@@ -11,6 +11,7 @@ import { BOLD_INVERSE, DIM_INVERSE, INVERSE, rowGutter } from "./row-focus.ts";
 import { loadWorkflowCached } from "./store.ts";
 import {
   buildWorkflowGraph,
+  graphStats,
   type WorkflowGraph,
   type WorkflowGraphEdge,
   type WorkflowGraphNode,
@@ -26,7 +27,7 @@ import {
 // is UI focus only (r10): the cursor/expand-focus moves to the target node
 // and nothing else — a catalog view never starts a run.
 
-const TYPE_ICON: Record<"agent" | "script", string> = { agent: "🤖", script: "⚙️" };
+const TYPE_LABEL: Record<"agent" | "script", string> = { agent: "agent", script: "script" };
 const BOLD = createTextAttributes({ bold: true });
 const DIM = createTextAttributes({ dim: true });
 
@@ -180,8 +181,8 @@ function collectNodeRows(
   isInitial: boolean,
   isOpen: (path: string) => boolean,
 ): Row[] {
-  const branch = prefix + (isLast ? "└── " : "├── ");
-  const childPrefix = prefix + (isLast ? "    " : "│   ");
+  const branch = prefix + (isLast ? "└─ " : "├─ ");
+  const childPrefix = prefix + (isLast ? "   " : "│  ");
   const row: NodeRow = { kind: "node", path, entry, node, branch, isInitial };
   if (node.kind === "composite") {
     const children = node.children ?? [];
@@ -442,12 +443,23 @@ export function WorkflowsTab(props: {
       const graph = () => loadedGraph(row.entry.key);
       const error = () => errorMessage(row.entry.key);
       const open = () => isOpen(row.entry.key);
+      const statsLine = () => {
+        const loaded = graph();
+        if (!loaded) return undefined;
+        const stats = graphStats(loaded);
+        return `${stats.states} states · ${stats.agents} agent · ${stats.scripts} script · ${stats.edges} edges`;
+      };
       return (
         <box flexDirection="column">
           <box flexDirection="row" onMouseDown={() => toggleEntry(row.entry)}>
-            <text attributes={focused() ? BOLD_INVERSE : BOLD}>
+            {/* Structure dim, name strong — the same split the run graph's
+                rows use: gutter and caret are chrome, the workflow's name
+                carries the row. */}
+            <text attributes={focused() ? DIM_INVERSE : DIM} wrapMode="none">
               {rowGutter(focused())}
-              {open() ? "⏷ " : "▶ "}
+              {open() ? "▾ " : "▸ "}
+            </text>
+            <text attributes={focused() ? BOLD_INVERSE : BOLD}>
               {row.entry.listing.name}
             </text>
             <text attributes={focused() ? DIM_INVERSE : DIM}> ({row.entry.listing.source})</text>
@@ -456,13 +468,19 @@ export function WorkflowsTab(props: {
               loading). Plain `when` conditions, no fallback chaining: an
               error must not leave "loading…" up. */}
           <Show when={open() && error() !== undefined}>
-            <text fg={props.errorColor}>
+            <text fg={props.errorColor} wrapMode="word">
               {"  "}
               {error()}
             </text>
           </Show>
           <Show when={open() && error() === undefined && graph() === undefined}>
             <text attributes={DIM}>{"  "}loading…</text>
+          </Show>
+          <Show when={open() && statsLine() !== undefined}>
+            <text attributes={DIM} wrapMode="word">
+              {"  "}
+              {statsLine()}
+            </text>
           </Show>
         </box>
       );
@@ -493,8 +511,8 @@ export function WorkflowsTab(props: {
     const node = row.node;
     const expandable = node.kind === "composite" || node.edges.length > 0;
     const expanded = () => isOpen(row.path);
-    const caret = expandable ? (expanded() ? "⏷ " : "▶ ") : "";
-    const icon = node.kind === "composite" ? "" : `${TYPE_ICON[node.kind]} `;
+    const caret = expandable ? (expanded() ? "▾ " : "▸ ") : "";
+    const typeLabel = node.kind === "composite" ? undefined : TYPE_LABEL[node.kind];
     return (
       <box
         flexDirection="row"
@@ -503,15 +521,19 @@ export function WorkflowsTab(props: {
           setCursor(row.path);
         }}
       >
-        <text attributes={focused() ? BOLD_INVERSE : BOLD}>
+        {/* Structure dim, state id strong — same convention as the run
+            graph's rows and the entry rows above. */}
+        <text attributes={focused() ? DIM_INVERSE : DIM} wrapMode="none">
           {rowGutter(focused())}
           {row.branch}
           {caret}
-          {icon}
-          {node.id}
         </text>
+        <text attributes={focused() ? BOLD_INVERSE : BOLD}>{node.id}</text>
+        <Show when={typeLabel !== undefined}>
+          <text attributes={focused() ? DIM_INVERSE : DIM}> · {typeLabel}</text>
+        </Show>
         <Show when={row.isInitial}>
-          <text attributes={focused() ? DIM_INVERSE : DIM}> (initial)</text>
+          <text attributes={focused() ? DIM_INVERSE : DIM}> · initial</text>
         </Show>
       </box>
     );

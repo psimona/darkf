@@ -40,6 +40,11 @@ export interface PlanView {
   crash: JournalDigest["crash"];
   stall: string | null;
   supervisor?: SupervisorView;
+  /** The journal carries a workflow-start / run-end record. */
+  hasBegin: boolean;
+  hasEnd: boolean;
+  /** Last-record minus first-record time from the journal, when present. */
+  runtimeMs: number | null;
 }
 
 function activeIds(
@@ -121,6 +126,9 @@ export function buildPlanView(
     crash: digest.crash,
     stall: stallWarning(digest),
     supervisor,
+    hasBegin: digest.hasBegin,
+    hasEnd: digest.hasEnd,
+    runtimeMs: digest.runtimeMs,
   });
 
   if (workflow === undefined) return noGraph(undefined);
@@ -142,6 +150,9 @@ export function buildPlanView(
     crash: digest.crash,
     stall: stallWarning(digest),
     supervisor,
+    hasBegin: digest.hasBegin,
+    hasEnd: digest.hasEnd,
+    runtimeMs: digest.runtimeMs,
   };
 }
 

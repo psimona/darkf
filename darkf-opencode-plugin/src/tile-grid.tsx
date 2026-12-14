@@ -19,6 +19,7 @@ import {
 } from "./tiles.ts";
 
 const DIM = createTextAttributes({ dim: true });
+const BOLD = createTextAttributes({ bold: true });
 
 // The `runs` view's tiled mode (spec:
 // docs/specs/_built/opencode-overlay-tiles/spec.md — decisions 2, 8, 9, 10): what
@@ -96,9 +97,7 @@ export function TileGrid(props: {
   };
   // The same maps the detail view reads: `views()` holds every registry run,
   // so a tile's compact view renders exactly like the sidebar's and the
-  // promoted tile's body exactly like the list's detail view. The one gap
-  // is a run's first tick — the auto-open can fire before the store's first
-  // view for it lands (the same placeholder both show).
+  // promoted tile's body exactly like the list's detail view.
   const view = (runId: string): PlanView | undefined => props.store.views().get(runId);
   const taskView = (runId: string): TaskListView | undefined => props.store.taskViews().get(runId);
 
@@ -111,7 +110,7 @@ export function TileGrid(props: {
     // in overlay.tsx). The grid owns no input of its own — the runs list's
     // filter input was what kept its scrollbox safe — so the guard is
     // required here, not optional.
-    <scrollbox flexGrow={1} minHeight={0} scrollY border focusable={false}>
+    <scrollbox flexGrow={1} minHeight={0} scrollY focusable={false}>
       <For each={rows()}>
         {(row) => (
           <box flexDirection="row" flexShrink={0}>
@@ -146,7 +145,7 @@ export function TileGrid(props: {
                   focused={tileBoxFocused(runId, focusedTileRunId(), props.panel.focused)}
                   onMouseDown={() => props.onSelectTile(runId)}
                 >
-                  <text attributes={DIM} wrapMode="none">
+                  <text attributes={BOLD} wrapMode="word">
                     {title(runId)}
                   </text>
                   <Show when={view(runId)} fallback={<text attributes={DIM}>loading run…</text>}>
@@ -162,6 +161,7 @@ export function TileGrid(props: {
                         fallback={
                           <CompactRunView
                             view={resolved()}
+                            taskView={taskView(runId)}
                             accent={props.accent}
                             errorColor={props.errorColor}
                           />

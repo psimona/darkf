@@ -1,14 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { PickerEntry } from "./locate.ts";
-import {
-  formatDate,
-  RunsTab,
-  runMatches,
-  runRows,
-  runTitle,
-  SPINNER_FRAMES,
-  spinnerFrame,
-} from "./runs-tab.tsx";
+import { formatDate, RunsTab, runMatches, runRows, runTitle } from "./runs-tab.tsx";
+import { SPINNER_FRAMES, spinnerFrame } from "./spinner.ts";
 
 function mk(
   runId: string,

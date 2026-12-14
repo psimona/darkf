@@ -75,15 +75,10 @@ export interface LiveStoreHandle {
 
 /**
  * Starts the one poll/watch loop this plugin runs, and returns its teardown.
- * `onNewRun` fires once per run the instant it's first observed — including
- * one with no session bound (the `home`-screen case) — see spec: Auto-open
- * and the toggle. It never fires again for the same `runId`.
+ * New runs are bound to the current session but never opened automatically;
+ * the statusline reports them.
  */
-export function startStore(
-  context: Plugin.Context,
-  directory: () => string,
-  onNewRun: (binding: RunBinding) => void,
-): LiveStoreHandle {
+export function startStore(context: Plugin.Context, directory: () => string): LiveStoreHandle {
   const [views, setViews] = createSignal<ReadonlyMap<string, PlanView>>(new Map());
   const [taskViews, setTaskViews] = createSignal<ReadonlyMap<string, TaskListView>>(new Map());
   const [picker, setPicker] = createSignal<PickerEntry[]>([]);
@@ -168,8 +163,7 @@ export function startStore(
 
     const sessionID = currentSessionID(context);
     for (const entry of entries) {
-      const { binding, isNewlyBound } = ensureBinding(entry, sessionID);
-      if (isNewlyBound) onNewRun(binding);
+      ensureBinding(entry, sessionID);
     }
 
     const next = new Map<string, PlanView>();
