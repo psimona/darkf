@@ -11,7 +11,7 @@ export interface NodeResult {
   event?: string;
   output?: unknown;
   agentSessionId?: string;
-  usage?: AgentUsageBody; // one agent attempt's tokens/cost (REQ-16) — the engine journals it
+  usage?: AgentUsageBody; // one agent attempt's tokens/cost (REQ-16) — the engine journals it for the accepted attempt, at node exit before routing
 }
 
 export const EXIT = "[*]" as const;

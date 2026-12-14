@@ -1,6 +1,6 @@
 ---
 status: approved
-related: [agent-handoff, registry-lifecycle, detached-run-monitor, live-runtime, agent-liveness, usage-limit-backoff, failed-terminal, output-validation]
+related: [agent-handoff, registry-lifecycle, detached-run-monitor, live-runtime, agent-liveness, usage-limit-backoff, failed-terminal, output-validation, agent-telemetry]
 ---
 
 # PRD: Journal as the authoritative record of a run
@@ -47,7 +47,7 @@ The files of a run sit in folders with no rule for who can write what, when and 
 - **REQ-7** (Must): When a node checks in an artifact file through the check-in helper, the system shall copy the file into `record/artifacts/`, hash it, and write an `artifacts` record with its `FileRef` to the journal. Check: an artifact hash in `record/artifacts/` matches the `FileRef` in its `artifacts` record, and a review of the write calls in the code shows only the check-in helper writes to `record/artifacts/`.
 - **REQ-14** (Must): When a node logs a message, the system shall append a `log` record with the call time, level and message to the journal. Check: three log calls leave three `log` records with the time and the level of each call.
 - **REQ-15** (Must): When a node writes a handoff file, the system shall write a `handoff` record with a `FileRef` to the file in `record/handoff/` to the journal. Check: each handoff file in `record/handoff/` has a matching `handoff` record with its `FileRef` in the journal.
-- **REQ-16** (Must): When the run advances on from an agent node, the system shall write one `agent-usage` record per attempt. The body holds the input tokens, the output tokens, the cached input tokens when the harness reports them, and the dollar cost when the harness reports one. There is no usage file. Check: three agent attempts leave three `agent-usage` records, and a fold can sum the tokens of a run.
+- **REQ-16** (Must): When the run accepts an agent attempt and advances on from the node, the system shall write one `agent-usage` record for the accepted attempt at node exit, before routing. The body holds the input tokens, the output tokens, the cached input tokens when the harness reports them, and the dollar cost when the harness reports one. A crashed node and a runner that reports no usage write no usage record, and a nudge writes none. There is no usage file. Check: an accepted attempt whose result holds usage leaves one `agent-usage` record after its terminal record, a crashed node and a result with no usage leave none, and a fold can sum the tokens of a run.
 - **REQ-17** (Must): The system shall write a journal record that names the reason for every file that it does not record. Check: a checked-in file past its limit leaves a record that names the reason.
 
 ### Run analysis and spec changes
@@ -97,4 +97,5 @@ The files of a run sit in folders with no rule for who can write what, when and 
 
 ## Changelog
 
+- 2026-12-14: Reworded REQ-16 to one `agent-usage` record for the accepted attempt at node exit, before routing (agent-telemetry).
 - 2026-12-10: Added requirements, non-goals and decisions for the journal and the run layout.

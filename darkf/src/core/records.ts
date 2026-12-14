@@ -71,6 +71,11 @@ export interface NodeStartedBody {
   /** The resolved agent runner's `kind`. Absent when it declares none. */
   runnerKind?: AgentRunnerKind;
   agentSessionId?: string;
+  /** The effective model of an agent dispatch (agent-telemetry REQ-1): the
+   *  state's `agent.model` pin, else the workflow default `agent` model.
+   *  Absent for script dispatches (agent-telemetry REQ-2); a nudge opens no
+   *  visit, so it adds no second record. */
+  model?: string;
 }
 
 /** `node-nudge`: the engine re-enters the attempt. */

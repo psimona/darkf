@@ -192,7 +192,7 @@ export interface NodeResult {
 | `event` | No | What `on`/`next` route on. Omit it and only `next` can match. |
 | `output` | No | This node's payload for whatever node runs next. See [Handoff](../handoff/) for the rule governing it — nothing carries further than one hop unless a node re-emits it. |
 | `agentSessionId` | No | Opaque, runner-native session id, relayed back into `DispatchInfo` on this same node's next retry attempt, so a stateless runner can resume instead of starting cold. core never interprets it. |
-| `usage` | No | One agent attempt's tokens and cost, set by a runner. The engine journals it as an `agent-usage` record and strips it — the next node never sees it. |
+| `usage` | No | One agent attempt's tokens and cost, set by a runner. The engine journals it as the accepted attempt's `agent-usage` record at node exit, before routing, and strips it — the next node never sees it. A crashed node and a runner that reports no usage write no record. |
 
 All four are optional — every field on `NodeResult` carries a `?`. A leaf can return `{}` and still be valid, as long as some edge's `next` is there to catch it.
 

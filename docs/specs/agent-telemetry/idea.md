@@ -1,99 +1,84 @@
 ---
-status: draft
+status: approved
 research: false
 appetite: small
 ---
 
-# Agent telemetry: what one attempt reports
+# Agent telemetry: the model at dispatch and usage at exit
 
 ## Problem
 
-A person reading a run cannot tell which model made an attempt. The journal
-names the runner, not the model. The two built-in runners also differ in when
-they report token counts, cost and the session id. A reader cannot tell a value
-the harness did not report apart from a real zero.
-
-A cost review, a defect analysis and a comparison of two runs all need the
-model and an honest usage number for each attempt.
+Downstream analytics and the OpenCode plugin cannot tell which model an agent
+dispatch ran on. The journal records the runner and its kind when a dispatch
+starts, and token usage when the node exits, but it records no model. Without
+the model, a reader cannot attribute token use to a model or compare models
+across dispatches.
 
 ## Goals
 
-- G-1: Every agent attempt in the journal names the model that ran it.
-- G-2: The two built-in runners report the same four fields per attempt — model,
-  tokens (input, output, cached), cost, session id — with the same meaning.
-- G-3: A reader can tell a value that the harness did not report apart from a
-  real zero.
+- G-1: The journal records the model of each agent dispatch when it starts.
+- G-2: The journal holds token usage at the exit of an agent node, before
+  routing, for the accepted attempt only.
 
 ## Core elements
 
-- E-1: The model in the `node-started` body, filled by the engine from the
-  effective agent bag of the state.
-  - Confirmed by: `grep '"type":"node-started"' .darkf/run/<runId>/journal.jsonl`
-    shows a `model` on every agent visit.
-- E-2: One table that states, per runner and per field, when the value is
-  present and when it is absent.
-  - Confirmed by: the table matches a real run of each runner, and a field that
-    the table calls absent is absent in that run.
-- E-3: A test per runner that pins the reported fields against a fake CLI
-  binary.
-  - Confirmed by: `bun test darkf/src/kit/agents` passes, and a removed field in
-    a fixture fails a named test.
-- E-4: The model on each agent row of `darkf report`.
-  - Confirmed by: `darkf report <runId>` shows the model beside each dispatch.
+- E-1: The `node-started` record carries `model` for agent dispatches.
+  - Confirmed by: after a run, the `node-started` line in
+    `.darkf/run/<runId>/record/journal.jsonl` shows the model for each agent
+    dispatch.
+- E-2: `model` is the effective model after merging the workflow default
+  `agent` bag with the state's own `agent` bag. Script dispatches carry no
+  model, and a nudge opens no new `node-started`.
+  - Confirmed by: a state that inherits the workflow default shows the default
+    model, and a state with its own pin shows its pin. A script visit's
+    `node-started` has no model, and a nudge adds no second `node-started`.
 
 ## Non-goals
 
-- A per-model usage breakdown, the duration and the number of turns.
-  `run-recording` REQ-5 owns them.
-- The usage of failed and nudged dispatches. `run-recording` REQ-5 owns it.
-- The model and the session of each subagent. `run-recording` REQ-3 owns them.
-- The harness version. `run-recording` REQ-3 owns it.
-- The session export, the trajectories and the supervisor session.
-  `run-recording` owns them.
-- A change to `JOURNAL_FORMAT_VERSION`. A new optional field does not raise it.
+- Display of the model or usage in `darkf report`, the run fold, or the
+  OpenCode plugin. Downstream specs own those views.
+- Reading the effective model from harness output. The pin is the source.
+- A change to the model pin rule or support for unpinned agent states.
+- New record types, a separate telemetry stream, or a bump of
+  `JOURNAL_FORMAT_VERSION`.
+- A change to token usage fields or records for nudges.
 
 ## Existing behavior
 
-- `journal` REQ-16: the engine writes one `agent-usage` record per accepted
-  attempt, with the input tokens, the output tokens, the cached input tokens
-  and the cost when the harness reports one.
-- `journal` REQ-3: the `node-started` body carries `runner` and `runnerKind`.
-- `journal` REQ-1: the record types are a closed registry with one body type per
-  record. A release of darkf adds a type.
-- `per-node-runner`: an agent state selects its runner and its model. The model
-  is a required pin.
-- `run-recording` REQ-3 and REQ-5 (draft): the wider record of an attempt, with
-  the model, the harness version, the per-model usage, the duration and the
-  number of turns.
+- `journal REQ-3` owns the `node-started` record and its body fields. This
+  idea adds `model` to that body.
+- `journal REQ-16` owns the `agent-usage` record on exit from an agent node.
+  It records the accepted attempt once, before routing, and writes no record
+  for a nudge.
+- The built `per-node-runner` spec owns the model pin rule and the merge of
+  the workflow default `agent` bag with the state's bag.
 
 ## Platform principles
 
-- Parity: the two built-in runners report the same fields with the same meaning.
-  A field is absent only when the harness gives no value.
-- The engine owns every journal write. A runner reports a value, and it never
-  writes a journal line.
-- A new optional body field is a compatible change.
-- A harness value is never invented. The runner reports what the harness gives,
-  and nothing more.
+- The change is additive. A new optional field on `node-started` does not
+  raise `JOURNAL_FORMAT_VERSION`.
+- The record registry stays closed. No new record type is added.
+- The engine owns the journal write. Telemetry never changes a run's outcome
+  or blocks the run.
+- The model value is the pinned effective model only. There is no harness
+  lookup and no fallback model.
 
 ## Decisions
 
-- D-1: The model sits on `node-started`, not on `agent-usage`. It is a fact of
-  the dispatch, it is fixed for the visit, and the engine already holds it.
-- D-2: The model is one string per attempt. A workflow pins one model per
-  state. The subagent models stay with `run-recording`.
-- D-3: A value that the harness does not report stays absent, as `costUsd` does
-  today. No null and no zero stand in for an unknown value.
-- D-4: This is a new spec, not a change to `run-recording`. That spec is a draft
-  with a wider scope and no idea gate yet.
+- D-1: The journal is the only carrier. Extend `node-started` and add no
+  separate telemetry stream or record type.
+- D-2: `model` appears on `node-started` for agent dispatches only. Script
+  dispatches carry none, and a nudge opens no new `node-started`.
+- D-3: The value is the effective model after merging the workflow default
+  `agent` bag with the state's own `agent` bag.
+- D-4: The model pin requirement stays. An unpinned agent state is still
+  rejected and no harness lookup happens.
+- D-5: Token usage stays as `journal REQ-16` defines it: one `agent-usage`
+  record for the accepted attempt at node exit, before routing, and none for
+  nudges.
+- D-6: Reader and display changes stay out of scope. This idea covers only
+  the journal records and the engine write.
 
 ## Open questions
 
-- OQ-1: Should `darkf report` show the model per dispatch? Recommendation: yes.
-  Without it the value sits in the journal and no report shows it.
-- OQ-2: Should the OpenCode runner read the model from its stream instead of the
-  workflow? Recommendation: no. The config holds the same string and needs no
-  parsing.
-- OQ-3: What happens when the config model and the stream model differ?
-  Recommendation: record the config model, and leave a mismatch warning to a
-  later spec.
+none

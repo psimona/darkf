@@ -400,6 +400,17 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     let limitProbes = 0;
     // The runner fields the `node-started` body records. Fixed for the visit.
     const runnerRecord = def.type === "agent" ? describeRunner(opts, def) : {};
+    // The visit's effective `agent` settings (the per-node-runner rule),
+    // computed once per visit (agent-telemetry REQ-1, design.md "Recording
+    // the model at dispatch"): the state's own bag merged with the workflow
+    // default for a default-runner state. The model on the open-visit record
+    // and the bag the runner dispatches with read this one computation, so
+    // the record cannot disagree with what the runner received. Each attempt
+    // still dispatches its own copy of the bag: a runner writing into it
+    // reaches neither the workflow nor the next attempt.
+    const agentBag = def.type === "agent" ? effectiveAgent(def, opts.workflow.agent) : undefined;
+    const agentModel =
+      typeof agentBag?.model === "string" && agentBag.model !== "" ? agentBag.model : undefined;
 
     attemptLoop: for (attempt = 1; attempt <= maxAttempts; attempt++) {
       // Fixed once per outer attempt: every dispatch this attempt makes — the
@@ -471,6 +482,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
         } else {
           recorder.opened(visitTick(startedAt), {
             ...runnerRecord,
+            ...(agentModel !== undefined ? { model: agentModel } : {}),
             ...(agentSessionId !== undefined ? { agentSessionId } : {}),
           });
         }
@@ -496,8 +508,10 @@ export async function run(opts: RunOptions): Promise<RunResult> {
             def.type === "agent"
               ? requireAgentRunner(opts, def).run(
                   current,
-                  // A copy: the runner never writes into the workflow.
-                  { ...def, agent: effectiveAgent(def, opts.workflow.agent) },
+                  // A copy: the runner never writes into the workflow. The bag
+                  // is the visit's one computation — this spread is the
+                  // attempt's own copy of it.
+                  { ...def, agent: { ...agentBag } },
                   handoff,
                   info,
                   onProgress,

@@ -29,7 +29,10 @@ interface JournalRecord {
 | `tick` | Where and when: epoch milliseconds, the node path (enclosing composites, leaf last), the leaf visit counter, and the attempt inside the visit. |
 | `body` | Flat and one type per record. A heartbeat carries the agent's progress; a terminal record carries the routing event or the crash kind; `run-end` carries the outcome. Node output is not in the journal — details sit in files the journal names. |
 
-A visit holds one `node-started` record and one terminal record. A
+A visit holds one `node-started` record and one terminal record. The
+`node-started` body of an agent dispatch carries its effective model —
+the state's own pin, else the workflow default; a script dispatch's
+body carries no `model`. A
 `heartbeat`, `node-nudge` or `wait-marker` record refreshes the open
 visit and never opens one, so a fold of the journal shows one visit per
 dispatch. A run always ends with `run-end` — `succeeded`, `failed` or

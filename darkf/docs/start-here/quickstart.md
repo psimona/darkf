@@ -211,7 +211,7 @@ flat `body`. This run's, trimmed:
 
 ```
 {"type":"workflow-start","tick":{"at":...,"path":[],"step":0,"attempt":0},"body":{"formatVersion":1,"runId":"...","pid":412,"source":{"commit":"...","dirty":false},"shape":{"start":"Write","nodes":[...]}}}
-{"type":"node-started","tick":{"at":...,"path":["Write"],"step":1,"attempt":1},"body":{"runnerKind":"claude-code"}}
+{"type":"node-started","tick":{"at":...,"path":["Write"],"step":1,"attempt":1},"body":{"runnerKind":"claude-code","model":"claude-haiku-5-5"}}
 {"type":"node-succeeded","tick":{"at":...,"path":["Write"],"step":1,"attempt":1},"body":{"event":"done","agentSessionId":"..."}}
 {"type":"agent-usage","tick":{"at":...,"path":["Write"],"step":1,"attempt":1},"body":{"inputTokens":222581,"outputTokens":1072,"cachedInputTokens":201997,"costUsd":0.13}}
 {"type":"handoff","tick":{"at":...,"path":["Write"],"step":1,"attempt":1},"body":{"file":{"path":"record/handoff/00001-Write.1.json","sha256":"...","bytes":112,"mediaType":"application/json"}}}
@@ -223,7 +223,10 @@ flat `body`. This run's, trimmed:
 
 Line 1 is the `workflow-start` record: the run's identity and the
 workflow's shape, so the diagram comes from the journal alone — no
-`workflow.ts` needed. Notice `Write`'s terminal record says
+`workflow.ts` needed. `Write`'s `node-started` line carries the model
+the dispatch runs on — the workflow default, since `Write` pins none;
+the script dispatch's `node-started` line carries no `model`. Notice
+`Write`'s terminal record says
 `"event":"done"` — not `"committed"`. That's the agent's self-report,
 and the workflow ignores it (`next`, not `on`); only `Check`'s
 mechanical read of the file decides what happens next. The node's

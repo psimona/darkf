@@ -33,6 +33,7 @@ import {
   type WorkflowStartBody,
 } from "../core/index.ts";
 import { okOutputType } from "../test/ok-output.ts";
+import { createNodeRecorder } from "./node-recorder.ts";
 import { run as engineRun, type NodeFunctions, type NodeWriter, type RunOptions } from "./run.ts";
 
 const noopAgent: AgentRunner = { run: async () => ({}) };
@@ -2426,7 +2427,8 @@ test("the node-started record of an agent dispatch records the selected runner a
   });
 
   expect(result.node.phase).toBe("succeeded");
-  // The runner fields ride the `node-started` record of the dispatch's open.
+  // The runner fields ride the `node-started` record of the dispatch's open;
+  // an agent dispatch adds its effective model (agent-telemetry REQ-1).
   const starts = (state: string) =>
     events.filter(
       (e): e is Extract<KnownJournalRecord, { type: "node-started" }> =>
@@ -2434,10 +2436,14 @@ test("the node-started record of an agent dispatch records the selected runner a
     );
   const heartbeats = (state: string) =>
     events.filter((e) => e.type === "heartbeat" && e.tick.path[0] === state).length;
-  expect(starts("Default")[0]!.body).toEqual({ runnerKind: "opencode" });
-  expect(starts("Named")[0]!.body).toEqual({ runner: "claude", runnerKind: "claude-code" });
-  expect(starts("Kindless")[0]!.body).toEqual({ runner: "custom" });
-  // A script dispatch opens with no runner record at all.
+  expect(starts("Default")[0]!.body).toEqual({ runnerKind: "opencode", model: "test-model" });
+  expect(starts("Named")[0]!.body).toEqual({
+    runner: "claude",
+    runnerKind: "claude-code",
+    model: "test-model",
+  });
+  expect(starts("Kindless")[0]!.body).toEqual({ runner: "custom", model: "test-model" });
+  // A script dispatch opens with no runner record at all — and no model (REQ-2).
   expect(starts("BareDefault")[0]!.body).toEqual({});
   // The slow agent dispatches heartbeat while open; the progress fields,
   // not the runner fields, ride those records.
@@ -2445,6 +2451,148 @@ test("the node-started record of an agent dispatch records the selected runner a
     expect(starts(state).length).toBe(1);
     expect(heartbeats(state)).toBeGreaterThanOrEqual(2);
   }
+});
+
+// --- the dispatch model on the node-started record (agent-telemetry REQ-1, REQ-2) ---
+
+test("the recorder copies the open fields' model into the node-started body (REQ-1)", () => {
+  const emitted: KnownJournalRecord[] = [];
+  const recorder = createNodeRecorder((record) => emitted.push(record));
+
+  recorder.opened(
+    { at: 1765354000000, path: ["build"], step: 3, attempt: 1 },
+    { runner: "opencode", runnerKind: "opencode", agentSessionId: "ses_1", model: "glm-5.3-flash" },
+  );
+
+  expect(emitted).toHaveLength(1);
+  expect(emitted[0]!.type).toBe(RecordType.NodeStarted);
+  expect(emitted[0]!.body).toEqual({
+    runner: "opencode",
+    runnerKind: "opencode",
+    agentSessionId: "ses_1",
+    model: "glm-5.3-flash",
+  });
+});
+
+test("an open with no model leaves model out of the node-started body (REQ-2)", () => {
+  const emitted: KnownJournalRecord[] = [];
+  const recorder = createNodeRecorder((record) => emitted.push(record));
+
+  recorder.opened({ at: 1765354000000, path: ["lint"], step: 1, attempt: 0 }, { runner: "custom" });
+
+  expect(emitted).toHaveLength(1);
+  const body = emitted[0]!.body as Record<string, unknown>;
+  expect("model" in body).toBe(false);
+});
+
+// --- the effective model run() records at dispatch (agent-telemetry REQ-1, REQ-2) ---
+
+test("an agent dispatch records its effective model — the default bag's model, or the state's pin — agreeing with what the runner received (REQ-1)", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Inherit",
+    agent: { model: "default-model" },
+    states: {
+      // No own `agent` bag: the workflow default model is the effective one.
+      Inherit: { type: "agent", outputType: okOutputType, prompt: "p", next: "Pinned" },
+      Pinned: {
+        type: "agent",
+        outputType: okOutputType,
+        prompt: "p",
+        agent: { model: "pinned-model" },
+        next: EXIT,
+      },
+    },
+  };
+  const seen: { id: string; model: unknown }[] = [];
+  const agentRunner: AgentRunner = {
+    run: async (id, def) => {
+      seen.push({ id, model: (def.agent as { model?: unknown } | undefined)?.model });
+      return {};
+    },
+  };
+
+  const result = await run({ workflow, agentRunner, scriptRunner: noopScript });
+
+  expect(result.node.phase).toBe("succeeded");
+  const started = (state: string) =>
+    readJournal(result.runId).find(
+      (r): r is Extract<ParsedRecord, { type: "node-started" }> =>
+        r.type === "node-started" && r.tick.path[0] === state,
+    );
+  // No own bag: the workflow default model rides the record (REQ-1).
+  expect(started("Inherit")!.body).toEqual({ model: "default-model" });
+  // Own pin: the pin wins over the workflow default (REQ-1).
+  expect(started("Pinned")!.body).toEqual({ model: "pinned-model" });
+  // One computation per visit: the recorded model is the model the runner
+  // dispatched with (design.md "Recording the model at dispatch").
+  expect(seen).toEqual([
+    { id: "Inherit", model: "default-model" },
+    { id: "Pinned", model: "pinned-model" },
+  ]);
+});
+
+test("a script dispatch's node-started record carries no model field (REQ-2)", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Solo",
+    states: { Solo: { type: "script", file: "solo.ts", on: { ok: EXIT } } },
+  };
+  const scriptRunner: ScriptRunner = { run: async () => ({ event: "ok" }) };
+
+  const result = await run({ workflow, agentRunner: noopAgent, scriptRunner });
+
+  const started = readJournal(result.runId).find((r) => r.type === RecordType.NodeStarted);
+  expect(started?.type).toBe(RecordType.NodeStarted);
+  expect("model" in (started!.body as Record<string, unknown>)).toBe(false);
+});
+
+test("a nudge re-entry adds no second node-started record (REQ-1)", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Agentic",
+    states: {
+      Agentic: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "do it",
+        on: { ok: EXIT },
+      },
+    },
+  };
+  let calls = 0;
+  const agentRunner: AgentRunner = {
+    run: async () => {
+      calls++;
+      if (calls === 1) {
+        throw new AgentFailure("handoff not written", {
+          agentSessionId: "sess-model",
+          crashReason: { kind: "handoff-missing" },
+        });
+      }
+      return { event: "ok" };
+    },
+  };
+
+  const events: KnownJournalRecord[] = [];
+  const result = await run({
+    workflow,
+    agentRunner,
+    scriptRunner: noopScript,
+    onEvent: (e) => events.push(e),
+  });
+
+  expect(result.node.phase).toBe("succeeded");
+  // The dispatch opens once with the model; the nudge refreshes the open
+  // visit and opens no second one (REQ-1, requirement 3 of the journal spec).
+  const node = events.filter((e) => e.tick.path[0] === "Agentic");
+  expect(node.map((e) => e.type)).toEqual([
+    RecordType.NodeStarted,
+    RecordType.NodeNudge,
+    RecordType.NodeSucceeded,
+  ]);
+  const started = node.find(
+    (e): e is Extract<KnownJournalRecord, { type: "node-started" }> => e.type === "node-started",
+  );
+  expect(started!.body).toEqual({ model: "test-model" });
 });
 
 // --- handoff records (REQ-15): the visit's handoff file and its record ---

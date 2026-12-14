@@ -13,12 +13,13 @@ A reader of a run must state the facts of the run from the run folder alone (REQ
 - `head -1` of a journal shows the `workflow-start` record with the run id, `formatVersion` and the workflow shape (REQ-2, REQ-4).
 - Every line carries `type` and `tick`, and `type` is a value of the closed `RecordType` registry (REQ-1, REQ-2).
 - A visit holds one started record and one terminal record. A fold of a journal with heartbeats, nudges and wait markers shows one visit per dispatch (REQ-3).
+- The `node-started` body of an agent dispatch holds the effective model, and the body of a script dispatch holds no `model` field (agent-telemetry REQ-1, REQ-2).
 - A visualizer draws the flow of the workflow from the shape in `workflow-start` alone (REQ-4). `darkf render` draws through `WorkflowShape`, and no graph file sits in `.darkf/` (REQ-11).
 - `ls -R .darkf/run/<runId>` shows the tree of this design, and `.darkf/` holds only `registry/` and `run/` (REQ-5).
 - A checked-in file sits in `record/artifacts/`, its hash matches the `FileRef` in its `artifacts` record, and only the check-in helper writes there (REQ-7).
 - Three log calls leave three `log` records with the time and the level of each call (REQ-14).
 - Each handoff file in `record/handoff/` has a `handoff` record with its `FileRef` (REQ-15).
-- Three agent attempts leave three `agent-usage` records, and a fold sums the tokens of a run. No usage file exists (REQ-16).
+- The accepted agent attempt leaves one `agent-usage` record at node exit, before routing. A crashed node and a result with no usage leave none. A fold sums the tokens of a run. No usage file exists (REQ-16).
 - A checked-in file past its limit leaves a record that names the reason (REQ-17, NFR-4).
 - A process with only the run folder folds the run state and renders the flow diagram (REQ-8).
 - `parseJournal` returns a line with an unknown type as the raw envelope, without an error (REQ-10).
@@ -58,7 +59,7 @@ Connections:
 - The engine assembles the shape once with the Workflow shape mapper and stores it in the `workflow-start` body (REQ-4).
 - The CLI calls the Shape renderer for `render`, and the run fold for `status`, `monitor` and `report` (REQ-8, REQ-11).
 - The Journal reader parses what the Journal writer wrote, and the run fold reads its records (REQ-10).
-- The Usage reader puts the usage of a dispatch into its `NodeResult`. The engine reads it and writes the `agent-usage` record (REQ-16).
+- The Usage reader puts the usage of a dispatch into its `NodeResult`. The engine reads it and writes the accepted attempt's `agent-usage` record at node exit (REQ-16).
 
 ```mermaid
 flowchart TD
@@ -215,6 +216,7 @@ interface NodeStartedBody {                // new: a dispatch opens
   runner?: string;
   runnerKind?: AgentRunnerKind;
   agentSessionId?: string;
+  model?: string;                          // effective model, agent dispatches only
 }
 interface NodeNudgeBody {                  // new: the engine re-enters the attempt
   reason: CrashKind;
@@ -232,7 +234,7 @@ interface HeartbeatBody {                  // new: the progress of the agent
   agentIdleMs?: number;
 }
 interface HandoffBody { file: FileRef }    // new
-interface AgentUsageBody {                 // new: one agent attempt (REQ-16)
+interface AgentUsageBody {                 // new: the accepted attempt (REQ-16)
   inputTokens: number;
   outputTokens: number;
   cachedInputTokens?: number;              // when the harness reports them
@@ -337,6 +339,7 @@ interface StateDef { /* existing fields */ title?: string }                     
 - **Workflow tick.** The tick holds the time, the node path, the step and the attempt. The path is unique, so no visit counter exists (D-5). The records of the run itself carry the empty path, step 0 and attempt 0 (REQ-2).
 - **Workflow start.** The `workflow-start` record is line 1. `source.commit` is the git `HEAD` of the workflow source, and `source.dirty` is `true` when the source differs from it or no commit exists (REQ-2, REQ-4).
 - **Node records.** `node-started` opens a dispatch. `node-succeeded` and `node-failed` close it with the routing event. `node-crashed` closes it with the kind of the reason. `node-nudge` marks a re-entry and holds the kind that caused it (REQ-3).
+- **Model.** `NodeStartedBody.model` holds the effective model of an agent dispatch: the state's `agent.model` pin, else the workflow default `agent` model that `per-node-runner` defines. A script dispatch leaves the field absent. A nudge opens no visit, so it adds no second `node-started` record (REQ-3).
 - **Heartbeat.** A heartbeat refreshes the open visit and opens no new one. The body holds the progress of the agent (REQ-3).
 - **Wait marker.** A wait marker refreshes the open visit and opens no new one. Its body is the payload of `usage-limit-backoff` (REQ-3, D-25).
 - **Run end.** The engine writes `run-end` with the outcome when the run ends (REQ-3, D-24).
@@ -429,7 +432,7 @@ The engine writes the first line before it assembles the registry, so a run that
 
 The Node recorder writes the lifecycle records while the dispatch loop runs (REQ-3).
 
-1. A dispatch opens: the engine writes `node-started` with the runner fields and the session id.
+1. A dispatch opens: the engine writes `node-started` with the runner fields, the session id and, for an agent dispatch, the effective model. A script dispatch writes no `model` field.
 2. While the dispatch is open, the engine writes a `heartbeat` at `heartbeatMs`. The body holds the newest progress of the agent.
 3. A nudge: the engine writes `node-nudge` with the reason kind. It refreshes the open visit.
 4. A usage-limit wait: the engine writes a `wait-marker` with the payload of `usage-limit-backoff`. It refreshes the open visit.
@@ -466,7 +469,7 @@ The helper takes the source path, the node id of the dispatch and `DispatchInfo`
 ### Agent usage (kit runners and engine)
 
 1. Each runner reports the usage of its dispatch in `NodeResult.usage`. The runners no longer write usage files. This design deletes `usagePath` (REQ-16).
-2. The engine writes one `agent-usage` record per attempt from it (REQ-16).
+2. The engine writes one `agent-usage` record for the accepted attempt at node exit, before routing (REQ-16). A crashed node and a runner that reports no usage write none.
 3. There is no usage file. This design deletes `readUsageSummary`. The run fold sums the `agent-usage` records of a run (REQ-16, REQ-8).
 
 ### The shape and the diagram (core, kit and CLI)

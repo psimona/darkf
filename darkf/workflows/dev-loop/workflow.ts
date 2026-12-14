@@ -105,8 +105,8 @@ import {
 export const agentRunner = opencodeRunner;
 
 const MODEL = "zai-coding-plan/glm-5.3-flash";
-export const RUN_DATE = "2026-12-10";
-export const FEATURE = "journal";
+export const RUN_DATE = "2026-12-14";
+export const FEATURE = "agent-telemetry";
 
 export const workflow: WorkflowDef = {
   initial: "Begin",

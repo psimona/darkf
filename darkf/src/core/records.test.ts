@@ -4,6 +4,7 @@ import {
   CrashKind,
   JOURNAL_FORMAT_VERSION,
   type KnownJournalRecord,
+  type NodeStartedBody,
   type RecordRejectedBody,
   RecordType,
 } from "./records.ts";
@@ -130,5 +131,35 @@ describe("journal envelope", () => {
   test("a record-rejected body carries only a reason and an optional path", () => {
     const body: RecordRejectedBody = { reason: "file-too-large", path: "record/artifacts/x" };
     expect(body.reason).toBe("file-too-large");
+  });
+});
+
+describe("NodeStartedBody.model", () => {
+  test("an agent dispatch body holds its effective model (agent-telemetry REQ-1)", () => {
+    const record: KnownJournalRecord = {
+      type: RecordType.NodeStarted,
+      tick: { at: 1765354000000, path: ["build"], step: 3, attempt: 1 },
+      body: { runner: "opencode", agentSessionId: "ses_1", model: "glm-5.3-flash" },
+    };
+    const parsed = JSON.parse(JSON.stringify(record)) as {
+      body: { runner?: string; agentSessionId?: string; model?: string };
+    };
+    expect(parsed.body.model).toBe("glm-5.3-flash");
+    expect(parsed.body.runner).toBe("opencode");
+    expect(parsed.body.agentSessionId).toBe("ses_1");
+  });
+
+  test("a script dispatch body holds no model field (agent-telemetry REQ-2)", () => {
+    const body: NodeStartedBody = {};
+    const parsed = JSON.parse(JSON.stringify({ type: RecordType.NodeStarted, body })) as {
+      body: Record<string, unknown>;
+    };
+    expect("model" in parsed.body).toBe(false);
+  });
+
+  test("a quote or line break in the model survives the JSON round trip", () => {
+    const body: NodeStartedBody = { model: 'a "model"\nname' };
+    const parsed = JSON.parse(JSON.stringify(body)) as { model: string };
+    expect(parsed.model).toBe('a "model"\nname');
   });
 });

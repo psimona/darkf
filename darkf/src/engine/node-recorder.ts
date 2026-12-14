@@ -71,7 +71,8 @@ function outcomeBody(result: NodeResult): OutcomeBody {
   };
 }
 
-/** The fields a `node-started` body carries: the runner and the session. */
+/** The fields a `node-started` body carries: the runner, the session and the
+ *  model. */
 export interface DispatchOpenFields {
   /** The runner name an agent state selected. Absent for the default runner. */
   runner?: string;
@@ -79,6 +80,10 @@ export interface DispatchOpenFields {
   runnerKind?: AgentRunnerKind;
   /** The session the dispatch resumes, when a previous attempt established one. */
   agentSessionId?: string;
+  /** The effective model of an agent dispatch (agent-telemetry REQ-1): the
+   *  state's `agent.model` pin, else the workflow default `agent` model.
+   *  Absent for script dispatches (agent-telemetry REQ-2). */
+  model?: string;
 }
 
 /** The agent progress a `heartbeat` body carries (REQ-3, D-25). */
@@ -93,7 +98,8 @@ export interface DispatchProgressFields {
  * writer owns the append and its guard (NFR-1).
  */
 export interface NodeRecorder {
-  /** A dispatch opens the visit, with the runner fields and the session id. */
+  /** A dispatch opens the visit, with the runner fields, the session id and
+   *  the model. */
   opened(tick: WorkflowTick, fields: DispatchOpenFields): void;
   /** The open visit's heartbeat, carrying the newest progress of the agent. */
   heartbeat(tick: WorkflowTick, progress: DispatchProgressFields): void;
@@ -122,6 +128,7 @@ export function createNodeRecorder(emit: (record: KnownJournalRecord) => void): 
         ...(fields.runner !== undefined ? { runner: fields.runner } : {}),
         ...(fields.runnerKind !== undefined ? { runnerKind: fields.runnerKind } : {}),
         ...(fields.agentSessionId !== undefined ? { agentSessionId: fields.agentSessionId } : {}),
+        ...(fields.model !== undefined ? { model: fields.model } : {}),
       };
       emit({ type: RecordType.NodeStarted, tick, body });
     },
