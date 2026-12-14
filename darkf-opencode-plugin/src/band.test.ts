@@ -46,26 +46,43 @@ function picker(runId: string, active: boolean): PickerEntry {
   };
 }
 
+function liveTasks(
+  runId: string,
+  current: { id: string; title: string; status: "in-progress" } | null,
+  done?: number,
+  total?: number,
+): TaskListView {
+  return {
+    runId,
+    state: "valid",
+    tasks: [],
+    done: done ?? 0,
+    total: total ?? 0,
+    current,
+    stall: null,
+  };
+}
+
 describe("bandStatus", () => {
   test("no active runs — history alone renders nothing", () => {
     const s = storeWith(
-      [view("done-1", { state: "EXIT", phase: "done" })],
+      [view("done-1", { state: EXIT, phase: "done" })],
       [picker("done-1", false)],
     );
     expect(bandStatus(s)).toBeUndefined();
   });
 
-  test("one live run among finished ones shows that run's status, not a count", () => {
+  test("one live run among finished ones shows that run's node, not a count", () => {
     const s = storeWith(
       [
-        view("done-1", { state: "EXIT", phase: "done" }),
+        view("done-1", { state: EXIT, phase: "done" }),
         view("live-1", { state: "impl", phase: "running", startedAt: Date.now() - 5000 }),
       ],
       [picker("done-1", false), picker("live-1", true)],
     );
     const status = bandStatus(s);
-    expect(status?.state).toBe("impl");
-    expect(status?.details).not.toContain("runs active");
+    expect(status?.fields).not.toContain("runs active");
+    expect(status?.fields.at(-1)).toBe("impl");
   });
 
   test("a live run spins: the glyph is the tick's spinner frame, one cell wide", () => {
@@ -79,45 +96,40 @@ describe("bandStatus", () => {
     expect(status?.tone).toBe("accent");
   });
 
-  test("one live run shows state first, then elapsed time, then plan progress", () => {
+  test("a live run runs timer, plan counts, plan title, then the workflow node", () => {
     const s = storeWith(
       [view("live-1", { state: "verify", phase: "running", startedAt: Date.now() - 5000 })],
       [picker("live-1", true)],
-      [
-        {
-          runId: "live-1",
-          state: "valid",
-          tasks: [],
-          done: 3,
-          total: 9,
-          current: null,
-          stall: null,
-        },
-      ],
+      [liveTasks("live-1", { id: "T-2", title: "wire the band", status: "in-progress" }, 3, 9)],
     );
-    const status = bandStatus(s);
-    expect(status?.state).toBe("verify");
-    expect(status?.details).toBe("5s · 3/9");
+    expect(bandStatus(s)?.fields).toEqual(["5s", "3/9", "wire the band", "verify"]);
   });
 
-  test("without a valid task list the details keep only elapsed time", () => {
+  test("the plan speaks only while a task is in-progress — untouched plans contribute nothing", () => {
+    const s = storeWith(
+      [view("live-1", { state: "verify", phase: "running", startedAt: Date.now() - 5000 })],
+      [picker("live-1", true)],
+      [liveTasks("live-1", null)],
+    );
+    expect(bandStatus(s)?.fields).toEqual(["5s", "verify"]);
+  });
+
+  test("without a valid task list the fields keep the timer and the node", () => {
     const s = storeWith(
       [view("live-1", { state: "impl", phase: "running", startedAt: Date.now() - 5000 })],
       [picker("live-1", true)],
       [{ runId: "live-1", state: "absent" }],
     );
-    const status = bandStatus(s);
-    expect(status?.state).toBe("impl");
-    expect(status?.details).toBe("5s");
+    expect(bandStatus(s)?.fields).toEqual(["5s", "impl"]);
   });
 
   test("two active runs count", () => {
     const s = storeWith(
-      [view("a", { state: "EXIT", phase: "done" }), view("b", { state: "EXIT", phase: "done" })],
+      [view("a", { state: EXIT, phase: "done" }), view("b", { state: EXIT, phase: "done" })],
       [picker("a", true), picker("b", true)],
     );
     const status = bandStatus(s);
-    expect(status?.state).toBe("2 runs");
+    expect(status?.fields).toEqual(["2 runs"]);
     expect(status?.tone).toBe("accent");
   });
 
@@ -134,26 +146,28 @@ describe("bandStatus", () => {
     expect(bandStatus(crashed)).toEqual({
       glyph: "✗",
       tone: "error",
-      state: "crashed",
-      details: `"timeout" (attempt 2)`,
+      fields: ["crashed", `"timeout" (attempt 2)`],
     });
 
     const stalled = storeWith(
       [view("s", { state: "impl", phase: "running" }, { stall: "2 tasks in-progress" })],
       [picker("s", true)],
     );
-    expect(bandStatus(stalled)?.details).toBe("2 tasks in-progress");
+    expect(bandStatus(stalled)?.fields).toEqual(["stalled", "2 tasks in-progress"]);
 
     const broken = storeWith(
       [view("b", { state: "impl", phase: "running" }, { workflowError: "duplicate state id X" })],
       [picker("b", true)],
     );
-    expect(bandStatus(broken)?.state).toBe("workflow error");
+    expect(bandStatus(broken)?.fields).toEqual(["workflow error", "duplicate state id X"]);
   });
 
   test("ended runs show the ✓ verdict, no tone, no details", () => {
-    const s = storeWith([view("live-1", { state: EXIT, phase: "done" })], [picker("live-1", true)]);
-    expect(bandStatus(s)).toEqual({ glyph: "✓", tone: undefined, state: "finished", details: "" });
+    const s = storeWith(
+      [view("live-1", { state: EXIT, phase: "done" })],
+      [picker("live-1", true)],
+    );
+    expect(bandStatus(s)).toEqual({ glyph: "✓", tone: undefined, fields: ["finished"] });
   });
 
   test("every status the band can show carries a one-cell glyph", () => {

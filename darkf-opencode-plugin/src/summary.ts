@@ -1,4 +1,4 @@
-import { statusGlyph, statusLabel, statusTone } from "./insights.ts";
+import { planStage, statusGlyph, statusLabel, statusTone } from "./insights.ts";
 import { spinnerFrame } from "./spinner.ts";
 import type { LiveStore } from "./store.ts";
 
@@ -8,9 +8,8 @@ import type { LiveStore } from "./store.ts";
 // second one invented for the band. The `darkf:` prefix is gone: the band
 // sits inside darkf's own host, and the six cells it cost bought no
 // information. The glyph leads instead — one fixed-width cell naming the
-// state — and the state word comes first, ahead of the numbers: what the
-// run is doing outranks how long it has been doing it. Active runs come
-// from `pickerCandidates`' classification, never from `views()` — since
+// state — and the fields follow in display order. Active runs come from
+// `pickerCandidates`' classification, never from `views()` — since
 // picker-all-runs that map holds every run ever recorded, and the band must
 // not count finished ones (or bury the one live run's real status under a
 // count). Plain module, not `band.tsx`: unit-testable without loading the
@@ -22,13 +21,15 @@ export interface BandStatus {
    *  surface that animates, and it animates off the store's own poll tick,
    *  so no second timer exists. */
   glyph: string;
-  /** The color fact for glyph and state word (insights.ts's shared tone). */
+  /** The color fact for glyph (insights.ts's shared tone). */
   tone: ReturnType<typeof statusTone>;
-  /** The state word: the node the run is in, or the verdict/problem word. */
-  state: string;
-  /** The detail fields after the state — elapsed time, task progress —
-   *  joined into one `·`-separated string. Empty when there are none. */
-  details: string;
+  /** The line's fields after the glyph, in display order, joined with `·`
+   *  by the band. A problem or a finished run names its word first, its
+   *  reason second. A live run runs timer, plan step counts, plan step
+   *  title, then the workflow node — the plan speaks only while a task is
+   *  in-progress, so before the first step starts (and after the last
+   *  finishes) the line is timer then node. */
+  fields: readonly string[];
 }
 
 export function bandStatus(store: LiveStore): BandStatus | undefined {
@@ -42,8 +43,7 @@ export function bandStatus(store: LiveStore): BandStatus | undefined {
     return {
       glyph: spinnerFrame(store.tick()),
       tone: "accent",
-      state: `${activeIds.length} runs`,
-      details: "",
+      fields: [`${activeIds.length} runs`],
     };
   }
 
@@ -57,26 +57,35 @@ export function bandStatus(store: LiveStore): BandStatus | undefined {
   const glyph = statusGlyph(view);
   const animated = glyph === "●" ? spinnerFrame(store.tick()) : glyph;
   if (glyph !== "●") {
+    const state = statusLabel(view);
+    const details = problemDetails(view);
     return {
       glyph: animated,
       tone: statusTone(view),
-      state: statusLabel(view),
-      details: problemDetails(view),
+      fields: details === "" ? [state] : [state, details],
     };
   }
 
-  // Live and healthy: the state word is the node the run is in — the coarse
-  // "running" says nothing the spinning glyph doesn't already say, and the
-  // node is the fact a person watching a run wants first. The details are
-  // elapsed time and task progress, most-to-least urgent. The `!` is sound:
-  // `●` is exactly the glyph for a run with an open node.
+  // Live and healthy. Display order: running timer, plan step counts, plan
+  // step title, workflow node last — the plan is what the run is executing,
+  // the node is the mechanism underneath it. The plan speaks only while a
+  // task is in-progress (`planStage` is undefined otherwise), and the
+  // counts ride the same gate: a written-but-untouched plan contributes
+  // nothing. The `!` is sound: `●` is exactly the glyph for a run with an
+  // open node.
   const { state, startedAt } = view.current!;
   const taskView = store.taskViews().get(runId);
-  const progress = taskView?.state === "valid" ? `${taskView.done}/${taskView.total}` : undefined;
+  const stage = planStage(taskView);
+  const progress =
+    stage !== undefined && taskView?.state === "valid"
+      ? `${taskView.done}/${taskView.total}`
+      : undefined;
   const elapsed =
     startedAt !== undefined ? `${Math.round((Date.now() - startedAt) / 1000)}s` : undefined;
-  const fields = [elapsed, progress].filter((field): field is string => field !== undefined);
-  return { glyph: animated, tone: "accent", state, details: fields.join(" · ") };
+  const fields = [elapsed, progress, stage, state].filter(
+    (field): field is string => field !== undefined,
+  );
+  return { glyph: animated, tone: "accent", fields };
 }
 
 /** The one detail a problem or a finished run carries: the reason, in the

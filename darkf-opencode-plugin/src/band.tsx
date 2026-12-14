@@ -15,9 +15,9 @@ import { bandStatus, type BandStatus } from "./summary.ts";
 //
 // The line is glyph-led (summary.ts's `bandStatus`): one fixed-width cell —
 // the animated spinner while live, `✓` when the run ended, `✗` on a
-// problem, each in the tone insights.ts assigns — then the state word and
-// its details. No `darkf:` prefix: the six cells bought no information the
-// host's own chrome doesn't already carry.
+// problem, each in the tone insights.ts assigns — then the status fields in
+// their display order. No `darkf:` prefix: the six cells bought no
+// information the host's own chrome doesn't already carry.
 //
 // Two guards, because the position is inferred from the host binary, not
 // the docs (the docs only document `app` as a keymap-layer mount):
@@ -52,8 +52,7 @@ export function registerBand(context: Plugin.Context, store: LiveStore): void {
               </text>
               <text wrapMode="none" truncate>
                 {" "}
-                {resolved().state}
-                {resolved().details !== "" ? ` · ${resolved().details}` : ""}
+                {resolved().fields.join(" · ")}
               </text>
             </box>
           )}

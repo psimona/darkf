@@ -7,6 +7,7 @@ import {
   currentNodeLabel,
   formatDuration,
   hasProblem,
+  planStage,
   progressBar,
   statusGlyph,
   statusLabel,
@@ -99,6 +100,16 @@ describe("insights", () => {
   test("progressBar fills proportionally", () => {
     expect(progressBar(3, 6, 6)).toBe("███░░░");
     expect(progressBar(0, 0, 4)).toBe("░░░░");
+  });
+
+  test("planStage names the in-progress task, only from a valid list", () => {
+    const withCurrent = validTasks();
+    if (withCurrent.state !== "valid") throw new Error("fixture must be valid");
+    expect(planStage(withCurrent)).toBe("b");
+    expect(planStage({ ...withCurrent, current: null })).toBeUndefined();
+    expect(planStage({ runId: "run-1", state: "absent" })).toBeUndefined();
+    expect(planStage({ runId: "run-1", state: "invalid", error: "bad" })).toBeUndefined();
+    expect(planStage(undefined)).toBeUndefined();
   });
 
   test("compactInsight joins status, node, progress, and elapsed", () => {

@@ -78,6 +78,16 @@ export function taskCounts(taskView: TaskListView | undefined): TaskCounts | und
   return counts;
 }
 
+/** The plan stage the run is at: the in-progress task's title, when the
+ *  task list is valid and one task holds the in-progress status — null
+ *  otherwise, and absent entirely without a valid list. The band names it
+ *  so a reader sees which plan step is live without opening the overlay;
+ *  the tasks pane stays the authoritative full list. */
+export function planStage(taskView: TaskListView | undefined): string | undefined {
+  if (taskView?.state !== "valid") return undefined;
+  return taskView.current?.title;
+}
+
 export function formatDuration(ms: number): string {
   const total = Math.max(0, Math.round(ms / 1000));
   if (total < 60) return `${total}s`;

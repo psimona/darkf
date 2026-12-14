@@ -127,25 +127,31 @@ describe("runRows — r5/r8/r15: ordered, filtered, complete", () => {
   });
 });
 
-describe("spinnerFrame — r14: one frame per poll tick, on active rows only", () => {
+describe("spinnerFrame — r14, superseded: several frames per poll tick, on active rows only", () => {
   test("tick 0 is the first glyph", () => {
     expect(spinnerFrame(0)).toBe(SPINNER_FRAMES[0]);
   });
 
-  test("consecutive ticks walk the set in order", () => {
-    SPINNER_FRAMES.forEach((glyph, tick) => {
-      expect(spinnerFrame(tick)).toBe(glyph);
-    });
+  test("consecutive ticks walk the set in order, several frames per tick", () => {
+    // One frame per second read as stuck; each tick now advances three
+    // frames around the circle (spinner.ts's FRAMES_PER_TICK), so tick n
+    // lands on frame (3n) mod 10 — the full loop in ~3.3s.
+    expect(spinnerFrame(0)).toBe(SPINNER_FRAMES[0]);
+    expect(spinnerFrame(1)).toBe(SPINNER_FRAMES[3]);
+    expect(spinnerFrame(2)).toBe(SPINNER_FRAMES[6]);
+    // gcd(3, 10) = 1, so ten consecutive ticks visit every glyph once.
+    const visited = new Set(SPINNER_FRAMES.map((_, tick) => spinnerFrame(tick)));
+    expect(visited.size).toBe(SPINNER_FRAMES.length);
   });
 
   test("wraps back to the first glyph after the last", () => {
     expect(spinnerFrame(SPINNER_FRAMES.length)).toBe(SPINNER_FRAMES[0]);
-    expect(spinnerFrame(SPINNER_FRAMES.length + 1)).toBe(SPINNER_FRAMES[1]);
+    expect(spinnerFrame(SPINNER_FRAMES.length + 1)).toBe(SPINNER_FRAMES[3]);
   });
 
   test("a long-running counter keeps cycling", () => {
-    expect(spinnerFrame(123)).toBe(SPINNER_FRAMES[123 % SPINNER_FRAMES.length]);
-    expect(spinnerFrame(10_007)).toBe(SPINNER_FRAMES[10_007 % SPINNER_FRAMES.length]);
+    expect(spinnerFrame(123)).toBe(SPINNER_FRAMES[(123 * 3) % SPINNER_FRAMES.length]);
+    expect(spinnerFrame(10_007)).toBe(SPINNER_FRAMES[(10_007 * 3) % SPINNER_FRAMES.length]);
   });
 
   test("every tick resolves to a glyph — the frame never comes up empty", () => {
