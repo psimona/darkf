@@ -284,7 +284,9 @@ export function WorkflowsTab(props: {
   const [cursor, setCursor] = createSignal<string | undefined>(undefined);
 
   const isOpen = (path: string) => manualOpen().has(path);
-  const toggleOpen = (path: string): void => setManualOpen((prev) => flipInSet(prev, path));
+  const toggleOpen = (path: string): void => {
+    setManualOpen((prev) => flipInSet(prev, path));
+  };
   const openAll = (paths: string[]): void => {
     setManualOpen((prev) => {
       const next = new Set(prev);

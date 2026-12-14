@@ -4,6 +4,7 @@ import {
   EXIT,
   type KnownJournalRecord,
   RecordType,
+  toWorkflowShape,
   type WorkflowDef,
   type WorkflowTick,
 } from "@psimona/darkf/src/core/index.ts";
@@ -55,7 +56,13 @@ function start(at = 1000): KnownJournalRecord {
   return {
     type: RecordType.WorkflowStart,
     tick: { at, path: [], step: 0, attempt: 0 },
-    body: { formatVersion: 1, runId: R, pid: 4242, source: { dirty: false } },
+    body: {
+      formatVersion: 1,
+      runId: R,
+      pid: 4242,
+      source: { dirty: false },
+      shape: toWorkflowShape(WORKFLOW),
+    },
   };
 }
 

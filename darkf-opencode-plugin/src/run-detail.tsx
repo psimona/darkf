@@ -60,7 +60,9 @@ export function RunDetailBody(props: {
   // shape the old run-scoped dialog carried, now scoped to this body.
   const [manualOpen, setManualOpen] = createSignal<ReadonlySet<string>>(new Set());
   const isOpen = (path: string) => manualOpen().has(path);
-  const toggleOpen = (path: string): void => setManualOpen((prev) => flipInSet(prev, path));
+  const toggleOpen = (path: string): void => {
+    setManualOpen((prev) => flipInSet(prev, path));
+  };
 
   return (
     <box flexDirection="column" flexGrow={1} minHeight={0} gap={1}>
