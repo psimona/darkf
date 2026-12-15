@@ -1,5 +1,4 @@
 import type { DispatchInfo, NodeResult } from "@psimona/darkf/src/core/index.ts";
-import { FEATURE } from "../workflow.ts";
 
 // Ported from a sibling project's build-backend finish_branch (node 4): commit the
 // loop's work on the feature branch, squash-merge onto master as one commit
@@ -7,38 +6,39 @@ import { FEATURE } from "../workflow.ts";
 // merged; no supervisor merge.
 //
 // Safety rails:
-//   - only runs on feature/<slug>;
+//   - only runs on feature/<slug> — the slug comes from the branch itself
+//     (Begin cut it from the run's start message), not from any constant;
 //   - refuses unless master is an ancestor of the branch (master must not
 //     have moved mid-run — the only case where the squash could conflict);
 //   - rolls back (reset --hard + checkout back) on any git failure.
-// The slug comes from workflow.ts, the one file edited per feature.
 
 function sh(cwd: string, ...args: string[]): [string, number] {
   const proc = Bun.spawnSync(args, { cwd, stdout: "pipe", stderr: "pipe" });
   return [`${proc.stdout?.toString() ?? ""}${proc.stderr?.toString() ?? ""}`, proc.exitCode ?? 1];
 }
 
-function prdTitle(rootDir: string): string | null {
-  const [out, rc] = sh(rootDir, "head", "-1", `docs/specs/${FEATURE}/prd.md`);
+function prdTitle(rootDir: string, slug: string): string | null {
+  const [out, rc] = sh(rootDir, "head", "-1", `docs/specs/${slug}/prd.md`);
   if (rc !== 0) return null;
   const line = out.trim();
   return line.startsWith("# ") ? line.slice(2).trim() : null;
 }
 
 export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): NodeResult {
-  const branch = `feature/${FEATURE}`;
   const { rootDir } = info;
 
   const [current, currentRc] = sh(rootDir, "git", "branch", "--show-current");
-  if (currentRc !== 0 || current.trim() !== branch) {
+  if (currentRc !== 0 || !current.trim().startsWith("feature/")) {
     return {
       event: "merge_failed",
-      output: { failure: `not on ${branch} (on '${current.trim()}')` },
+      output: { failure: `not on a feature/ branch (on '${current.trim()}')` },
     };
   }
+  const branch = current.trim();
+  const slug = branch.slice("feature/".length);
 
-  const title = prdTitle(rootDir) ?? FEATURE;
-  const subject = `feat: ${title} (${FEATURE})`;
+  const title = prdTitle(rootDir, slug) ?? slug;
+  const subject = `feat: ${title} (${slug})`;
   const add = sh(rootDir, "git", "add", "-A");
   const commit = add[1] === 0 ? sh(rootDir, "git", "commit", "-m", subject) : [add[0], 1];
   if (commit[1] !== 0) {

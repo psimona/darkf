@@ -5,13 +5,14 @@ import {
   feedbackOutput,
   fixOutput,
   implementOutput,
+  mergeRepairOutput,
   planOutput,
   reviewOutput,
 } from "./output-types.ts";
 
 // dev-loop — begin → PlanPhase{plan → validate} → (dispatch →
 // Task{implement → test → [fix → test]* → review → mark done})* →
-// document → finish(squash) → feedback.
+// document → Landing{finish → [merge-repair → finish]*} → feedback.
 //
 // The darkf-on-darkf pilot, expanded after its first real run built the CLI
 // self-update feature (docs/specs/_built/self-update/). Shape ported from
@@ -28,18 +29,21 @@ import {
 //   bun install -g @psimona/darkf@latest   # released engine; the working
 //                                          # tree's workflow rides the branch
 //   darkf validate darkf/workflows/dev-loop
-//   darkf start darkf/workflows/dev-loop "message" --allow-dirty-workflow
+//   darkf start darkf/workflows/dev-loop "<slug>: what the run does" --allow-dirty-workflow
 //
-// Editing the FEATURE / RUN_DATE constants at the top of the begin/finish
-// scripts and this file is the per-feature contract until engine-side input
-// plumbing exists — but the agent prompts below are feature-agnostic, so
-// that's the only edit a new dispatch needs. Resume is the fresh-run
+// The feature to build is the run's start message: its text before the
+// first ":" must be the feature's spec folder name under docs/specs/.
+// Begin reads that slug from the run journal's workflow-start record,
+// checks the spec folder exists, and cuts feature/<slug>. The branch then
+// carries the slug for every later node — agent prompts re-derive it as
+// the branch name minus its feature/ prefix, and scripts read it from
+// git. No file is edited per feature. Resume is the fresh-run
 // semantics: a second run on an already-implemented tree verifies and ships
 // it. No other git automation: the human curates what the workflow leaves
 // behind (spec archive, roadmap entry, feedback note).
 //
-// Two bounded-loop composites, not one shared "whole build" composite,
-// because they bound two unrelated kinds of backward routing (Bounded
+// Three bounded-loop composites, not one shared "whole build" composite,
+// because they bound three unrelated kinds of backward routing (Bounded
 // loops rule, darkf-writing-workflows) and need very different maxCycles
 // budgets:
 //
@@ -50,9 +54,9 @@ import {
 //   shape. ValidatePlan (a script) runs parseTaskList on it and, once
 //   valid, persists it at the canonical .darkf/run/<runId>/tasks.json — a
 //   script gets info.rootDir/info.runId to compute that path; a static
-//   agent prompt cannot interpolate a per-dispatch runId, only a
-//   compile-time constant like FEATURE. An invalid candidate loops back to
-//   Plan; budget is a small, fixed number of retry rounds.
+//   agent prompt cannot interpolate a per-dispatch runId. An invalid
+//   candidate loops back to Plan; budget is a small, fixed number of
+//   retry rounds.
 //
 // - Dispatch/Task is the item-loop shape (darkf ships no helper for it, so
 //   this hand-rolls the algorithm), with
@@ -90,6 +94,24 @@ import {
 //   it crashed on cycle-limit the first time a real plan came out to 17
 //   tasks, even though no single task was anywhere near a runaway.
 //
+// - Landing: Finish (a script) squash-merges the feature branch onto
+//   master, and refuses the squash when master moved mid-run (the
+//   ancestor check in finish.ts). That refusal is the normal case when
+//   features land in parallel (run 3c560cb7: herdr-statusline built
+//   while agent-telemetry landed on master), so merge_failed routes to
+//   MergeRepair — an agent-owned merge of master into the feature
+//   branch, replacing the hand merge the refusal used to demand. The
+//   agent has commit authority on the feature branch only; master is
+//   touched by Finish's own squash, as before. `repaired` routes back to
+//   Finish, never past it: the repair agent confirms `bun run check`
+//   green itself, but Finish re-checks the rails (ancestor, branch) and
+//   owns the squash. `unrepaired` gives up to a human — that is today's
+//   merge_failed outcome, unchanged. maxCycles counts leaf dispatches:
+//   the initial pass costs 1 (Finish), each repair round costs 2
+//   (MergeRepair + Finish retry). 7 funds the initial pass and three
+//   repair rounds — beyond that, three failed merges say the branches
+//   need a human, not a fourth round.
+//
 // Every node's only shared channels are the repo itself (files, git diff,
 // the spec docs, the run's tasks.json) and the one-hop handoff — matching
 // PHILOSOPHY.md: nothing rides along for free. A node several hops past
@@ -105,8 +127,11 @@ import {
 export const agentRunner = opencodeRunner;
 
 const MODEL = "zai-coding-plan/glm-5.3-flash";
-export const RUN_DATE = "2026-12-14";
-export const FEATURE = "agent-telemetry";
+
+// The feature slug rides on the branch name (feature/<slug>, cut by Begin
+// from the run's start message). Prompts below never hard-code it: they
+// re-derive it as the branch name minus its feature/ prefix.
+const SLUG_RULE = `The feature slug is the current git branch name minus its \`feature/\` prefix, and the contract lives at docs/specs/<slug>/ — run \`git branch --show-current\` if the slug is not obvious from context.`;
 
 export const workflow: WorkflowDef = {
   initial: "Begin",
@@ -129,9 +154,9 @@ export const workflow: WorkflowDef = {
           outputType: planOutput,
           agent: { model: MODEL },
           retries: 1,
-          prompt: `You are planning the ${FEATURE} run. Do not write or modify any code.
+          prompt: `You are planning this run's feature. ${SLUG_RULE} Do not write or modify any code.
 
-Read docs/specs/${FEATURE}/. It holds the contract as either a single spec.md, or a split prd.md (requirements) + design.md (implementation) pair — read whichever is present.
+Read docs/specs/<slug>/. It holds the contract as either a single spec.md, or a split prd.md (requirements) + design.md (implementation) pair — read whichever is present.
 
 Distill the contract into one TaskList JSON object (shape: id, optional spec: { prd?, design? }, requirements?: TaskRequirement[], tasks: Task[] — TaskRequirement is { id, kind: "req"|"nfr"|"ng", text, priority? }; Task is { id, title, status, satisfies?, files?, priority? }; priority is one of "must"|"should"|"could"|"won't"; status starts "pending" for every task):
 
@@ -172,9 +197,9 @@ Finish with event "planned". If the contract is missing, contradictory, or too v
           outputType: implementOutput,
           agent: { model: MODEL },
           retries: 1,
-          prompt: `Implement exactly the one task you were handed for the ${FEATURE} feature — see "Input from the previous step" below for its id, title, and which requirements it satisfies. Nothing else.
+          prompt: `Implement exactly the one task you were handed for this feature — see "Input from the previous step" below for its id, title, and which requirements it satisfies. Nothing else. ${SLUG_RULE}
 
-First read docs/specs/${FEATURE}/. It holds the contract as either a single spec.md, or a split prd.md (requirements) + design.md (implementation) pair — read whichever is present. Use it to understand what the handed-off task actually requires; its locked decisions and explicit non-goals bound the work.
+First read docs/specs/<slug>/. It holds the contract as either a single spec.md, or a split prd.md (requirements) + design.md (implementation) pair — read whichever is present. Use it to understand what the handed-off task actually requires; its locked decisions and explicit non-goals bound the work.
 
 Resume semantics: if the working tree already implements this task, verify it instead of re-implementing.
 
@@ -200,9 +225,9 @@ Finish with event "implemented". If the task cannot be implemented as specified,
           outputType: fixOutput,
           agent: { model: MODEL },
           retries: 1,
-          prompt: `You are repairing the ${FEATURE} implementation after a failed gate.
+          prompt: `You are repairing this feature's implementation after a failed gate. ${SLUG_RULE}
 
-The handoff you received carries either the failing tail of "bun run check" or the reviewer's change list. Read docs/specs/${FEATURE}/'s contract (spec.md if present, otherwise prd.md + design.md). Fix the code minimally. Do not redesign. Do not commit.
+The handoff you received carries either the failing tail of "bun run check" or the reviewer's change list. Read docs/specs/<slug>/'s contract (spec.md if present, otherwise prd.md + design.md). Fix the code minimally. Do not redesign. Do not commit.
 
 Finish with event "fixed". If the failure exposes a spec defect you cannot resolve in code, finish with event "blocked" and the reason. If the demand contradicts the spec, finish with event "disputed" and ground the objection in the spec text.`,
           on: { fixed: "Test", blocked: DONE, disputed: DONE },
@@ -217,7 +242,7 @@ Finish with event "fixed". If the failure exposes a spec defect you cannot resol
 Find the run directory under .darkf/run/ with the latest mtime and read its tasks.json. Find the one task whose status is "in-progress" — that is the task just implemented and tested. A task reaching you is a claim to verify, not a fact to trust:
 
 - inspect git status --porcelain in addition to git diff — agent-authored new files are invisible to git diff alone
-- read docs/specs/${FEATURE}/'s contract (spec.md if present, otherwise prd.md + design.md) for what each id in the task's "satisfies" list actually requires, and confirm the working tree genuinely satisfies every one of them
+- read docs/specs/<slug>/'s contract — the slug is the current branch name minus its \`feature/\` prefix (spec.md if present, otherwise prd.md + design.md) — for what each id in the task's "satisfies" list actually requires, and confirm the working tree genuinely satisfies every one of them
 - confirm every changed and new file sits inside the task's declared scope (its files list) — an edit outside the list is a required change unless the implementer's output names the file and justifies it
 - for each source file the task created, confirm a test file exists for it — the coverage gate enforces its threshold per file, and a new file without tests fails it even with all tests passing
 - you may run the project's own test/lint commands yourself
@@ -240,9 +265,9 @@ Finish with event "approved" or event "changes_requested".`,
       outputType: documentOutput,
       agent: { model: MODEL },
       retries: 1,
-      prompt: `You are updating user-facing documentation for the ${FEATURE} feature, after every task in its plan was implemented and independently reviewed. Do not modify code or tests.
+      prompt: `You are updating user-facing documentation for this run's feature, after every task in its plan was implemented and independently reviewed. Do not modify code or tests. ${SLUG_RULE}
 
-Read docs/specs/${FEATURE}/spec.md (or prd.md/design.md when present) for what the feature does, and run git diff master plus git status --porcelain to see what shipped.
+Read docs/specs/<slug>/spec.md (or prd.md/design.md when present) for what the feature does, and run git diff master plus git status --porcelain to see what shipped.
 
 Docs must match the spec when this run lands — drift accumulates one stale page at a time. Update everything the feature's surface touches:
 - README.md — CLI flags/commands, plugin behavior, setup steps that changed
@@ -257,22 +282,51 @@ Do NOT touch: ROADMAP.md, darkf/feedback/, docs/specs/ (the spec archive move an
 If nothing user-facing changed and no doc drifted, finish with event "skipped" and put the one-line reason in the output. Otherwise make the edits and finish with event "documented". If the docs cannot be updated (for example the site is broken), finish with event "blocked" and the reason.`,
       on: { documented: "Finish", skipped: "Finish", blocked: DONE },
     },
-    Finish: {
-      type: "script",
-      file: "finish.ts",
-      retries: 1,
-      on: { merged: "Feedback", merge_failed: DONE },
+    Landing: {
+      initial: "Finish",
+      // Sized per the Landing comment above: 1 (initial Finish) + 3 ×
+      // 2 (MergeRepair + Finish retry) = 7. Merge repair is unrelated
+      // backward routing to the task lane's — its own composite, own
+      // budget.
+      maxCycles: 7,
+      states: {
+        Finish: {
+          type: "script",
+          file: "finish.ts",
+          retries: 1,
+          on: { merged: "Feedback", merge_failed: "MergeRepair" },
+        },
+        MergeRepair: {
+          type: "agent",
+          outputType: mergeRepairOutput,
+          agent: { model: MODEL },
+          retries: 1,
+          prompt: `You are the Merge Repair agent. The \`failure\` in context says why Finish refused the squash-merge — normally that master moved since the feature branch was cut. ${SLUG_RULE} Repair exactly that case. On any other failure (a red tree you cannot make green, a dirty tree with foreign changes, a missing branch) give up instead of forcing it.
+
+Work on the feature branch — your working directory is already on it:
+
+1. Run \`git merge master\`. Resolve every conflict by hand, keeping both sides' intent — read the spec at docs/specs/<slug>/ first for what this branch was building. When a file was renamed on one side and edited on the other, carry the edit into the renamed path and drop the old path.
+2. Hunt the semantic breaks a clean textual auto-merge hides: for every file both sides touched, check that every import still resolves. An API the other side removed stays removed — port the surviving caller to the replacement instead of resurrecting the removed dependency.
+3. Confirm with \`bun run check\` from the repo root, and fix until it is green.
+4. Commit the merge: keep git's generated message, or extend it naming what you resolved and why.
+
+You have commit authority on the feature branch only — Finish owns the squash to master. Do not touch tasks.json.
+
+Finish with event "repaired" and output { "repaired": true, "summary": "<what you resolved>" } once the merge is committed and \`bun run check\` is green. Finish with event "unrepaired" and output { "repaired": false, "summary": "<why you gave up>" } otherwise.`,
+          on: { repaired: "Finish", unrepaired: DONE },
+        },
+      },
     },
     Feedback: {
       type: "agent",
       outputType: feedbackOutput,
       agent: { model: MODEL },
       retries: 1,
-      prompt: `Write the run retrospective for the ${FEATURE} dev-loop run, in the style of a post-run feedback note.
+      prompt: `Write the run retrospective for this dev-loop run, in the style of a post-run feedback note. ${SLUG_RULE}
 
 Read this run's journal by id, not by date: the input from the previous step carries the runId and the journal path under .darkf/run/<runId>/journal.jsonl (one JSON event per line). If the input carries no runId, fall back to the run directory under .darkf/run/ with the latest mtime. Also run git log -3 --oneline to confirm the merge.
 
-Write darkf/feedback/${RUN_DATE}-${FEATURE}.md with exactly this shape:
+Write darkf/feedback/<date>-<slug>.md — <date> is today's date in YYYY-MM-DD (run \`date +%F\`) and <slug> is the feature slug — with exactly this shape:
 - a "# Run feedback — <title>" heading
 - bullet fields: Date, Engine/workflow (darkf dev-loop), Run (the runId from the journal), Final outcome, Scopes (one line on what shipped)
 - a "## What worked" section — factual bullets only
