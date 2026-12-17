@@ -129,11 +129,7 @@ const context = {
 } as unknown as Plugin.Context;
 
 function openStore(project: string): LiveStoreHandle {
-  return startStore(
-    context,
-    () => project,
-    () => {},
-  );
+  return startStore(context, () => project);
 }
 
 /** Polls until `check` holds. The store's journal watcher fires the refresh
