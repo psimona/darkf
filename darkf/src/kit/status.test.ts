@@ -186,6 +186,8 @@ test("foldJournal on a succeeded run detects begin/end, final event, visits, run
   expect(digest.current).toBeNull();
   expect(digest.visits).toEqual({ S: 1 });
   expect(digest.runtimeMs).toBe(3000 - 1000);
+  // The workflow-start tick anchors a live run's total elapsed.
+  expect(digest.runStartedAt).toBe(1000);
 });
 
 test("foldJournal on a crashed run records the crash kind and attempt", () => {

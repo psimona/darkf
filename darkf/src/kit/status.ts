@@ -61,6 +61,13 @@ export interface JournalDigest {
   /** Dispatches per leaf node id: one per `node-started` (REQ-3). */
   visits: Record<string, number>;
   runtimeMs: number | null;
+  /**
+   * The `workflow-start` tick — the anchor for a live run's total elapsed
+   * ("how long has the run been going", not the current node's dwell).
+   * Absent without a readable `workflow-start`; a live elapsed then falls
+   * back to `runtimeMs`'s journal span.
+   */
+  runStartedAt?: number;
   /** The journal carries a readable `workflow-start` record (REQ-2). */
   hasBegin: boolean;
   /** The journal carries a readable `run-end` outcome (REQ-3). */
@@ -99,6 +106,7 @@ export function foldJournal(journalText: string): JournalDigest {
   };
   if (run.outcome !== null) digest.outcome = run.outcome;
   if (run.current !== null) digest.current = currentDigest(run.current);
+  if (run.startedAt !== undefined) digest.runStartedAt = run.startedAt;
   const last = run.visits.at(-1);
   if (last?.phase === "crashed" && last.crashReason !== undefined) {
     digest.crash = { attempt: last.attempt, reason: last.crashReason };
