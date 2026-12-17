@@ -7,7 +7,7 @@ description: Exercising a workflow's routing and retry logic without a real agen
 Not written yet — a placeholder for a planned advanced guide.
 :::
 
-The [Quickstart](../../start-here/quickstart/)'s `haiku-commit` example
+The `haiku-commit` example in [How a run works](../how-a-run-works/)
 wires a real `agentRunner` (`claudeCodeRunner`) directly into
 `workflow.ts`, so every `bunx darkf run` costs something. Testing a
 workflow's actual logic — does `Check` really route `missing` back to

@@ -1,309 +1,226 @@
 ---
 title: Quickstart
-description: Run a real agent that writes a haiku and commits it, end to end.
+description: Turn the skills you run by hand into a workflow that takes a spec and hands you a branch to review.
 ---
 
-darkf ships a working example — `haiku-commit` — that uses a real agent
-(Claude Code), not a stub. One cheap LLM call, so you see what an actual
-run looks like instead of a canned demo. It's two states: an agent writes
-a haiku into `README.md`, and a script checks it actually landed there
-before committing.
+You already work with a coding agent. For each feature you run the same
+skills, one after the other: plan it, implement it, run the tests, paste
+the failures back, review, update the docs. You are the one who knows
+what comes next.
 
-## How a node works
+darkf takes over that part. You write down the order once, as a workflow,
+and it runs the chain for you. You stay in control of the feature: you
+write the spec and you review the result. This is your first software
+factory.
 
-Every node — agent or script — produces a **handoff**: a small JSON object
-carrying the node's output and, optionally, an event naming what happened.
+At the end of this page you type one command:
 
-An agent gets a prompt describing the job and that schema; if its reply
-doesn't comply, the engine retries before giving up.
+```sh
+darkf run darkf/dev-loop specs/discount.md
+```
 
-A script is plain code — it must already return a compliant handoff,
-since there's no prompt to retry against. Once the handoff validates, the
-engine routes on its event to the next node, or exits if no node matches
-or retries run out.
+and get a reviewed commit on a feature branch. Nothing is merged or
+pushed.
+
+## Before you start
+
+- [Bun](https://bun.sh).
+- Any coding agent, to build the workflow — Claude Code, OpenCode, Codex,
+  Cursor, Gemini CLI. `darkf setup` below installs the skills into every
+  one it finds.
+- One harness darkf can drive during runs: the
+  [Claude Code](https://claude.com/claude-code) or
+  [OpenCode](../../guides/pick-an-agent-runner/) CLI, the two officially
+  supported ones, installed and signed in. Which one is named in the
+  prompt below. A different agent harness is a welcome contribution. See
+  [Contributing](https://github.com/psimona/darkf/blob/master/CONTRIBUTING.md)
+  and
+  [writing your own runner](../../guides/pick-an-agent-runner/#writing-your-own).
+- A git repository with a command that runs your tests.
+
+Agent steps make real model calls, so they cost money.
+
+## 1. Install darkf
+
+```sh
+bun install -g @psimona/darkf
+darkf setup
+```
+
+`setup` gives your coding agent two skills: one that writes darkf
+workflows and one that runs them. You don't write the workflow by hand.
+
+## 2. Write a spec
+
+Take the next feature you actually want done. If nothing is at hand,
+begin with something small like the example below. A few lines are
+enough, as long as they say what done means:
+
+```md
+# Percentage discount
+
+- `total(items, discount_percent=0)` reduces the sum by the percentage.
+  The final total is rounded down to whole cents.
+- A percentage below 0 or above 100 raises `ValueError`.
+- README documents the parameter.
+```
+
+## 3. Ask your agent to build the factory
+
+Open your coding agent in your project and paste this:
+
+```text
+I run the same skills by hand for every feature. Automate that: build me
+a darkf workflow that takes a spec path and hands back a reviewed branch.
+
+Use the darkf-writing-workflows skill. Put it in darkf/dev-loop/, modeled
+on the dev-loop workflow that ships with darkf:
+
+1. cut a feature branch
+2. plan: turn the spec into a task list
+3. for each task: implement, test, fix until green, review
+4. update the docs
+5. commit on the branch and stop — never merge or push
+
+The spec path arrives as the run message. Use Claude Code. Finish with
+`darkf validate` and `darkf render`.
+```
+
+Change the steps to match how you work. If OpenCode is the harness you
+have signed in, say OpenCode in place of Claude Code. If you have no
+skills of your own yet, the agent writes the instructions into each step.
+
+The agent answers with what it found and what it needs to know. Read this
+part closely, because it is where the workflow becomes yours. Expect
+questions such as:
+
+- **What may the agents do?** darkf's Claude Code runner defaults to
+  `bypassPermissions`: agents run commands on your machine without asking.
+  Nobody is there to approve a prompt during a run, so a stricter mode can
+  stop a step halfway. If that is too much trust, run the factory in a
+  container or a virtual machine.
+- **When should it give up?** A task that never turns green must end the
+  run, not loop.
+
+## 4. Check what you got
+
+The workflow is a few files of TypeScript in your repository. Ask for the
+diagram, or print it:
+
+```sh
+darkf validate darkf/dev-loop
+darkf render darkf/dev-loop
+```
+
+Yours should have this shape, with your own skills and commands inside:
 
 ```mermaid
 flowchart LR
-    start-->|"dispatch"| node
-
-    subgraph node["WorkflowNode"]
-        direction LR
-        agent
-        script
-
-        agent --> handoff
-        script --> handoff
-
-        handoff
-
-        handoff --> validate
-        validate -->|"validation fails for agent execution"| agent
-    end
-
-    exit
-    validate -->|"no node exists"| exit
-    validate -->|"agent retries exhausted"| exit
-
-    next
-    validate -->|"next node from on map"| next
+    spec([spec]) --> branch --> plan --> implement
+    implement --> test
+    test -->|red| fix --> test
+    test -->|green| review
+    review -->|changes requested| fix
+    review -->|approved, next task| implement
+    review -->|no tasks left| docs --> commit --> you([you review])
 ```
 
-## The example
+Some steps are **agents** and some are **scripts**. Planning, implementing
+and reviewing take judgment, so agents do them. Running the tests, cutting
+the branch and committing are plain code. An agent saying "the tests pass"
+counts for nothing: a script runs them.
 
-```ts
-// workflow.ts
-import { EXIT, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
-import { claudeCodeRunner } from "@psimona/darkf/src/kit/agents/claude-code.ts";
-import { writeOutput } from "./output-types.ts";
+Check three things before the first run:
 
-export const agentRunner = claudeCodeRunner;
+- the test step runs your real test command
+- the last step commits, and nothing merges or pushes
+- each of your skills sits where you would have run it
 
-export const workflow: WorkflowDef = {
-  initial: "Write",
-  agent: { model: "claude-haiku-5-5" },
-  states: {
-    Write: {
-      type: "agent",
-      outputType: writeOutput,
-      prompt:
-        "Add a haiku about darkf to README.md, wrapped in HTML comments " +
-        "<!-- haiku:start --> and <!-- haiku:end --> on their own lines, " +
-        "so an automated check can find it.",
-      // Unconditional: Check decides what actually happened by reading the
-      // file, not by trusting whatever event the agent reports.
-      next: "Check",
-    },
-    Check: {
-      type: "script",
-      file: "check.ts",
-      on: { committed: EXIT, missing: "Write" },
-    },
-  },
-};
-```
+To change anything, tell your agent what you want.
 
-Every agent leaf must declare an `outputType` — the schema of its
-handoff output. `darkf validate` rejects the workflow without one
-(`missing-output-type`), and a run crashes `invalid-workflow` before the
-first dispatch. The declaration lives in its own file, built from a Zod
-schema with `zodOutputType()`:
+## 5. Run it
 
-```ts
-// output-types.ts
-import { zodOutputType } from "@psimona/darkf/src/kit/validation/zod.ts";
-import { z } from "zod";
-
-// Check judges the README by reading the file from disk, not the handoff
-// output. The declaration stays permissive — the rule guarantees a
-// declaration, not a good one.
-export const writeOutput = zodOutputType(z.unknown());
-```
-
-`check.ts` is plain code — no LLM involved in deciding whether the job is
-actually done:
-
-```ts
-// scripts/check.ts
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import type { DispatchInfo, NodeResult } from "@psimona/darkf/src/core/index.ts";
-
-const START_MARKER = "<!-- haiku:start -->";
-const END_MARKER = "<!-- haiku:end -->";
-
-export default async function check(_handoff: NodeResult, info: DispatchInfo): Promise<NodeResult> {
-  const readmePath = join(info.rootDir, "README.md");
-  const text = existsSync(readmePath) ? readFileSync(readmePath, "utf8") : "";
-  if (!text.includes(START_MARKER) || !text.includes(END_MARKER)) {
-    return { event: "missing" };
-  }
-
-  const add = Bun.spawn(["git", "add", "README.md"], { cwd: info.rootDir });
-  if ((await add.exited) !== 0) throw new Error("git add README.md failed");
-
-  const commit = Bun.spawn(["git", "commit", "-m", "Add haiku to README"], {
-    cwd: info.rootDir,
-  });
-  if ((await commit.exited) !== 0) throw new Error("git commit failed");
-
-  return { event: "committed" };
-}
-```
-
-Render it to see the shape before running anything:
+Commit the workflow and the spec, then start:
 
 ```sh
-bunx darkf render darkf/examples/haiku-commit
+echo ".darkf/" >> .gitignore
+git add .gitignore darkf specs
+git commit -m "Add dev-loop workflow"
+darkf run darkf/dev-loop specs/discount.md
 ```
 
-```
-stateDiagram-v2
-[*] --> Write
-Write : 🤖 Write
-Write --> Check
-Check : ▸ Check
-Check --> [*] : committed
-Check --> Write : missing
-classDef darkfAgent fill:#6d8dfa
-classDef darkfScript fill:#3fae6a
-class Write darkfAgent
-class Check darkfScript
-```
+Commit `package.json` and your lockfile too, if the agent added darkf
+there.
 
-Rendered, that's:
-
-```mermaid
-stateDiagram-v2
-[*] --> Write
-Write : 🤖 Write
-Write --> Check
-Check : ▸ Check
-Check --> [*] : committed
-Check --> Write : missing
-classDef darkfAgent fill:#6d8dfa
-classDef darkfScript fill:#3fae6a
-class Write darkfAgent
-class Check darkfScript
-```
-
-## Run it
-
-This makes one real `claude` call — real cost, typically around $0.10–$0.15
-for a single haiku, not free. Needs the `claude` CLI installed and
-authenticated. Run it from a scratch git repo with a `README.md`, not from
-inside the darkf checkout itself (the agent's working directory follows
-wherever you invoke `darkf` from):
-
-```sh
-mkdir my-project && cd my-project
-git init
-echo "# my-project" > README.md
-git add README.md && git commit -m "initial"
-bunx darkf run darkf/examples/haiku-commit
-```
-
-```
-Write -> event=done
-Check -> event=committed
+```text
+Begin -> event=started
+Plan -> event=planned
+...
+Task > Implement -> event=implemented
+Task > Test -> event=passed
+Task > Review -> event=approved
+...
+Commit -> event=committed
 
 status: succeeded
-output: undefined
-journal: .darkf/run/<runId>/record/journal.jsonl
 ```
 
-`README.md` now has a haiku, committed:
+The step names are the ones your agent chose. In our test, on a very small
+Python project, writing the workflow cost about $0.90 and this run took 75
+seconds and $0.64. A real feature takes longer and costs more.
 
-```
-<!-- haiku:start -->
-Hidden branch of code,
-dark-f weaves through silent logs—
-truth waits in the shade.
-<!-- haiku:end -->
-```
-
-## The journal
-
-Every run writes its journal to
-`.darkf/run/<runId>/record/journal.jsonl` — one line per record, JSON
-per line, and every line a typed record: a `type` from the closed
-`RecordType` registry, a `tick` (time, node path, step, attempt), and a
-flat `body`. This run's, trimmed:
-
-```
-{"type":"workflow-start","tick":{"at":...,"path":[],"step":0,"attempt":0},"body":{"formatVersion":1,"runId":"...","pid":412,"source":{"commit":"...","dirty":false},"shape":{"start":"Write","nodes":[...]}}}
-{"type":"node-started","tick":{"at":...,"path":["Write"],"step":1,"attempt":1},"body":{"runnerKind":"claude-code","model":"claude-haiku-5-5"}}
-{"type":"node-succeeded","tick":{"at":...,"path":["Write"],"step":1,"attempt":1},"body":{"event":"done","agentSessionId":"..."}}
-{"type":"agent-usage","tick":{"at":...,"path":["Write"],"step":1,"attempt":1},"body":{"inputTokens":222581,"outputTokens":1072,"cachedInputTokens":201997,"costUsd":0.13}}
-{"type":"handoff","tick":{"at":...,"path":["Write"],"step":1,"attempt":1},"body":{"file":{"path":"record/handoff/00001-Write.1.json","sha256":"...","bytes":112,"mediaType":"application/json"}}}
-{"type":"node-started","tick":{"at":...,"path":["Check"],"step":2,"attempt":1}}
-{"type":"node-succeeded","tick":{"at":...,"path":["Check"],"step":2,"attempt":1},"body":{"event":"committed"}}
-{"type":"handoff","tick":{"at":...,"path":["Check"],"step":2,"attempt":1},"body":{"file":{"path":"record/handoff/00002-Check.1.json","sha256":"...","bytes":24,"mediaType":"application/json"}}}
-{"type":"run-end","tick":{"at":...,"path":[],"step":0,"attempt":0},"body":{"outcome":"succeeded"}}
-```
-
-Line 1 is the `workflow-start` record: the run's identity and the
-workflow's shape, so the diagram comes from the journal alone — no
-`workflow.ts` needed. `Write`'s `node-started` line carries the model
-the dispatch runs on — the workflow default, since `Write` pins none;
-the script dispatch's `node-started` line carries no `model`. Notice
-`Write`'s terminal record says
-`"event":"done"` — not `"committed"`. That's the agent's self-report,
-and the workflow ignores it (`next`, not `on`); only `Check`'s
-mechanical read of the file decides what happens next. The node's
-output isn't in the journal — it sits in the handoff file the `handoff`
-record names. The last line, `run-end`, answers "did it finish, and
-how." See [Journal](../../concepts/journal/) for the whole registry.
-
-Inspect a finished run directly:
+Now do your part:
 
 ```sh
-bunx darkf report --run <runId>
+git diff main...feature/discount
 ```
 
-```
-run: <runId>
-message: (none)
-span: 19.8s, 2 dispatches
+Merge it if it is right.
 
-dispatches:
-  Write            19.8s  -> done  kind=claude-code
-  Check             0.0s  -> committed
-usage (1 agent attempt): $0.13, 222581 in (201997 cached), 1072 out
+For a long feature, use `darkf start` in place of `darkf run`. It runs in
+the background, and `darkf monitor` shows you where it is. See
+[Run detached and monitor it](../../guides/run-detached-and-monitor/).
 
-diagram:
-stateDiagram-v2
-[*] --> Write
-Write : 🤖 Write
-Write --> Check
-Check : ▸ Check
-Check --> [*] : committed
-Check --> Write : missing
-classDef darkfAgent fill:#6d8dfa
-classDef darkfScript fill:#3fae6a
-class Write darkfAgent
-class Check darkfScript
+## When it stops
+
+A run that cannot continue stops and says where. See what happened:
+
+```sh
+darkf report
 ```
 
-That's the real cost of the run above: one agent attempt, $0.13, mostly
-cached reads. The usage sums the run's `agent-usage` records, and the
-report ends with the workflow's diagram, drawn from the run's journal —
-see [Journal](../../concepts/journal/). See
-[CLI commands](../../reference/cli-commands/) for every
-flag, and [Test your workflow](../../guides/test-your-workflow/) for how to
-exercise this same routing logic without spending anything.
+The work so far stays on the branch. Ask your agent to read the report and
+tell you why the run stopped. The fix is usually in the spec or in the
+workflow. There is no resume command, so what a second run does with
+half-finished work depends on your workflow. Ask your agent before you
+start one.
 
-## See it in an editor
+## Grow it
 
-darkf also ships an experimental OpenCode plugin — a panel inside the
-editor, instead of a second terminal for `darkf monitor`. Chat stays
-visible beside it. A `panel │ full` toggle flips the panel full-screen,
-and a narrow terminal always gets full-screen. Two tabs: `workflows`
-catalogs every workflow definition as an expandable state graph, and
-`runs` shows your runs. Active runs tile side by side, as many as the
-width fits, and each drops out of the grid the moment it finishes. With
-none active, `runs` falls back to a plain list — active runs first, each
-with a spinner, with a search box. Selecting a run shows its live graph,
-task tree, and dwell warnings. `Tab` cycles focus across the tab strip,
-the content, and each tile.
+What you have is a starting point, not a ceiling. The workflow adapts to
+your needs, and every change is the same move as step 3: one sentence to
+your agent. It wrote the workflow, so it knows it — you never edit the
+TypeScript by hand unless you want to.
 
-If you run OpenCode inside a herdr pane, the plugin also reports the run
-status to herdr. The herdr sidebar then shows the same line as the band
-in the panel, with a state beside it: `working` while a run is live,
-`blocked` on a stall, a crash, or a
-workflow error, and `idle` with `darkf: finished` after a clean end. A
-failed exit reports `blocked` too. With two or more live runs, the line
-counts them (`2 darkf runs active`) and the state is `blocked` when any
-of them has a stall, a crash, or an error. Closing OpenCode reports
-`idle`, so the pane no longer shows `working` for a dead session. This
-needs no setup: the plugin finds herdr through its environment, sends
-nothing outside herdr, and a failed report never touches the panel.
+Asks worth making:
 
-<div style="border: 2px dashed var(--sl-color-gray-4); border-radius: 0.5rem; padding: 3rem 1.5rem; text-align: center; color: var(--sl-color-gray-3); margin: 1.5rem 0;">
-  Screenshot coming soon — OpenCode plugin overlay
-</div>
+- A result disappoints you? Fix the workflow, not only the code: sharpen
+  the instructions of the step that caused it, or put your own skill in.
+- "Add a final review node that checks the finished feature against the
+  spec before anything is committed."
+- "Make planning more sophisticated: requirements with priorities, one
+  task per independently testable behavior, a second agent that checks
+  the plan before work starts."
+- Hand over more as trust grows: let it merge small features itself and
+  stop for you only on the risky ones.
 
-It's part of this repo (`darkf-opencode-plugin`), not yet published or
-documented as its own install step.
+Each of these is a one-sentence change and a `darkf validate` away from
+the next run. You stay in control of the feature — the spec and the
+review. The factory does the rest, and the factory is yours to change.
 
-Next, read [Node types](../../concepts/node-types/), then write your own in
-[Write your first workflow](../../guides/write-your-first-workflow/).
+## Next
+
+- [How a run works](../../guides/how-a-run-works/): handoffs, the journal
+  and the report, on a two-step example.
+- [Test your workflow](../../guides/test-your-workflow/) without paying for
+  agent calls.

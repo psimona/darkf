@@ -68,7 +68,8 @@ export default defineConfig({
 				{
 					label: 'Guides',
 					items: [
-						{ label: 'Write your first workflow', slug: 'guides/write-your-first-workflow' },
+							{ label: 'How a run works', slug: 'guides/how-a-run-works' },
+					{ label: 'Write your first workflow', slug: 'guides/write-your-first-workflow' },
 						{ label: 'Pick an agent runner', slug: 'guides/pick-an-agent-runner' },
 						{ label: 'Run detached and monitor it', slug: 'guides/run-detached-and-monitor' },
 						{ label: 'Render a workflow to mermaid', slug: 'guides/render-to-mermaid' },

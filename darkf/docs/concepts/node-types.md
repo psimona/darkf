@@ -200,7 +200,7 @@ The engine doesn't know or care which kind produced a result. Routing
 (`on`/`next`), retries, `validate`, and journaling all treat an agent's
 result and a script's result identically.
 
-The quickstart's `haiku-readme` example leans on this directly: `Plan`
+The `haiku-readme` example leans on this directly: `Plan`
 and `Review` are `agent` states, `Write` and `Test` are `script`
 states, and all four sit in the same graph, routed and journaled
 exactly the same way. Swap `claudeCodeRunner` for a plain stub object

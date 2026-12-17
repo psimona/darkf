@@ -15,6 +15,7 @@ darkf runs automation as a workflow: a typed TypeScript state graph describing s
 - [Journal](https://psimona.github.io/darkf/concepts/journal/)
 
 ## Guides
+- [How a run works](https://psimona.github.io/darkf/guides/how-a-run-works/)
 - [Write your first workflow](https://psimona.github.io/darkf/guides/write-your-first-workflow/)
 - [Pick an agent runner](https://psimona.github.io/darkf/guides/pick-an-agent-runner/)
 - [Run detached and monitor it](https://psimona.github.io/darkf/guides/run-detached-and-monitor/)

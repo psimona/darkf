@@ -193,7 +193,7 @@ in core or engine is specific to either shipped adapter.
 
 For demos and tests, skip a real harness entirely — a plain object
 satisfying `AgentRunner` is enough, as the `haiku-readme` example's stub
-runner shows (see [Quickstart](../../start-here/quickstart/)). Its states still
+runner shows (see [How a run works](../how-a-run-works/)). Its states still
 need a `model` value, such as `agent: { model: "stub" }`, and an
 `outputType` on every agent state — validateWorkflow doesn't care that
 the runner is a stub.

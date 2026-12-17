@@ -3,7 +3,7 @@ title: Plan with a task queue
 description: A durable Next/Work/Record loop, watched by hand, then by a supervisor.
 ---
 
-The quickstart's `haiku-commit` is two states that run once each. Most real
+[How a run works](../how-a-run-works/)'s `haiku-commit` is two states that run once each. Most real
 work isn't that — it's a list of things to do, worked one at a time until
 the list is empty. This guide builds that shape as its own example,
 `task-queue`, then watches a real run of it two ways: by hand with the CLI,
@@ -143,7 +143,7 @@ export default function record(_handoff: NodeResult, info: DispatchInfo): NodeRe
 ```
 
 `Work`'s own result is never consulted to decide whether the item is
-done — same rule as the quickstart's `check.ts`. Only `Record`'s read of
+done — same rule as `haiku-commit`'s `check.ts`. Only `Record`'s read of
 `tasks.json` does. Nothing here bounds the loop with `maxCycles`: a
 finite, file-backed queue already terminates on its own once every item is
 `"done"`. A loop with no such ground truth (two agents going back and
@@ -191,7 +191,7 @@ class Next,Record darkfScript
 
 ## Run it
 
-Same deal as the quickstart: a real agent dispatch per item, real cost.
+Same deal as `haiku-commit`: a real agent dispatch per item, real cost.
 Seed a queue with two items in a scratch git repo first:
 
 ```sh

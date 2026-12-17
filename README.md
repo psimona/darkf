@@ -55,13 +55,19 @@ Full install options — including the sibling-checkout dev setup — in the
 
 ## Quickstart
 
-Run the `haiku-commit` example end to end — one real LLM call, a rendered
-mermaid graph, a finished run:
+Turn the skills you run by hand into a workflow that takes a spec and
+hands you a branch to review:
 
 - [Quickstart](https://psimona.github.io/darkf/start-here/quickstart/)
 - [Concepts](https://psimona.github.io/darkf/concepts/node-types/)
 - [Guides](https://psimona.github.io/darkf/guides/write-your-first-workflow/)
 - [CLI reference](https://psimona.github.io/darkf/reference/cli-commands/)
+
+## Contributing
+
+Issues first, philosophy-aligned changes, agent-authored PRs welcome.
+Harness adapters are the current want. See
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Development
 

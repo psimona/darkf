@@ -11,6 +11,38 @@ A darkf workflow is a TypeScript module. It exports a state graph. `agent` state
 
 Shipped workflows live in `workflows/` inside the darkf package. Find the package: `readlink -f "$(which darkf)"`. Treat them as examples. Check any example against the bounded-loops rule before you copy its shape.
 
+## Agent or script
+
+Per state, one question: judgment or mechanics?
+
+- **Judgment** — reading prose and deciding what to do, writing code, reviewing, distilling a spec into tasks, repairing a failure → `agent`. Every agent state is a full LLM dispatch — real money, real minutes — and it runs with its own context: the agent has not seen what any other node saw.
+- **Mechanics** — running a command and checking its exit code, reading or writing a file, git operations, picking the next task from a list → `script`. Fast, free, deterministic.
+
+Two rules follow:
+
+- An agent's claim about a mechanical fact counts for nothing. "The tests pass" is an event routed from the script that actually ran them. Never let the agent that did the work also certify it — pair a judging agent with a script that performs the write (Review approves, MarkDone updates the task list).
+- If a state needs both judgment and a write, split it into two states rather than letting one agent edit files based on its own verdict.
+- LLM nodes share information through files, never through assumed memory. One agent cannot see another's session, and the handoff carries only the previous node's result — so anything a later agent needs (a task list, a review checklist, the feature name) is persisted to a run-scoped file right after it is produced, and the consuming prompt names that path to read back. The writing half is a script (it gets `info.runId` for the path); see "Keep prompts feature-agnostic" below for the full pattern.
+
+## Automating a project's own process
+
+When asked to automate how someone already works, read the project before you write: the test command, the base branch, where specs live, the docs that change with a feature, and the skills and conventions in use. Report what you found and ask about the rest.
+
+- A skill the user runs by hand becomes an agent state. Name the skill in the prompt instead of copying its text.
+- A command with a pass or fail result becomes a script state.
+- Settle what agents may do. `claudeCodeRunner` defaults to `permissionMode: "bypassPermissions"`, so say so and let the user choose.
+
+Use the project's own entry points, never invented ones:
+
+- The quality gate is whatever the project already treats as "green": `./gradlew check`, `bun run check`, `make`, `npm test`, `cargo test`, `tox`. Find it where the project declares it — CI config, `package.json` scripts, `Makefile`, README/CONTRIBUTING. Confirm it passes on the base branch before the run starts.
+- Formatting and linting are the project's too: run its formatter on the files an implement step touched before the step finishes (`bunx biome check --write <files>`, `gofmt -w`, `ktlint -F`). A formatting failure wastes a whole test-and-fix round.
+- Keep the commands inside the script states' code, not in the workflow graph — adapting the workflow to another project is then an edit to one script, not to the graph.
+- In a monorepo, prefer the gate for the packages a task touched over the full-repo gate on every fix round; a whole-repo build can dwarf the work it guards.
+
+## Per-run input
+
+Take what changes per run, such as the spec path, from the run message, so the user never edits the workflow. `darkf run <ref> "specs/x.md"` delivers it to the first state as `handoff.output.message`. The handoff reaches one state only: the first script must persist the value to a file at a fixed path that later prompts name.
+
 ## Bounded loops: the critical rule
 
 Every state that can route backward must live inside ONE composite. `maxCycles` counts leaf dispatches per continuous pass. It resets when execution re-enters the composite. A composite `Fix{Implement,Verify}` with `Review` outside it has no cycle cap. `changes_requested → Implement` re-enters `Fix` and clears the counter. Put Implement, Verify, and Review inside one composite.
@@ -22,8 +54,8 @@ Every state that can route backward must live inside ONE composite. `maxCycles` 
 ## Skeleton
 
 ```ts
-import { DONE, type AgentRunner, type WorkflowDef } from "/abs/path/to/darkf/src/core/index.ts";
-import { claudeCodeRunner } from "/abs/path/to/darkf/src/kit/agents/claude-code.ts";
+import { DONE, type AgentRunner, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
+import { claudeCodeRunner } from "@psimona/darkf/src/kit/agents/claude-code.ts";
 import { implementOutputType, reviewOutputType } from "./output-types.ts";
 
 export const agentRunner: AgentRunner = claudeCodeRunner;
@@ -62,7 +94,7 @@ export const workflow: WorkflowDef = {
 
 ## Imports
 
-Workflows outside the darkf package use absolute paths into the package, as in the skeleton. A target repo with `@psimona/darkf` as a dependency can import the package name instead: `@psimona/darkf/src/core/index.ts`. Other bare imports do not resolve through node_modules from other directories.
+Import by package name, `@psimona/darkf/src/core/index.ts`, so the workflow runs on every machine. In a project with a `package.json`, add `@psimona/darkf` as a dev dependency. Where there is no `node_modules`, Bun fetches the package on first load. Once a `node_modules` directory exists, the import fails without that dependency. Absolute paths into an installed package suit only a throwaway on one machine.
 
 ## Runners and the handoff contract
 
