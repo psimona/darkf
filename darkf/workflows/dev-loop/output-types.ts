@@ -41,3 +41,11 @@ export const fixOutput = zodOutputType(z.unknown());
 export const reviewOutput = zodOutputType(z.unknown());
 export const documentOutput = zodOutputType(z.unknown());
 export const feedbackOutput = zodOutputType(z.unknown());
+
+// MergeRepair routes on its event, but its output fields carry the verdict
+// the human reads when it gives up — so unlike the permissive leaves above,
+// this one narrows the shape: a missing "repaired" flag costs an in-session
+// nudge instead of a silent lane swap.
+export const mergeRepairOutput = zodOutputType(
+  z.object({ repaired: z.boolean(), summary: z.string() }),
+);
