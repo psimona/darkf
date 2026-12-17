@@ -90,18 +90,28 @@ export function planStage(taskView: TaskListView | undefined): string | undefine
 
 export function formatDuration(ms: number): string {
   const total = Math.max(0, Math.round(ms / 1000));
-  if (total < 60) return `${total}s`;
-  const minutes = Math.floor(total / 60);
-  const seconds = total % 60;
-  if (minutes < 60) return seconds === 0 ? `${minutes}m` : `${minutes}m ${seconds}s`;
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`;
+  // The full unit list, trimmed to the span the duration actually has: zero
+  // units drop at both ends (`1h 0m 0s` shortens to `1h`, `60s` to `1m`)
+  // and stay when a unit follows them (`1h 0m 30s` keeps its `0m`).
+  const parts = [
+    `${Math.floor(total / 3600)}h`,
+    `${Math.floor((total % 3600) / 60)}m`,
+    `${total % 60}s`,
+  ];
+  const isZero = (part: string) => part.startsWith("0");
+  while (parts.length > 1 && isZero(parts[0]!)) parts.shift();
+  while (parts.length > 1 && isZero(parts.at(-1)!)) parts.pop();
+  return parts.join("");
 }
 
+/** The run's elapsed, in words. A live run counts from the `workflow-start`
+ *  tick — the run's total, never the current node's dwell time (a node that
+ *  sits for seconds after a long run reads as stuck otherwise). An ended or
+ *  node-less run shows the journal's own span, which is frozen and exact.
+ *  Without either anchor — no `workflow-start`, no records — no elapsed. */
 export function elapsedFor(view: PlanView, now: number = Date.now()): string | undefined {
-  const startedAt = view.current?.startedAt;
-  if (startedAt !== undefined) return formatDuration(now - startedAt);
+  if (view.current !== null && view.current.state !== EXIT && view.runStartedAt !== undefined)
+    return formatDuration(now - view.runStartedAt);
   if (view.runtimeMs !== null && view.runtimeMs !== undefined)
     return formatDuration(view.runtimeMs);
   return undefined;

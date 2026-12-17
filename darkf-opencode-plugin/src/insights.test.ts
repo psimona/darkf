@@ -5,6 +5,7 @@ import {
   compactInsight,
   currentActivityLabel,
   currentNodeLabel,
+  elapsedFor,
   formatDuration,
   hasProblem,
   planStage,
@@ -36,6 +37,8 @@ function view(overrides: Partial<PlanView> = {}): PlanView {
     current: { state: "Implement", phase: "running", startedAt: 1000, agentStepCount: 7 },
     crash: undefined,
     stall: null,
+    // The run's start: elapsedFor counts a live run's total from here.
+    runStartedAt: 1000,
     ...overrides,
   } as unknown as PlanView;
 }
@@ -60,8 +63,10 @@ function validTasks(): TaskListView {
 describe("insights", () => {
   test("formatDuration shows seconds, minutes, and hours compactly", () => {
     expect(formatDuration(5_000)).toBe("5s");
-    expect(formatDuration(65_000)).toBe("1m 5s");
+    expect(formatDuration(65_000)).toBe("1m5s");
     expect(formatDuration(3_600_000)).toBe("1h");
+    expect(formatDuration(3_630_000)).toBe("1h0m30s");
+    expect(formatDuration(3_723_000)).toBe("1h2m3s");
   });
 
   test("statusLabel covers running, finished, stalled, crashed, and error", () => {
@@ -114,6 +119,26 @@ describe("insights", () => {
 
   test("compactInsight joins status, node, progress, and elapsed", () => {
     expect(compactInsight(view(), validTasks(), 6000)).toBe("running · Implement · 1/4 · 5s");
+  });
+
+  test("elapsedFor shows the run's total, never the current node's dwell", () => {
+    // A live run counts from the workflow-start tick — the node's own
+    // startedAt is deliberately different here and would read 2s if used.
+    expect(
+      elapsedFor(
+        view({
+          runStartedAt: 1000,
+          current: { state: "Implement", phase: "running", startedAt: 4000 },
+        }),
+        6000,
+      ),
+    ).toBe("5s");
+    // Without the workflow-start tick, the journal span covers it.
+    expect(elapsedFor(view({ runtimeMs: 65_000, runStartedAt: undefined }), 6000)).toBe("1m5s");
+    // An ended run freezes at the journal's span.
+    expect(elapsedFor(view({ current: null, runtimeMs: 3_723_000 }), 6000)).toBe("1h2m3s");
+    // No anchor at all — no elapsed.
+    expect(elapsedFor(view({ current: null }))).toBeUndefined();
   });
 
   test("hasProblem names exactly the three problem facts", () => {

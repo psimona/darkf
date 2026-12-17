@@ -19,6 +19,11 @@ import { supervisorViewFor } from "./supervisor.ts";
 
 const POLL_MS = 1000;
 
+/** The spinner's pace, independent of the poll: one glyph per `SPIN_MS`
+ *  step, full loop in 5s. Data refresh stays on `POLL_MS` — animation
+ *  speed must not buy double journal parsing (see `spinTick`). */
+const SPIN_MS = 500;
+
 // Cached by `workflowDir` for the plugin's lifetime — workflow modules don't
 // change at runtime, and re-importing on every poll tick would be wasted
 // work. `null` means "tried once, failed" (missing file, bad module shape,
@@ -61,9 +66,15 @@ export interface LiveStore {
   pickerCandidates: () => PickerEntry[];
   bindingFor: (runId: string) => RunBinding | undefined;
   /** Monotonic poll counter: +1 once per `POLL_MS` interval tick, nothing
-   *  else. The runs tab derives its spinner frame from it (r14) — the frame
-   *  advances exactly when this loop ticks, so no second timer exists. */
+   *  else. Data surfaces (the herdr reporter, the tile grid's membership)
+   *  read this to move at the poll's pace. */
   tick: () => number;
+  /** Monotonic spinner counter: +1 once per `SPIN_MS` interval tick, on its
+   *  own timer — deliberately not `tick`. The poll does real work (journal
+   *  re-parses, registry scans), so coupling the animation to it would buy
+   *  smoothness with doubled parsing (r14's one-timer design); the glyph
+   *  advances on this cheap clock instead, while the poll stays at 1s. */
+  spinTick: () => number;
 }
 
 export interface LiveStoreHandle {
@@ -82,10 +93,14 @@ export function startStore(context: Plugin.Context, directory: () => string): Li
   const [views, setViews] = createSignal<ReadonlyMap<string, PlanView>>(new Map());
   const [taskViews, setTaskViews] = createSignal<ReadonlyMap<string, TaskListView>>(new Map());
   const [picker, setPicker] = createSignal<PickerEntry[]>([]);
-  // The spinner's clock (r14): incremented only by the interval below, so
-  // watcher-triggered `refresh()` calls can't spin the glyph faster than
-  // one frame per second.
+  // The poll's clock: the counter data surfaces read to move at the poll's
+  // pace. `refresh()` also runs from the file watchers — but the counter
+  // moves only on the interval, so watcher events don't double-fire them.
   const [tick, setTick] = createSignal(0);
+  // The spinner's clock (r14, superseded): its own fast interval, so the
+  // glyph steps every `SPIN_MS` without dragging the poll's parse work
+  // along, and watcher-triggered `refresh()` calls can't spin it at all.
+  const [spinTick, setSpinTick] = createSignal(0);
   const watchers = new Map<string, FSWatcher>();
   const taskWatchers = new Map<string, FSWatcher>();
   // Past runs' journals never change, and there can be far more of them
@@ -210,12 +225,15 @@ export function startStore(context: Plugin.Context, directory: () => string): Li
   }
 
   void refresh();
-  const interval = setInterval(() => {
+  const pollInterval = setInterval(() => {
     setTick((t) => t + 1);
     void refresh();
   }, POLL_MS);
+  // The animation timer owns no data work — a signal bump and nothing else.
+  const spinInterval = setInterval(() => setSpinTick((t) => t + 1), SPIN_MS);
   const dispose = (): void => {
-    clearInterval(interval);
+    clearInterval(pollInterval);
+    clearInterval(spinInterval);
     for (const watcher of watchers.values()) watcher.close();
     watchers.clear();
     for (const watcher of taskWatchers.values()) watcher.close();
@@ -223,7 +241,7 @@ export function startStore(context: Plugin.Context, directory: () => string): Li
   };
 
   return {
-    store: { views, taskViews, pickerCandidates: picker, bindingFor, tick },
+    store: { views, taskViews, pickerCandidates: picker, bindingFor, tick, spinTick },
     dispose,
   };
 }

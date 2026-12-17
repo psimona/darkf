@@ -23,13 +23,15 @@ function views(...vs: PlanView[]): ReadonlyMap<string, PlanView> {
 
 describe("herdrReport — live runs", () => {
   test("one live run reports that run's line as working (REQ-1, REQ-2)", () => {
+    // The line shows the run's total (`runtimeMs` — deterministic), never
+    // the current node's dwell.
     const report = herdrReport(
-      views(view({ state: "impl", phase: "verify", startedAt: Date.now() - 5_000 })),
+      views(view({ state: "impl", phase: "verify" }, { runtimeMs: 65_000 })),
       ["r"],
       [],
     );
     expect(report?.state).toBe("working");
-    expect(report?.text).toMatch(/^darkf: impl \(verify, \d+s\)$/);
+    expect(report?.text).toMatch(/^darkf: impl \(verify, 1m5s\)$/);
   });
 
   test("a stall maps the live run to blocked (REQ-2)", () => {

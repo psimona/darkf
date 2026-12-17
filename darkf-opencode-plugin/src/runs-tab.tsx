@@ -90,9 +90,9 @@ export function clampIndex(index: number, length: number): number {
  *  stay put while the list scrolls, so the component owns its scroll region
  *  rather than living inside the tab-container's shared one (the `workflows`
  *  tab keeps that one). Active rows carry the ordering too (r8):
- *  `pickerOrder` puts them on top of the list. Reading the store's `tick`
- *  here is what animates the rows — each 1s poll advances the counter, and
- *  the active-row glyphs move. Clicking a row reports it through `onSelect`;
+ *  `pickerOrder` puts them on top of the list. Reading the store's
+ *  `spinTick` here is what animates the rows — each 500ms step advances
+ *  the counter, and the active-row glyphs move. Clicking a row reports it through `onSelect`;
  *  the caller — the container-held selection in `run-detail.tsx` — decides
  *  what that shows (r6). `contentFocused` — the panel container's region
  *  focus (decision 6) — is what now drives the input's native focus instead
@@ -199,7 +199,7 @@ export function RunsTab(props: {
                   <box flexDirection="row">
                     <text attributes={active() ? DIM_INVERSE : DIM} wrapMode="none">
                       {rowGutter(active())}
-                      {candidate.active ? spinnerFrame(props.store.tick()) : "○"}
+                      {candidate.active ? spinnerFrame(props.store.spinTick()) : "○"}
                     </text>
                     <text attributes={active() ? INVERSE : undefined} wrapMode="none">
                       {" "}

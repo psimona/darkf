@@ -35,6 +35,7 @@ function storeWith(picker: PickerEntry[]): LiveStore {
     pickerCandidates: () => picker,
     bindingFor: () => undefined,
     tick: () => 0,
+    spinTick: () => 0,
   };
 }
 

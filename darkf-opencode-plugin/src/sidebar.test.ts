@@ -21,6 +21,7 @@ function storeWith(views: PlanView[], picker: PickerEntry[], bindings: RunBindin
     pickerCandidates: () => picker,
     bindingFor: (runId: string) => bindingMap.get(runId),
     tick: () => 0,
+    spinTick: () => 0,
   };
 }
 

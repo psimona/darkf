@@ -18,7 +18,10 @@ function storeWith(
     taskViews: () => taskMap,
     pickerCandidates: () => picker,
     bindingFor: () => undefined,
-    tick: () => 0,
+    // Nonzero on purpose: a band glyph of `SPINNER_FRAMES[0]` then proves
+    // the band spins on `spinTick`, not on the poll counter.
+    tick: () => 7,
+    spinTick: () => 0,
   };
 }
 
@@ -80,7 +83,7 @@ describe("bandStatus", () => {
     const s = storeWith(
       [
         view("done-1", { state: EXIT, phase: "done" }),
-        view("live-1", { state: "impl", phase: "running", startedAt: Date.now() - 5000 }),
+        view("live-1", { state: "impl", phase: "running" }, { runStartedAt: Date.now() - 5_000 }),
       ],
       [picker("done-1", false), picker("live-1", true)],
     );
@@ -91,7 +94,7 @@ describe("bandStatus", () => {
 
   test("a live run spins: the glyph is the tick's spinner frame, one cell wide", () => {
     const s = storeWith(
-      [view("live-1", { state: "impl", phase: "running", startedAt: Date.now() - 5000 })],
+      [view("live-1", { state: "impl", phase: "running" }, { runStartedAt: Date.now() - 5_000 })],
       [picker("live-1", true)],
     );
     const status = bandStatus(s);
@@ -100,9 +103,9 @@ describe("bandStatus", () => {
     expect(status?.tone).toBe("accent");
   });
 
-  test("a live run runs timer, plan counts, plan title, then the workflow node", () => {
+  test("a live run runs run timer, plan counts, plan title, then the workflow node", () => {
     const s = storeWith(
-      [view("live-1", { state: "verify", phase: "running", startedAt: Date.now() - 5000 })],
+      [view("live-1", { state: "verify", phase: "running" }, { runStartedAt: Date.now() - 5_000 })],
       [picker("live-1", true)],
       [liveTasks("live-1", { id: "T-2", title: "wire the band", status: "in-progress" }, 3, 9)],
     );
@@ -111,7 +114,7 @@ describe("bandStatus", () => {
 
   test("the plan speaks only while a task is in-progress — untouched plans contribute nothing", () => {
     const s = storeWith(
-      [view("live-1", { state: "verify", phase: "running", startedAt: Date.now() - 5000 })],
+      [view("live-1", { state: "verify", phase: "running" }, { runStartedAt: Date.now() - 5_000 })],
       [picker("live-1", true)],
       [liveTasks("live-1", null)],
     );
@@ -120,7 +123,7 @@ describe("bandStatus", () => {
 
   test("without a valid task list the fields keep the timer and the node", () => {
     const s = storeWith(
-      [view("live-1", { state: "impl", phase: "running", startedAt: Date.now() - 5000 })],
+      [view("live-1", { state: "impl", phase: "running" }, { runStartedAt: Date.now() - 5_000 })],
       [picker("live-1", true)],
       [{ runId: "live-1", state: "absent" }],
     );
@@ -231,11 +234,11 @@ describe("runLine", () => {
   });
 
   test("running state maps to working with the elapsed line", () => {
-    const line = runLine(
-      viewWith({ state: "impl", phase: "verify", startedAt: Date.now() - 5_000 }),
-    );
+    // The line shows the run's total (`runtimeMs` — deterministic), never
+    // the current node's dwell.
+    const line = runLine(viewWith({ state: "impl", phase: "verify" }, { runtimeMs: 65_000 }));
     expect(line.signal).toBe("working");
-    expect(line.text).toMatch(/^darkf: impl \(verify, \d+s\)$/);
+    expect(line.text).toMatch(/^darkf: impl \(verify, 1m5s\)$/);
   });
 
   test("no journal yet maps to working with the starting line", () => {

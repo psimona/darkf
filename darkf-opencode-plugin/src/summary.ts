@@ -1,6 +1,6 @@
 import { EXIT } from "@psimona/darkf/src/core/index.ts";
 import type { PlanView } from "./digest.ts";
-import { planStage, statusGlyph, statusLabel, statusTone } from "./insights.ts";
+import { elapsedFor, planStage, statusGlyph, statusLabel, statusTone } from "./insights.ts";
 import { spinnerFrame } from "./spinner.ts";
 import type { LiveStore } from "./store.ts";
 
@@ -20,8 +20,8 @@ import type { LiveStore } from "./store.ts";
 export interface BandStatus {
   /** One fixed-width glyph cell: the insights.ts status mark, with the live
    *  `●` swapped for the animated spinner frame — the band is the one
-   *  surface that animates, and it animates off the store's own poll tick,
-   *  so no second timer exists. */
+   *  surface that animates, and it animates off the store's own spinner
+   *  clock (`spinTick`, 500ms steps) — data still moves at the poll's pace. */
   glyph: string;
   /** The color fact for glyph (insights.ts's shared tone). */
   tone: ReturnType<typeof statusTone>;
@@ -43,7 +43,7 @@ export function bandStatus(store: LiveStore): BandStatus | undefined {
 
   if (activeIds.length > 1) {
     return {
-      glyph: spinnerFrame(store.tick()),
+      glyph: spinnerFrame(store.spinTick()),
       tone: "accent",
       fields: [`${activeIds.length} runs`],
     };
@@ -57,7 +57,7 @@ export function bandStatus(store: LiveStore): BandStatus | undefined {
   // animates. Problems ride the same mapping — `✗` in the error tone —
   // whether the run is stuck, broken, or crashed.
   const glyph = statusGlyph(view);
-  const animated = glyph === "●" ? spinnerFrame(store.tick()) : glyph;
+  const animated = glyph === "●" ? spinnerFrame(store.spinTick()) : glyph;
   if (glyph !== "●") {
     const state = statusLabel(view);
     const details = problemDetails(view);
@@ -68,22 +68,21 @@ export function bandStatus(store: LiveStore): BandStatus | undefined {
     };
   }
 
-  // Live and healthy. Display order: running timer, plan step counts, plan
-  // step title, workflow node last — the plan is what the run is executing,
-  // the node is the mechanism underneath it. The plan speaks only while a
-  // task is in-progress (`planStage` is undefined otherwise), and the
-  // counts ride the same gate: a written-but-untouched plan contributes
-  // nothing. The `!` is sound: `●` is exactly the glyph for a run with an
-  // open node.
-  const { state, startedAt } = view.current!;
+  // Live and healthy. Display order: run timer (the run's total, never the
+  // current node's dwell — elapsedFor's rule), plan step counts, plan step
+  // title, workflow node last — the plan is what the run is executing, the
+  // node is the mechanism underneath it. The plan speaks only while a task
+  // is in-progress (`planStage` is undefined otherwise), and the counts
+  // ride the same gate: a written-but-untouched plan contributes nothing.
+  // The `!` is sound: `●` is exactly the glyph for a run with an open node.
+  const { state } = view.current!;
   const taskView = store.taskViews().get(runId);
   const stage = planStage(taskView);
   const progress =
     stage !== undefined && taskView?.state === "valid"
       ? `${taskView.done}/${taskView.total}`
       : undefined;
-  const elapsed =
-    startedAt !== undefined ? `${Math.round((Date.now() - startedAt) / 1000)}s` : undefined;
+  const elapsed = elapsedFor(view);
   const fields = [elapsed, progress, stage, state].filter(
     (field): field is string => field !== undefined,
   );
@@ -130,8 +129,10 @@ export function runLine(view: PlanView): RunLine {
   }
   if (view.current === null) return { signal: "working", text: "darkf: starting…" };
   if (view.current.state === EXIT) return { signal: "working", text: "darkf: finished" };
-  const { state, phase, startedAt } = view.current;
-  const elapsed =
-    startedAt !== undefined ? `, ${Math.round((Date.now() - startedAt) / 1000)}s` : "";
-  return { signal: "working", text: `darkf: ${state} (${phase}${elapsed})` };
+  const { state, phase } = view.current;
+  const elapsed = elapsedFor(view);
+  return {
+    signal: "working",
+    text: `darkf: ${state} (${phase}${elapsed !== undefined ? `, ${elapsed}` : ""})`,
+  };
 }

@@ -54,6 +54,10 @@ export interface PlanView {
   hasEnd: boolean;
   /** Last-record minus first-record time from the journal, when present. */
   runtimeMs: number | null;
+  /** The `workflow-start` tick — a live run's elapsed counts from here (the
+   *  run's total, not the current node's dwell). Absent without the record;
+   *  the journal span (`runtimeMs`) covers that case. */
+  runStartedAt?: number;
 }
 
 function activeIds(
@@ -139,6 +143,7 @@ export function buildPlanView(
     hasBegin: digest.hasBegin,
     hasEnd: digest.hasEnd,
     runtimeMs: digest.runtimeMs,
+    runStartedAt: digest.runStartedAt,
   });
 
   if (workflow === undefined) return noGraph(undefined);
@@ -164,6 +169,7 @@ export function buildPlanView(
     hasBegin: digest.hasBegin,
     hasEnd: digest.hasEnd,
     runtimeMs: digest.runtimeMs,
+    runStartedAt: digest.runStartedAt,
   };
 }
 

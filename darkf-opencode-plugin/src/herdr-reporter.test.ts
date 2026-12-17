@@ -103,8 +103,8 @@ function metas(lines: string[]): MetaReport[] {
 }
 
 // A minimal `PlanView`, only the fields the rule reads — same cast style as
-// herdr-report.test.ts. `startedAt` stays unset so the band line carries no
-// elapsed seconds and tick comparisons stay deterministic.
+// herdr-report.test.ts. `runStartedAt` and `runtimeMs` stay unset so the
+// band line carries no elapsed and tick comparisons stay deterministic.
 function view(current: PlanView["current"], extra: Partial<PlanView> = {}, runId = "r"): PlanView {
   return {
     runId,
@@ -130,6 +130,7 @@ function harness() {
     pickerCandidates: () => picker,
     bindingFor: () => undefined,
     tick: () => ticks,
+    spinTick: () => 0,
   };
   return {
     store,
