@@ -142,9 +142,32 @@ describe("buildPlanView", () => {
     // was).
     expect(view.current).toBeNull();
     expect(view.crash).toBeUndefined();
+    expect(view.endOutcome).toBe("succeeded");
     for (const node of view.root) {
       expect(node.active).toBe(false);
     }
+  });
+
+  test("a failed exit carries endOutcome even with no crash and no workflowError (REQ-9)", () => {
+    // The run the engine routed to FAILED: every leaf closed clean, but the
+    // `run-end` outcome is `failed`. This is the only journal fact that
+    // distinguishes it from a success (REQ-9's failed-exit half).
+    const text = journalText([
+      start(1000),
+      opened("Review", [], 1900),
+      nodeOk("Review", [], 2000, "gave_up"),
+      runEnd("failed", 3000),
+    ]);
+    const view = buildPlanView(R, WORKFLOW, text);
+    expect(view.endOutcome).toBe("failed");
+    expect(view.crash).toBeUndefined();
+    expect(view.workflowError).toBeUndefined();
+    expect(view.current).toBeNull();
+
+    // The no-graph degradation builds the darkf-only fields from the same
+    // digest, so the outcome threads through there too.
+    const withoutGraph = buildPlanView(R, undefined, text);
+    expect(withoutGraph.endOutcome).toBe("failed");
   });
 
   test("crashed run: the crash digest surfaces with the reason kind; the closed visit highlights nothing", () => {

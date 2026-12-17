@@ -16,7 +16,7 @@ export interface JournalDigest {
   /**
    * The dispatch that is open right now — where the run is (REQ-8). `null`
    * when no dispatch is open: a finished or dead run is nowhere, and how it
-   * ended lives in `hasEnd`, `crash` and `finalResult`.
+   * ended lives in `outcome`, `crash` and `finalResult`.
    */
   current: {
     /** The open dispatch's leaf node id. */
@@ -66,6 +66,14 @@ export interface JournalDigest {
   /** The journal carries a readable `run-end` outcome (REQ-3). */
   hasEnd: boolean;
   /**
+   * How that `run-end` record graded the run (REQ-3, D-24): `succeeded`,
+   * `failed` or `crashed`. Absent when the journal carries no readable
+   * `run-end` — `hasEnd` is its boolean shadow. A failed exit carries no
+   * crash record and no workflow error, so this outcome is the one fact
+   * that proves it.
+   */
+  outcome?: "succeeded" | "failed" | "crashed";
+  /**
    * The routing event of the visit the run ended on, as the `NodeResult`
    * the journal still holds — the event is the only result fact a journal
    * line carries; the output sits in the handoff file it names (D-2).
@@ -89,6 +97,7 @@ export function foldJournal(journalText: string): JournalDigest {
     hasBegin: run.startedAt !== undefined,
     hasEnd: run.outcome !== null,
   };
+  if (run.outcome !== null) digest.outcome = run.outcome;
   if (run.current !== null) digest.current = currentDigest(run.current);
   const last = run.visits.at(-1);
   if (last?.phase === "crashed" && last.crashReason !== undefined) {

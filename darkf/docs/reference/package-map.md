@@ -36,8 +36,9 @@ darkf ships two packages:
   - **`cli/`** — the `darkf` binary itself. Depends on all three.
 - **`darkf-opencode-plugin`** — an experimental OpenCode TUI integration
   (a non-modal panel inside the OpenCode editor: workflow definitions and
-  run status, with active runs tiled side by side). No public release
-  yet. Its own package,
+  run status, with active runs tiled side by side, plus a reporter that
+  sends the run status to the herdr sidebar when OpenCode runs in a
+  herdr pane). No public release yet. Its own package,
   because its peer dependencies (`@opencode/plugin`, `@opentui/*`,
   `solid-js`) are real and optional — no other consumer needs them.
 

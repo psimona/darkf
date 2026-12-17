@@ -1,3 +1,5 @@
+import { EXIT } from "@psimona/darkf/src/core/index.ts";
+import type { PlanView } from "./digest.ts";
 import { planStage, statusGlyph, statusLabel, statusTone } from "./insights.ts";
 import { spinnerFrame } from "./spinner.ts";
 import type { LiveStore } from "./store.ts";
@@ -106,4 +108,30 @@ interface PlanProblemSource {
   workflowError?: string;
   stall: string | null;
   crash?: { reason: unknown; attempt: number };
+}
+
+// The herdr-facing line of one run plus the signal herdr maps it to:
+// `blocked` when the view has a stall, a crash or a workflow error,
+// `working` in all other cases (docs/specs/herdr-statusline/design.md,
+// RunLine). Unlike the band line this keeps the `darkf:` prefix — the
+// sidebar sits outside darkf's own host, where the prefix names the source.
+export type RunLine = { signal: "working" | "blocked"; text: string };
+
+export function runLine(view: PlanView): RunLine {
+  if (view.workflowError) {
+    return { signal: "blocked", text: `darkf: workflow definition error — ${view.workflowError}` };
+  }
+  if (view.stall) return { signal: "blocked", text: `darkf: ${view.stall}` };
+  if (view.crash) {
+    return {
+      signal: "blocked",
+      text: `darkf: crashed — ${JSON.stringify(view.crash.reason)} (attempt ${view.crash.attempt})`,
+    };
+  }
+  if (view.current === null) return { signal: "working", text: "darkf: starting…" };
+  if (view.current.state === EXIT) return { signal: "working", text: "darkf: finished" };
+  const { state, phase, startedAt } = view.current;
+  const elapsed =
+    startedAt !== undefined ? `, ${Math.round((Date.now() - startedAt) / 1000)}s` : "";
+  return { signal: "working", text: `darkf: ${state} (${phase}${elapsed})` };
 }

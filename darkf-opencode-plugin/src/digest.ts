@@ -39,6 +39,15 @@ export interface PlanView {
   current: JournalDigest["current"];
   crash: JournalDigest["crash"];
   stall: string | null;
+  /**
+   * How the journal's `run-end` record graded the run — `succeeded`,
+   * `failed` or `crashed`; absent while the run is live or its journal
+   * carries no readable `run-end`. A failed exit carries no crash record
+   * and no workflow error, and an ended run's `current` is `null` like any
+   * success's — this outcome is the only proof of it, so the herdr end
+   * rule reads it before the success shape (REQ-9).
+   */
+  endOutcome?: JournalDigest["outcome"];
   supervisor?: SupervisorView;
   /** The journal carries a workflow-start / run-end record. */
   hasBegin: boolean;
@@ -124,6 +133,7 @@ export function buildPlanView(
     root: [],
     current: digest.current,
     crash: digest.crash,
+    endOutcome: digest.outcome,
     stall: stallWarning(digest),
     supervisor,
     hasBegin: digest.hasBegin,
@@ -148,6 +158,7 @@ export function buildPlanView(
     root: walk(workflow.states, digest.visits, active),
     current: digest.current,
     crash: digest.crash,
+    endOutcome: digest.outcome,
     stall: stallWarning(digest),
     supervisor,
     hasBegin: digest.hasBegin,

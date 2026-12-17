@@ -7,6 +7,12 @@
       "avoid": [],
       "confusableWith": []
     },
+    "band": {
+      "definition": "The compact view in opencode that shows the status line of a darkf run.",
+      "variations": ["bands"],
+      "avoid": [],
+      "confusableWith": []
+    },
     "check in": {
       "definition": "To put a file into the record of a run.",
       "variations": ["checked in", "checks in", "checked"],
@@ -46,6 +52,12 @@
     "handoff": {
       "definition": "The file with the result of a node, with an event and an output.",
       "variations": ["handoffs"],
+      "avoid": [],
+      "confusableWith": []
+    },
+    "herdr": {
+      "definition": "The tool in which the owner runs opencode panes, with a sidebar that shows the state of each agent.",
+      "variations": [],
       "avoid": [],
       "confusableWith": []
     },
@@ -96,6 +108,12 @@
         }
       ]
     },
+    "pane": {
+      "definition": "An area of herdr in which a program such as opencode runs.",
+      "variations": ["panes"],
+      "avoid": [],
+      "confusableWith": []
+    },
     "phantom": {
       "definition": "An entry of the run registry that says a run is active although its process is gone.",
       "variations": [],
@@ -129,6 +147,12 @@
     "reconcile": {
       "definition": "To compare an entry of the run registry with the journal and make the entry agree.",
       "variations": ["reconciles", "reconciled", "reconciliation"],
+      "avoid": [],
+      "confusableWith": []
+    },
+    "reporter": {
+      "definition": "The part of the darkf opencode plugin that sends the status of a run to herdr.",
+      "variations": ["reporters"],
       "avoid": [],
       "confusableWith": []
     },

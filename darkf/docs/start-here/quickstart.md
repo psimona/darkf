@@ -286,6 +286,18 @@ with a spinner, with a search box. Selecting a run shows its live graph,
 task tree, and dwell warnings. `Tab` cycles focus across the tab strip,
 the content, and each tile.
 
+If you run OpenCode inside a herdr pane, the plugin also reports the run
+status to herdr. The herdr sidebar then shows the same line as the band
+in the panel, with a state beside it: `working` while a run is live,
+`blocked` on a stall, a crash, or a
+workflow error, and `idle` with `darkf: finished` after a clean end. A
+failed exit reports `blocked` too. With two or more live runs, the line
+counts them (`2 darkf runs active`) and the state is `blocked` when any
+of them has a stall, a crash, or an error. Closing OpenCode reports
+`idle`, so the pane no longer shows `working` for a dead session. This
+needs no setup: the plugin finds herdr through its environment, sends
+nothing outside herdr, and a failed report never touches the panel.
+
 <div style="border: 2px dashed var(--sl-color-gray-4); border-radius: 0.5rem; padding: 3rem 1.5rem; text-align: center; color: var(--sl-color-gray-3); margin: 1.5rem 0;">
   Screenshot coming soon — OpenCode plugin overlay
 </div>

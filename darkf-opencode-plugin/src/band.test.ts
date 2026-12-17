@@ -4,7 +4,7 @@ import type { PlanView, TaskListView } from "./digest.ts";
 import type { PickerEntry } from "./locate.ts";
 import { SPINNER_FRAMES } from "./spinner.ts";
 import type { LiveStore } from "./store.ts";
-import { bandStatus } from "./summary.ts";
+import { bandStatus, runLine } from "./summary.ts";
 
 function storeWith(
   views: PlanView[],
@@ -22,7 +22,11 @@ function storeWith(
   };
 }
 
-function view(runId: string, current: PlanView["current"], extra: Partial<PlanView> = {}): PlanView {
+function view(
+  runId: string,
+  current: PlanView["current"],
+  extra: Partial<PlanView> = {},
+): PlanView {
   return {
     runId,
     root: { id: "w", kind: "composite", children: [] },
@@ -140,7 +144,13 @@ describe("bandStatus", () => {
 
   test("a problem run names the problem in the error tone, with the ✗ glyph", () => {
     const crashed = storeWith(
-      [view("c", { state: "impl", phase: "running" }, { crash: { attempt: 2, reason: CrashKind.Timeout } })],
+      [
+        view(
+          "c",
+          { state: "impl", phase: "running" },
+          { crash: { attempt: 2, reason: CrashKind.Timeout } },
+        ),
+      ],
       [picker("c", true)],
     );
     expect(bandStatus(crashed)).toEqual({
@@ -163,10 +173,7 @@ describe("bandStatus", () => {
   });
 
   test("ended runs show the ✓ verdict, no tone, no details", () => {
-    const s = storeWith(
-      [view("live-1", { state: EXIT, phase: "done" })],
-      [picker("live-1", true)],
-    );
+    const s = storeWith([view("live-1", { state: EXIT, phase: "done" })], [picker("live-1", true)]);
     expect(bandStatus(s)).toEqual({ glyph: "✓", tone: undefined, fields: ["finished"] });
   });
 
@@ -176,7 +183,11 @@ describe("bandStatus", () => {
       view("ended", { state: EXIT, phase: "done" }),
       view("gone", null),
       view("stuck", { state: "impl", phase: "running" }, { stall: "stalled" }),
-      view("crashed", { state: "impl", phase: "running" }, { crash: { attempt: 1, reason: CrashKind.Timeout } }),
+      view(
+        "crashed",
+        { state: "impl", phase: "running" },
+        { crash: { attempt: 1, reason: CrashKind.Timeout } },
+      ),
     ].flatMap((v) => {
       const s = storeWith([v], [picker(v.runId, true)]);
       return bandStatus(s) ? [bandStatus(s)!.glyph] : [];
@@ -184,5 +195,58 @@ describe("bandStatus", () => {
     expect(statuses.length).toBe(5);
     for (const glyph of statuses) expect(glyph).toHaveLength(1);
     for (const frame of SPINNER_FRAMES) expect(frame).toHaveLength(1);
+  });
+});
+
+// A `PlanView` whose signal fields (`stall`/`crash`/`workflowError`) carry
+// the given overrides on top of the base `view` shape — `runLine` branches
+// on those fields before `current`.
+function viewWith(current: PlanView["current"], extra: Partial<PlanView> = {}): PlanView {
+  return { ...view("r", current), ...extra } as unknown as PlanView;
+}
+describe("runLine", () => {
+  test("stall maps to blocked with the stall line", () => {
+    const line = runLine(
+      viewWith(
+        { state: "impl", phase: "verify", startedAt: Date.now() - 120_000 },
+        {
+          stall: "no journal progress for 120s",
+        },
+      ),
+    );
+    expect(line.signal).toBe("blocked");
+    expect(line.text).toBe("darkf: no journal progress for 120s");
+  });
+
+  test("crash maps to blocked with the crash line", () => {
+    const line = runLine(viewWith(null, { crash: { reason: CrashKind.RunnerError, attempt: 2 } }));
+    expect(line.signal).toBe("blocked");
+    expect(line.text).toBe('darkf: crashed — "runner-error" (attempt 2)');
+  });
+
+  test("workflow error maps to blocked with the error line", () => {
+    const line = runLine(viewWith(null, { workflowError: 'unknown state "foo"' }));
+    expect(line.signal).toBe("blocked");
+    expect(line.text).toBe('darkf: workflow definition error — unknown state "foo"');
+  });
+
+  test("running state maps to working with the elapsed line", () => {
+    const line = runLine(
+      viewWith({ state: "impl", phase: "verify", startedAt: Date.now() - 5_000 }),
+    );
+    expect(line.signal).toBe("working");
+    expect(line.text).toMatch(/^darkf: impl \(verify, \d+s\)$/);
+  });
+
+  test("no journal yet maps to working with the starting line", () => {
+    const line = runLine(viewWith(null));
+    expect(line.signal).toBe("working");
+    expect(line.text).toBe("darkf: starting…");
+  });
+
+  test("EXIT maps to working with the finished line", () => {
+    const line = runLine(viewWith({ state: EXIT, phase: "done" }));
+    expect(line.signal).toBe("working");
+    expect(line.text).toBe("darkf: finished");
   });
 });

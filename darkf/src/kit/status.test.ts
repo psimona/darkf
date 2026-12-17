@@ -179,6 +179,7 @@ test("foldJournal on a succeeded run detects begin/end, final event, visits, run
   );
   expect(digest.hasBegin).toBe(true);
   expect(digest.hasEnd).toBe(true);
+  expect(digest.outcome).toBe("succeeded");
   // The routing event is the one result fact the journal holds (D-2).
   expect(digest.finalResult).toEqual({ event: "done" });
   // The run is over: no dispatch is open, so the digest is nowhere (REQ-8).
@@ -197,6 +198,7 @@ test("foldJournal on a crashed run records the crash kind and attempt", () => {
     ]),
   );
   expect(digest.hasEnd).toBe(true);
+  expect(digest.outcome).toBe("crashed");
   expect(digest.crash).toEqual({ attempt: 2, reason: CrashKind.RunnerError });
   expect(digest.current).toBeNull();
   expect(digest.visits).toEqual({ Solo: 1 });
@@ -209,6 +211,7 @@ test("a crash whose run-end never made it to disk still grades the crash", () =>
     lines([start(1000), opened("Solo", 2000), crashed("Solo", 2600, 2, CrashKind.Timeout)]),
   );
   expect(digest.hasEnd).toBe(false);
+  expect(digest.outcome).toBeUndefined();
   expect(digest.crash).toEqual({ attempt: 2, reason: CrashKind.Timeout });
 });
 
@@ -223,6 +226,7 @@ test("foldJournal on a failed run detects hasEnd/finalResult, same as succeeded"
   );
   expect(digest.hasBegin).toBe(true);
   expect(digest.hasEnd).toBe(true);
+  expect(digest.outcome).toBe("failed");
   expect(digest.finalResult).toEqual({ event: "gave_up" });
   expect(digest.current).toBeNull();
 });
