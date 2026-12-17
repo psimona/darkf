@@ -459,9 +459,7 @@ export function WorkflowsTab(props: {
               {rowGutter(focused())}
               {open() ? "▾ " : "▸ "}
             </text>
-            <text attributes={focused() ? BOLD_INVERSE : BOLD}>
-              {row.entry.listing.name}
-            </text>
+            <text attributes={focused() ? BOLD_INVERSE : BOLD}>{row.entry.listing.name}</text>
             <text attributes={focused() ? DIM_INVERSE : DIM}> ({row.entry.listing.source})</text>
           </box>
           {/* Three exclusive states — error, tree, or neither (= still

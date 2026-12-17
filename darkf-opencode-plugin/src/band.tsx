@@ -2,7 +2,7 @@
 import type { Plugin } from "@opencode/plugin/tui";
 import { Show } from "solid-js";
 import type { LiveStore } from "./store.ts";
-import { bandStatus, type BandStatus } from "./summary.ts";
+import { type BandStatus, bandStatus } from "./summary.ts";
 
 // The compact, always-visible tier (V1's `app_bottom` — the origin spec's
 // "one line, visible regardless of what's on screen"). V2 publishes no
@@ -19,14 +19,19 @@ import { bandStatus, type BandStatus } from "./summary.ts";
 // their display order. No `darkf:` prefix: the six cells bought no
 // information the host's own chrome doesn't already carry.
 //
-// Two guards, because the position is inferred from the host binary, not
+// Two facts, because the position is inferred from the host binary, not
 // the docs (the docs only document `app` as a keymap-layer mount):
 //
-// - `wrapMode="none"` + `truncate` pin the summary to one row at any width.
-//   The wrap-happy history (the footer-row era stretched the whole footer
-//   over several lines) must not repeat wherever the host puts this strip.
-// - The strip's height is the content's own, and this renders nothing when
-//   no run is live — zero rows while idle.
+// - The glyph stays the strip's fixed first cell (`wrapMode="none"`); the
+//   fields wrap (`wrapMode="word"`, the plugin's wrap everywhere else).
+//   A long plan step title or problem detail flows onto further lines at
+//   the fields' own left edge — a hanging indent, never a truncated
+//   status. The wrap-happy history (the footer-row era stretched the
+//   whole footer) must still not repeat: only the fields column wraps,
+//   the glyph column never does.
+// - The strip's height is the content's own — zero rows while idle, one
+//   row for a short summary, more only when a long title demands them —
+//   and this renders nothing when no run is live.
 //
 // Pending one live check (the same pending-empirical discipline the sizing
 // spec set): confirm the strip really renders at the shell's bottom edge.
@@ -45,12 +50,18 @@ export function registerBand(context: Plugin.Context, store: LiveStore): void {
           {(resolved: () => BandStatus) => (
             <box paddingX={1} flexDirection="row" flexShrink={0}>
               <text
-                fg={resolved().tone === "error" ? errorColor : resolved().tone === "accent" ? accent : undefined}
+                fg={
+                  resolved().tone === "error"
+                    ? errorColor
+                    : resolved().tone === "accent"
+                      ? accent
+                      : undefined
+                }
                 wrapMode="none"
               >
                 {resolved().glyph}
               </text>
-              <text wrapMode="none" truncate>
+              <text wrapMode="word" flexGrow={1} flexShrink={1} minWidth={0}>
                 {" "}
                 {resolved().fields.join(" · ")}
               </text>
