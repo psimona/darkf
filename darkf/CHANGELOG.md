@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.12.0
+
+### Added
+
+- Agent attempts record telemetry. The `node-started` record carries the
+  dispatch's effective model: the state's `agent.model` pin, else the
+  workflow default. Script dispatches carry none, and a nudge opens no
+  visit, so it adds no second record.
+- The journal digest names how the run ended and when it began.
+  `runStartedAt` carries the `workflow-start` tick, the anchor for a live
+  run's total elapsed. `outcome` carries the `run-end` grade: `succeeded`,
+  `failed` or `crashed`. A failed exit carries no crash record, so the
+  outcome is the one fact that proves it.
+- The dev-loop lands branches whose master moved. A merge-repair agent
+  rebases the feature branch and repairs the conflicts. Its output
+  narrows to a `repaired` flag and a summary, so a giving-up verdict
+  reaches the human instead of a silent lane swap.
+
+### Fixed
+
+- The dev-loop takes the feature slug from the run start message.
+  `begin`, `finish` and the workflow routes read one source, so the
+  branch name, the registry entry and the run folder agree.
+
+### Docs
+
+- The quickstart leads with the problem space. The old page becomes the
+  how-a-run-works guide, and the workflow-writing skill matches it.
+
 ## 0.11.0
 
 ### Breaking: the journal is the authoritative record of a run
