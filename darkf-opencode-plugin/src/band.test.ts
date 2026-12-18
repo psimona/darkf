@@ -10,6 +10,7 @@ function storeWith(
   views: PlanView[],
   picker: PickerEntry[],
   taskViews: TaskListView[] = [],
+  lastEnded?: PlanView,
 ): LiveStore {
   const viewMap = new Map(views.map((v) => [v.runId, v]));
   const taskMap = new Map(taskViews.map((v) => [v.runId, v]));
@@ -18,6 +19,8 @@ function storeWith(
     taskViews: () => taskMap,
     pickerCandidates: () => picker,
     bindingFor: () => undefined,
+    lastEnded: () => lastEnded,
+    dismissEnded: () => {},
     // Nonzero on purpose: a band glyph of `SPINNER_FRAMES[0]` then proves
     // the band spins on `spinTick`, not on the poll counter.
     tick: () => 7,
@@ -180,6 +183,77 @@ describe("bandStatus", () => {
     expect(bandStatus(s)).toEqual({ glyph: "✓", tone: undefined, fields: ["finished"] });
   });
 
+  test("a finished run shows the whole duration, then its title (✓ verdict, no tone)", () => {
+    const s = storeWith(
+      [
+        view("live-1", { state: EXIT, phase: "done" }, {
+          runtimeMs: 272_000,
+          title: "my-flow",
+        } as Partial<PlanView>),
+      ],
+      [picker("live-1", true)],
+    );
+    expect(bandStatus(s)).toEqual({
+      glyph: "✓",
+      tone: undefined,
+      fields: ["4m32s", "my-flow"],
+    });
+  });
+
+  test("the run that ended while nothing else is live keeps the line: ✓, duration, title", () => {
+    const ended = view("done-1", null, {
+      hasBegin: true,
+      hasEnd: true,
+      runtimeMs: 272_000,
+      title: "my-flow",
+    } as Partial<PlanView>);
+    const s = storeWith([ended], [picker("done-1", false)], [], ended);
+    expect(bandStatus(s)).toEqual({
+      glyph: "✓",
+      tone: undefined,
+      fields: ["4m32s", "my-flow"],
+      dismissable: true,
+    });
+  });
+
+  test("a graded failed exit keeps the line as ✗ in the error tone, outcome word last", () => {
+    const ended = view("done-1", null, {
+      hasBegin: true,
+      hasEnd: true,
+      endOutcome: "failed",
+      runtimeMs: 65_000,
+      title: "my-flow",
+    } as Partial<PlanView>);
+    const s = storeWith([ended], [picker("done-1", false)], [], ended);
+    expect(bandStatus(s)).toEqual({
+      glyph: "✗",
+      tone: "error",
+      fields: ["1m5s", "my-flow", "failed exit"],
+      dismissable: true,
+    });
+  });
+
+  test("a live run outranks the kept end line and is never dismissable", () => {
+    const ended = view("done-1", null, { hasEnd: true, title: "my-flow" } as Partial<PlanView>);
+    const s = storeWith(
+      [ended, view("live-1", { state: "impl", phase: "running" }, { runStartedAt: Date.now() })],
+      [picker("done-1", false), picker("live-1", true)],
+      [],
+      ended,
+    );
+    expect(bandStatus(s)?.glyph).toBe(SPINNER_FRAMES[0]);
+    expect(bandStatus(s)?.fields.at(-1)).toBe("impl");
+    expect(bandStatus(s)?.dismissable).toBeUndefined();
+  });
+
+  test("a retained line still showing a running run is not dismissable", () => {
+    const nonFinal = view("orphan-1", { state: "impl", phase: "running" });
+    const s = storeWith([nonFinal], [picker("orphan-1", false)], [], nonFinal);
+    const status = bandStatus(s);
+    expect(status?.fields[0]).toBe("running");
+    expect(status?.dismissable).toBeUndefined();
+  });
+
   test("every status the band can show carries a one-cell glyph", () => {
     const statuses = [
       view("live", { state: "impl", phase: "running", startedAt: Date.now() }),
@@ -251,5 +325,13 @@ describe("runLine", () => {
     const line = runLine(viewWith({ state: EXIT, phase: "done" }));
     expect(line.signal).toBe("working");
     expect(line.text).toBe("darkf: finished");
+  });
+
+  test("EXIT with duration and title maps to the checkmark end line", () => {
+    const line = runLine(
+      viewWith({ state: EXIT, phase: "done" }, { runtimeMs: 272_000, title: "my-flow" }),
+    );
+    expect(line.signal).toBe("working");
+    expect(line.text).toBe("darkf: ✓ 4m32s · my-flow");
   });
 });

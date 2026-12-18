@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { PickerEntry } from "./locate.ts";
-import { formatDate, RunsTab, runMatches, runRows, runTitle } from "./runs-tab.tsx";
+import { runTitle } from "./locate.ts";
+import { formatDate, RunsTab, runMatches, runRows } from "./runs-tab.tsx";
 import { SPINNER_FRAMES, spinnerFrame } from "./spinner.ts";
 
 function mk(
@@ -134,7 +135,7 @@ describe("spinnerFrame — r14, superseded: one frame per spinner step, on activ
 
   test("consecutive ticks walk the set in order, one frame per tick", () => {
     // One glyph per step: the step is the store's spinner clock (`SPIN_MS`,
-    // 500ms), so tick n lands on frame n mod 10 — the full loop in 5s.
+    // 250ms), so tick n lands on frame n mod 10 — the full loop in 2.5s.
     expect(spinnerFrame(0)).toBe(SPINNER_FRAMES[0]);
     expect(spinnerFrame(1)).toBe(SPINNER_FRAMES[1]);
     expect(spinnerFrame(2)).toBe(SPINNER_FRAMES[2]);

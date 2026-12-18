@@ -154,6 +154,15 @@ describe("herdrReport — end of a run", () => {
     expect(report).toEqual({ state: "idle", text: "darkf: finished" });
   });
 
+  test("a succeeded end reports idle with the checkmark line: duration, then title (REQ-8)", () => {
+    const report = herdrReport(
+      views(view(null, { endOutcome: "succeeded", runtimeMs: 272_000, title: "my-flow" })),
+      [],
+      ["r"],
+    );
+    expect(report).toEqual({ state: "idle", text: "darkf: ✓ 4m32s · my-flow" });
+  });
+
   test("a workflow error at the end reports blocked with the failure text (REQ-9)", () => {
     const report = herdrReport(views(view(null, { workflowError: "broken" })), [], ["r"]);
     expect(report).toEqual({

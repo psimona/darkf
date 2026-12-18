@@ -34,6 +34,8 @@ function storeWith(picker: PickerEntry[]): LiveStore {
     taskViews: () => new Map(),
     pickerCandidates: () => picker,
     bindingFor: () => undefined,
+    lastEnded: () => undefined,
+    dismissEnded: () => {},
     tick: () => 0,
     spinTick: () => 0,
   };

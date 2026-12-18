@@ -43,6 +43,15 @@ export default Plugin.define({
             openOverlay();
           },
         },
+        {
+          id: "darkf.status.dismiss",
+          title: "Dismiss darkf statusline",
+          group: "darkf",
+          palette: true,
+          run() {
+            store.dismissEnded();
+          },
+        },
       ],
     }));
 

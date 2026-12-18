@@ -1,5 +1,5 @@
 import type { PlanView } from "./digest.ts";
-import { type RunLine, runLine } from "./summary.ts";
+import { endLine, type RunLine, runLine } from "./summary.ts";
 
 // The pure rule of docs/specs/herdr-statusline: turn one poll tick's run
 // views into the one report herdr's `pane.report_agent` should carry — or
@@ -36,7 +36,8 @@ export interface HerdrReport {
  * journal graded the run `failed` or `crashed` on the `run-end` outcome
  * (a failed exit, or a guard crash: no crash record, no workflow error,
  * `current === null` — the outcome is the only proof of it), else `idle`
- * + `darkf: finished` when the view has no open dispatch. Failure is
+ * + the success line (`endLine`: `✓`, the run's whole duration, its title)
+ * when the view has no open dispatch. Failure is
  * checked before success: failure beats success. An ended view's
  * `current` is `null` once the run is over — the engine records the last
  * dispatch's terminal before `run-end`, and no state id `[*]` ever exists
@@ -93,7 +94,7 @@ export function herdrReport(
     };
   }
   const finished = endedViews.find((v) => v.current === null);
-  if (finished !== undefined) return { state: "idle", text: "darkf: finished" };
+  if (finished !== undefined) return { state: "idle", text: endLine(finished) };
   // Still an open dispatch in the journal (a killed run mid-visit): the
   // design names no third end state and D-5 forbids inventing band text —
   // send nothing, keep the last report.

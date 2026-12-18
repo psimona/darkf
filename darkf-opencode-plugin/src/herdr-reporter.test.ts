@@ -122,6 +122,7 @@ function view(current: PlanView["current"], extra: Partial<PlanView> = {}, runId
 function harness() {
   let currentViews: ReadonlyMap<string, PlanView> = new Map();
   let picker: PickerEntry[] = [];
+  let lastEnded: PlanView | undefined;
   let ticks = 0;
   let driver: (() => void) | undefined;
   const store: LiveStore = {
@@ -129,14 +130,19 @@ function harness() {
     taskViews: () => new Map(),
     pickerCandidates: () => picker,
     bindingFor: () => undefined,
+    lastEnded: () => lastEnded,
+    dismissEnded: () => {
+      lastEnded = undefined;
+    },
     tick: () => ticks,
     spinTick: () => 0,
   };
   return {
     store,
-    show: (ids: string[], views: PlanView[]) => {
+    show: (ids: string[], views: PlanView[], ended?: PlanView) => {
       currentViews = new Map(views.map((v) => [v.runId, v]));
       picker = ids.map((runId) => ({ entry: { runId } as RegistryEntry, active: true }));
+      lastEnded = ended;
     },
     bumpTick: () => {
       ticks += 1;
@@ -292,7 +298,8 @@ describe("startHerdrReporter — end of a run (REQ-8, REQ-9)", () => {
       try {
         h.tick();
         await until(() => server.lines.length >= 2, "the live report");
-        h.show([], [view(null)]);
+        const ended = view(null);
+        h.show([], [ended], ended);
         h.tick();
         await until(() => server.lines.length >= 4, "the end report");
         expect(agents(server.lines)[1]).toEqual({ state: "idle", message: "darkf: finished" });
@@ -318,7 +325,8 @@ describe("startHerdrReporter — end of a run (REQ-8, REQ-9)", () => {
       try {
         h.tick();
         await until(() => server.lines.length >= 2, "the live report");
-        h.show([], [view(null, { crash: { reason: CrashKind.MaxSteps, attempt: 3 } })]);
+        const ended = view(null, { crash: { reason: CrashKind.MaxSteps, attempt: 3 } });
+        h.show([], [ended], ended);
         h.tick();
         await until(() => server.lines.length >= 4, "the failure report");
         expect(agents(server.lines)[1]).toEqual({
@@ -348,7 +356,8 @@ describe("startHerdrReporter — end of a run (REQ-8, REQ-9)", () => {
         await until(() => server.lines.length >= 2, "the live report");
         // The failed-exit end view: no crash record, no workflow error,
         // `current` null like a success's — only `endOutcome` proves it.
-        h.show([], [view(null, { endOutcome: "failed" })]);
+        const ended = view(null, { endOutcome: "failed" });
+        h.show([], [ended], ended);
         h.tick();
         await until(() => server.lines.length >= 4, "the failure report");
         expect(agents(server.lines)[1]).toEqual({
@@ -359,6 +368,86 @@ describe("startHerdrReporter — end of a run (REQ-8, REQ-9)", () => {
         h.tick();
         await pause(50);
         expect(server.lines).toHaveLength(4);
+      } finally {
+        reporter.stop();
+      }
+    } finally {
+      server.stop();
+    }
+  });
+});
+
+describe("startHerdrReporter — dismissed statusline", () => {
+  test("dismissing the retained end line clears herdr's state and display_agent", async () => {
+    const server = listen();
+    try {
+      const h = harness();
+      h.show(["r"], [view({ state: "implement", phase: "run" })]);
+      const reporter = h.start(envFor(server.path));
+      try {
+        h.tick();
+        await until(() => server.lines.length >= 2, "the live report");
+        const ended = view(null);
+        h.show([], [ended], ended);
+        h.tick();
+        await until(() => server.lines.length >= 4, "the end report");
+
+        h.store.dismissEnded();
+        h.tick();
+        await until(() => server.lines.length >= 6, "the clear report");
+        expect(agents(server.lines)[2]).toEqual({ state: "idle", message: null });
+        expect(metas(server.lines)[2]).toEqual({
+          display_agent: null,
+          clear_display_agent: true,
+        });
+
+        h.tick(); // cleared once: no more passes write anything
+        await pause(50);
+        expect(server.lines).toHaveLength(6);
+
+        reporter.stop(); // already cleared: unload sends nothing more
+        await pause(50);
+        expect(server.lines).toHaveLength(6);
+      } finally {
+        reporter.stop();
+      }
+    } finally {
+      server.stop();
+    }
+  });
+
+  test("a run after dismissal reports again and unload still clears", async () => {
+    const server = listen();
+    try {
+      const h = harness();
+      h.show(["r"], [view({ state: "implement", phase: "run" })]);
+      const reporter = h.start(envFor(server.path));
+      try {
+        h.tick();
+        await until(() => server.lines.length >= 2, "the live report");
+        const ended = view(null);
+        h.show([], [ended], ended);
+        h.tick();
+        await until(() => server.lines.length >= 4, "the end report");
+        h.store.dismissEnded();
+        h.tick();
+        await until(() => server.lines.length >= 6, "the clear report");
+
+        h.show(["r"], [view({ state: "implement", phase: "run" })]);
+        h.tick();
+        await until(() => server.lines.length >= 8, "the next live report");
+        expect(agents(server.lines)[3]).toEqual({
+          state: "working",
+          message: "darkf: implement (run)",
+        });
+
+        reporter.stop();
+        await until(() => server.lines.length >= 10, "the unload report");
+        expect(agents(server.lines)[4]).toEqual({ state: "idle", message: null });
+        expect(metas(server.lines)[4]).toEqual({
+          display_agent: null,
+          clear_display_agent: true,
+        });
       } finally {
         reporter.stop();
       }
@@ -430,7 +519,8 @@ test("every state the reporter ever sends is one herdr 0.9.5 accepts (CON-1)", a
     h.show(["r"], [view(null, { stall: "no journal progress for 130s" })]);
     h.tick();
     await until(() => server.lines.length >= 4, "the blocked report");
-    h.show([], [view(null)]);
+    const ended = view(null);
+    h.show([], [ended], ended);
     h.tick();
     await until(() => server.lines.length >= 6, "the end report");
     reporter.stop();

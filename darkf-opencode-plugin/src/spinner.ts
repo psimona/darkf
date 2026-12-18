@@ -1,6 +1,6 @@
 // The spinner glyph set (r14): braille dots, one frame per spinner step.
-// Small on purpose — the step is 500ms (`SPIN_MS` in store.ts), so this set
-// loops in 5s. Its own module, not `runs-tab.tsx`: the status band animates
+// Small on purpose — the step is 250ms (`SPIN_MS` in store.ts), so this set
+// loops in 2.5s. Its own module, not `runs-tab.tsx`: the status band animates
 // with the same frames, and the band must not pull a JSX view module into
 // its import graph to get ten strings. Every frame is exactly one terminal
 // cell wide, which is what keeps every surface that animates with it at a
