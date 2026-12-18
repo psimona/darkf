@@ -6,7 +6,7 @@ description: The one durable, authoritative record of a run.
 Every run writes an unconditional, append-only JSONL journal to
 `.darkf/run/<runId>/record/journal.jsonl`. One line per record, in run
 order, and every line is a typed record of the closed `RecordType`
-registry (docs/specs/journal). The dispatch loop records the lifecycle
+registry (docs/specs/_built/journal). The dispatch loop records the lifecycle
 of every node visit: the dispatch opening, its heartbeats, its nudge
 re-entries and usage-limit waits, and one terminal record —
 `node-succeeded`, `node-failed` or `node-crashed` — that closes the
@@ -91,5 +91,5 @@ writing that read yourself. `parseJournal` from `@psimona/darkf/src/core` is the
 function to start from; it's the same one those commands use
 internally. It hands back each line as a typed record, and a line
 whose record type it does not know as a raw envelope (REQ-10 of
-docs/specs/journal). `foldRun` folds the parsed records into the state
+docs/specs/_built/journal). `foldRun` folds the parsed records into the state
 of the run — what it is, where it is and how it ended.

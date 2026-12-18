@@ -3,7 +3,7 @@ import { type HerdrReport, herdrReport } from "./herdr-report.ts";
 import { herdrSocketWrite } from "./herdr-socket.ts";
 import type { LiveStore } from "./store.ts";
 
-// The reactive side of docs/specs/herdr-statusline: turns the poll loop's
+// The reactive side of docs/specs/_built/herdr-statusline: turns the poll loop's
 // ticks into herdr writes. The pure rule lives in herdr-report.ts and the
 // transport in herdr-socket.ts; this module owns only the timing and the
 // between-tick state the design names (design.md, "Storage"): the last

@@ -8,7 +8,7 @@
 // path functions and the prompt contract read the same source — no code makes
 // a run path by hand.
 //
-// docs/specs/journal/design.md, "Run paths (core)" and "Storage".
+// docs/specs/_built/journal/design.md, "Run paths (core)" and "Storage".
 //
 // Pure path assembly, like the rest of core: no filesystem access. Each
 // writer creates the file it writes; the engine lays the run's own folders

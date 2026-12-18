@@ -45,7 +45,7 @@ const DUPLICATE_ID_WORKFLOW: WorkflowDef = {
 };
 
 // The typed record shapes the engine writes since the journal feature
-// (docs/specs/journal).
+// (docs/specs/_built/journal).
 const R = "run-id";
 
 function tick(at: number, path: string[]): WorkflowTick {

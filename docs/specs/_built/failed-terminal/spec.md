@@ -281,7 +281,7 @@ resolved there, not guessed here.
 
 ## Part: `journal`
 
-`docs/specs/journal/` retypes how this spec's endings reach the journal
+`docs/specs/_built/journal/` retypes how this spec's endings reach the journal
 and the diagram. Its D-26 names the split — this spec keeps the failure
 terminal and the `[-]` sentinel; `journal` owns the record format — and
 its REQ-9 requires this part.

@@ -1,6 +1,6 @@
 // The kit's node functions: the `log` function and the `checkInArtifact`
 // helper a node calls, and the `nodeFunctions` instance a caller hands to
-// `run()` alongside its runners (docs/specs/journal/design.md, component row
+// `run()` alongside its runners (docs/specs/_built/journal/design.md, component row
 // "Node functions", sections "The log function (kit)" and "The check-in
 // helper (kit)").
 //
@@ -134,7 +134,7 @@ function mediaTypeOf(file: string): string {
 }
 
 /**
- * Check one file in (REQ-7, docs/specs/journal/design.md, "The check-in
+ * Check one file in (REQ-7, docs/specs/_built/journal/design.md, "The check-in
  * helper (kit)"). Takes the source path, the node id of the dispatch and
  * the dispatch's `DispatchInfo`, and gives the `FileRef` of the copy.
  *

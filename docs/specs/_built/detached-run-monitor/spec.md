@@ -478,7 +478,7 @@ machine, warm cache) before implementation, rather than assumed:
 
 ## Part: `journal`
 
-`docs/specs/journal/` retypes this spec's begin and end markers. Its D-24
+`docs/specs/_built/journal/` retypes this spec's begin and end markers. Its D-24
 names the split — this spec keeps `start`, `status`, `monitor`, the run
 registry and the `run-end` payload; `journal` owns the record format they
 read — and its REQ-9 requires this part.

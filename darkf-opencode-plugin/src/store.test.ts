@@ -16,7 +16,7 @@ import {
 import { type LiveStoreHandle, startStore } from "./store.ts";
 
 // The store's `views` map is the herdr reporter's source for the end read
-// (docs/specs/herdr-statusline/design.md, "End of a run"): when a live run
+// (docs/specs/_built/herdr-statusline/design.md, "End of a run"): when a live run
 // leaves the active set, the reporter reads its final `PlanView` once from
 // `views`. These tests pin the store rule that makes that read work —
 // `views` keeps every run the registry has ever recorded, active or not.
@@ -35,7 +35,7 @@ function freshProject(): string {
 }
 
 // Typed journal fixtures, the record shapes the engine writes since the
-// journal feature (docs/specs/journal) — same fixture style as the kit's
+// journal feature (docs/specs/_built/journal) — same fixture style as the kit's
 // registry tests.
 
 function tick(at: number, path: string[]): WorkflowTick {

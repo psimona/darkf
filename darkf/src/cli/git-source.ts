@@ -1,4 +1,4 @@
-// The git state of the workflow source (REQ-2, docs/specs/journal/design.md,
+// The git state of the workflow source (REQ-2, docs/specs/_built/journal/design.md,
 // "Writing the workflow-start record (engine)", steps 1–2): the `HEAD`
 // commit, whether the source differs from it, and the remote without its
 // credentials. `runCmd` and `workerCmd` read it once per run and hand it to

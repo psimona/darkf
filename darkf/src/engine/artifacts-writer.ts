@@ -1,6 +1,6 @@
 // The Artifacts writer: at visit end it journals the one `artifacts` record
 // of the visit — the `FileRef` of every file the visit checked in
-// (docs/specs/journal/design.md, "Ending a leaf visit (engine)", step 3,
+// (docs/specs/_built/journal/design.md, "Ending a leaf visit (engine)", step 3,
 // REQ-7) — and names the reason for every checked-in file it does not
 // record (REQ-17).
 //

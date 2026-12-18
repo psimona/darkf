@@ -1,7 +1,7 @@
 import { connect, type Socket } from "node:net";
 import type { HerdrState } from "./herdr-report.ts";
 
-// The outbound adapter of docs/specs/herdr-statusline/design.md: it sends
+// The outbound adapter of docs/specs/_built/herdr-statusline/design.md: it sends
 // the `pane.report_agent` and `pane.report_metadata` requests of herdr
 // 0.9.5's socket API (protocol 22) as one JSON line per request, ending
 // with `\n`, to the `AF_UNIX` socket at HERDR_SOCKET_PATH, and ignores the
@@ -9,7 +9,7 @@ import type { HerdrState } from "./herdr-report.ts";
 // never surface an error or slow the poll tick (REQ-5).
 //
 // One connection per request: the manual check against the live herdr
-// 0.9.5 socket (docs/specs/herdr-statusline, delivery step 4) showed that
+// 0.9.5 socket (docs/specs/_built/herdr-statusline, delivery step 4) showed that
 // herdr answers the first request and then resets the connection, so a
 // second JSON line pipelined behind it never runs. The agent state rides
 // the first connection — the metadata describes it, so it must not arrive

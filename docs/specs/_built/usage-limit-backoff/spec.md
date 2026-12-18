@@ -243,7 +243,7 @@ when it is designed.
 
 ## Part: `journal`
 
-`docs/specs/journal/` moves this spec's wait visibility onto a typed
+`docs/specs/_built/journal/` moves this spec's wait visibility onto a typed
 record. Its D-25 names the split — this spec owns the wait markers and
 their payload; `journal` owns the record that carries them — and its
 REQ-9 requires this part.

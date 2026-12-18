@@ -22,7 +22,7 @@ export interface NodeResult {
    * The usage of one agent attempt, as the harness reported it (REQ-16).
    * A runner sets it; the engine writes one `agent-usage` record from it and
    * strips it before the result becomes the next node's handoff
-   * (docs/specs/journal/design.md, "Dispatch data").
+   * (docs/specs/_built/journal/design.md, "Dispatch data").
    */
   usage?: AgentUsageBody;
 }
@@ -65,7 +65,7 @@ export interface BaseLeafDef {
   /**
    * Display title of the state. The journal's `WorkflowShape` records it —
    * a shape node shows this when present, else its id
-   * (docs/specs/journal/design.md, "Domain Types", REQ-4).
+   * (docs/specs/_built/journal/design.md, "Domain Types", REQ-4).
    */
   title?: string;
   on?: Record<string, Target>;

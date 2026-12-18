@@ -391,7 +391,7 @@ a retry, is never worse than today. It only takes longer.
 
 ## Part: `journal`
 
-`docs/specs/journal/` retypes the journal lines this spec rides on. Its
+`docs/specs/_built/journal/` retypes the journal lines this spec rides on. Its
 D-26 names the split — this spec keeps the output checks and the
 `validation-failed` kind; `journal` owns the record format — and its
 REQ-9 requires this part.
