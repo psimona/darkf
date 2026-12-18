@@ -34,8 +34,8 @@ resumes work when the cap lifts. The supervisor sees the wait the whole time.
 - NG-4 — No limit handling for scripts that call an LLM themselves. Scripts
   own their error handling.
 - NG-5 — darkf does not detect a hung backend. That work belongs to the
-  provider-health-gate effort
-  (`docs/specs/provider-health-gate/spec.md`).
+  provider-hang effort's gate slice
+  (`docs/specs/provider-hang/spec.md`).
 
 ## Requirements
 

@@ -176,12 +176,13 @@ by an explicit cap, journaled per probe, and visible live. The supervisor
 can still kill the worker at any moment; the journal says exactly where it
 stopped.
 
-## Relationship to provider-health-gate
+## Relationship to provider-hang (slice 2, the former provider-health-gate)
 
 Complementary halves of "the provider is not usable right now":
 
-- **provider-health-gate** (fog): a *hung* backend → fail fast in seconds.
-  Wait is the wrong response; nobody knows when it recovers.
+- **provider-hang slice 2** (the gate, fog): a *hung* backend → fail
+  fast in seconds. Wait is the wrong response; nobody knows when it
+  recovers.
 - **usage-limit-backoff** (this spec): a *quota wall* → wait a known,
   quoted interval. Fail-fast is the wrong response; recovery is scheduled.
 
