@@ -24,8 +24,8 @@ working picker to select a run from in the first place).
 
 (unclaimed)
 
-## Design (resolved — see `docs/specs/opencode-search-candidates/spec.md`
-## for full detail; summarized here for this ticket's own scope)
+## Design (resolved — the shared draft it pointed at was removed
+## unbuilt on 2026-12-18; summarized here for this ticket's own scope)
 
 - New small component (exact home TBD — today's single-view overlay, or
   a future tab per **tabbed-overlay-views**) rendering two panels:

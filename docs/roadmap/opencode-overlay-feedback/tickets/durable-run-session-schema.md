@@ -28,8 +28,8 @@ opencode's row as a small follow-up once that ticket resolves.)
 done — built, typechecked, and tested clean (`darkf-core`/`darkf-cli`
 only, no plugin change, per this ticket's own scope).
 
-## Design (resolved — see `docs/specs/opencode-search-candidates/spec.md`
-## for full detail; summarized here for this ticket's own scope)
+## Design (resolved — the shared draft it pointed at was removed
+## unbuilt on 2026-12-18; summarized here for this ticket's own scope)
 
 - **`darkf-core/src/types.ts`**: `AgentRunner` gains an optional
   `kind?: string`. Purely additive.

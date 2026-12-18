@@ -38,8 +38,8 @@ picker just re-rendered, leaving the reported symptom half-fixed. The
 verification strategy's by-hand check (live TUI, real history on disk)
 still pends a session, same as the overlay-dialog spec's live checks.
 
-## Design (resolved — see `docs/specs/opencode-search-candidates/spec.md`
-## for full detail; summarized here for this ticket's own scope)
+## Design (resolved — the shared draft it pointed at was removed
+## unbuilt on 2026-12-18; summarized here for this ticket's own scope)
 
 - **`locate.ts`**: new unfiltered read — `listEntries(projectRoot(directory))`
   directly (not `liveRunEntries`'s filtered subset) — confirmed to return

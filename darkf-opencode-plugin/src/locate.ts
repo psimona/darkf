@@ -42,8 +42,7 @@ export interface RunEntryState {
  *  past — each classified. This is the plugin's single raw-read pass: the
  *  old `liveRunEntries` filtered the same `listEntries` output down to
  *  running-only, which excluded history from everything downstream of it
- *  (the picker's "search always displays empty"; see
- *  docs/specs/opencode-search-candidates/spec.md). */
+ *  (the picker's "search always displays empty"). */
 export function runEntryStates(directory: string): RunEntryState[] {
   const root = projectRoot(directory);
   return listEntries(root).map((entry) => {
@@ -65,7 +64,7 @@ export interface PickerEntry {
 
 /** Active runs first, then most-recent-first within each group — an active
  *  run must never rank below a just-finished one just because its last
- *  event is older (see docs/specs/opencode-search-candidates/spec.md).
+ *  event is older.
  *  Returns a new array; the input is untouched. */
 export function pickerOrder(entries: PickerEntry[]): PickerEntry[] {
   return [...entries].sort((a, b) =>

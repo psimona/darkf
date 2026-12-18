@@ -139,8 +139,9 @@ to diagnose it without opening opencode's server log.
 - **registry mirror outside the repo** — the workflow-side cleanup fix
   stops the known wiper, but `.darkf/` remains one careless
   `git clean -fdx` away from losing journals. Repo-external mirror of
-  registry (+ optionally journals) is the durable shape; problem captured,
-  not designed — `docs/specs/registry-mirror/spec.md`.
+  registry (+ optionally journals) is the durable shape; problem
+  captured, not designed. Its draft spec was removed unbuilt on
+  2026-12-18.
 - **provider health gate** — pre-dispatch probe (completion-level, not
   endpoint-level) so a hung backend fails a run in seconds with a
   `provider-unhealthy` reason instead of a 31-minute retry burn. Needs a

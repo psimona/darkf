@@ -35,8 +35,7 @@ You need no sign-off. The MIT license covers a pull request.
 ## What we want now
 
 Harness adapters: pi, codex, deepseek. A harness with a headless CLI
-implements the same `AgentRunner` interface. Read
-`docs/specs/harness-adapters/spec.md` and the
+implements the same `AgentRunner` interface. Read the
 [Writing your own](https://psimona.github.io/darkf/guides/pick-an-agent-runner/#writing-your-own)
 section of the runner guide.
 
