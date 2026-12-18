@@ -4,6 +4,12 @@ status: draft
 
 # Daemon hook Design Document
 
+> 2026-12-18: the prd was aligned to `journal-readers` — the fixed
+> reporting block is now a relay of the reader's own output, the
+> no-login block is gone, and the status query carries only the root
+> and the command. This design still describes the old block model and
+> needs a redo before any build.
+
 ## Need
 
 `darkf status` shows only the local run state. Nothing starts the daemon, and no reporting state reaches the user (REQ-1, REQ-7). The `darkf-daemon` package is private, so the CLI half needs a mock daemon to build and test the hook (REQ-16). The users are people who run workflows with `darkf run`, `darkf start`, `darkf login` and `darkf status`.
