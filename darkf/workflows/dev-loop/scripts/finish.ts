@@ -10,6 +10,11 @@ import type { DispatchInfo, NodeResult } from "@psimona/darkf/src/core/index.ts"
 //     (Begin cut it from the run's start message), not from any constant;
 //   - refuses unless master is an ancestor of the branch (master must not
 //     have moved mid-run — the only case where the squash could conflict);
+//   - when a linked worktree holds master (git refuses the checkout),
+//     fast-forwards master in the holding worktree instead: master is an
+//     ancestor (checked above), the holding worktree must be clean, and
+//     the merge is --ff-only, so nothing but the verified fast-forward
+//     can land there;
 //   - rolls back (reset --hard + checkout back) on any git failure.
 
 function sh(cwd: string, ...args: string[]): [string, number] {
@@ -66,7 +71,38 @@ export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): 
 
   const checkout = sh(rootDir, "git", "checkout", "master");
   if (checkout[1] !== 0) {
-    return { event: "merge_failed", output: { failure: `checkout master failed: ${checkout[0]}` } };
+    // A linked worktree holding master is the expected refusal (git gives
+    // one branch to one worktree). Land there with a verified fast-forward.
+    const foreign = /already used by worktree at '(.+)'/.exec(checkout[0]);
+    const home = foreign?.[1]?.trim();
+    if (!home) {
+      return { event: "merge_failed", output: { failure: `checkout master failed: ${checkout[0]}` } };
+    }
+    const [dirty, dirtyRc] = sh(home, "git", "status", "--porcelain");
+    if (dirtyRc !== 0 || dirty.trim() !== "") {
+      return {
+        event: "merge_failed",
+        output: {
+          failure: `worktree holding master ('${home}') is dirty or unreadable — human merge required`,
+        },
+      };
+    }
+    const ff = sh(home, "git", "merge", "--ff-only", branch);
+    if (ff[1] !== 0) {
+      return { event: "merge_failed", output: { failure: `fast-forward in '${home}' failed: ${ff[0]}` } };
+    }
+    // The run worktree stays on the feature branch, so the branch delete
+    // below cannot run — keep it and say so.
+    const note = `fast-forwarded master in '${home}' to ${branch} as ${subject}; branch kept (checked out here)`;
+    return {
+      event: "merged",
+      output: {
+        merged: true,
+        note,
+        runId: info.runId,
+        journal: `.darkf/run/${info.runId}/journal.jsonl`,
+      },
+    };
   }
 
   const merge = sh(rootDir, "git", "merge", "--squash", branch);
