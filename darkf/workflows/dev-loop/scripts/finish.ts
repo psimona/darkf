@@ -12,9 +12,11 @@ import type { DispatchInfo, NodeResult } from "@psimona/darkf/src/core/index.ts"
 //     have moved mid-run — the only case where the squash could conflict);
 //   - when a linked worktree holds master (git refuses the checkout),
 //     fast-forwards master in the holding worktree instead: master is an
-//     ancestor (checked above), the holding worktree must be clean, and
-//     the merge is --ff-only, so nothing but the verified fast-forward
-//     can land there;
+//     ancestor (checked above), the merge is --ff-only, and the holding
+//     worktree may carry local changes only where the merge touches no
+//     path — overlap between the dirty paths and the merge's changed
+//     paths still refuses, so nothing the merge writes is locally
+//     modified;
 //   - rolls back (reset --hard + checkout back) on any git failure.
 
 function sh(cwd: string, ...args: string[]): [string, number] {
@@ -79,11 +81,27 @@ export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): 
       return { event: "merge_failed", output: { failure: `checkout master failed: ${checkout[0]}` } };
     }
     const [dirty, dirtyRc] = sh(home, "git", "status", "--porcelain");
-    if (dirtyRc !== 0 || dirty.trim() !== "") {
+    if (dirtyRc !== 0) {
+      return {
+        event: "merge_failed",
+        output: { failure: `worktree holding master ('${home}') is unreadable — human merge required` },
+      };
+    }
+    const dirtyPaths = dirty
+      .split("\n")
+      .map((line) => line.slice(3).trim())
+      .filter((p) => p !== "");
+    const [changed, changedRc] = sh(home, "git", "diff", "--name-only", `master..${branch}`);
+    if (changedRc !== 0) {
+      return { event: "merge_failed", output: { failure: `diff master..${branch} failed: ${changed[0]}` } };
+    }
+    const changedPaths = new Set(changed.split("\n").filter((p) => p !== ""));
+    const overlap = dirtyPaths.filter((p) => changedPaths.has(p));
+    if (overlap.length > 0) {
       return {
         event: "merge_failed",
         output: {
-          failure: `worktree holding master ('${home}') is dirty or unreadable — human merge required`,
+          failure: `worktree holding master ('${home}') has local changes on paths the merge touches: ${overlap.join(", ")} — human merge required`,
         },
       };
     }
