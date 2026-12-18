@@ -1,19 +1,74 @@
 {
   "status": "approved",
   "concepts": [
-    {"id": "daemon", "term": "daemon", "variations": ["daemons", "darkf-daemon", "darkfDaemon"], "glossary": null},
-    {"id": "reporting-block", "term": "reporting block", "variations": ["reporting blocks", "reporting", "reportingBlock"], "glossary": null},
-    {"id": "login", "term": "login", "variations": ["logins", "logged in", "stored login"], "glossary": null},
-    {"id": "status", "term": "status", "variations": ["statuses", "darkf status", "status query"], "glossary": null},
-    {"id": "run", "term": "run", "variations": ["runs", "darkf run", "runId"], "glossary": null},
-    {"id": "start-helper", "term": "start helper", "variations": ["start helpers", "spawn", "spawns", "spawned", "startDaemon"], "glossary": null},
-    {"id": "socket", "term": "socket", "variations": ["sockets", "line protocol"], "glossary": null},
-    {"id": "mock-daemon", "term": "mock daemon", "variations": ["mock daemons", "mock process", "mock"], "glossary": null},
-    {"id": "spawn-seam", "term": "spawn seam", "variations": ["spawn seams", "test seam", "seam"], "glossary": null},
-    {"id": "daemon-lock", "term": "daemon lock", "variations": ["daemon locks", "lock"], "glossary": null},
-    {"id": "project", "term": "project", "variations": ["projects"], "glossary": "project"},
-    {"id": "journal", "term": "journal", "variations": ["journals"], "glossary": "journal"},
-    {"id": "run-registry", "term": "run registry", "variations": ["run registries", "registry entry", "registry entries"], "glossary": "run registry"},
-    {"id": "dispatch", "term": "dispatch", "variations": ["dispatches", "dispatched"], "glossary": "dispatch"}
+    {
+      "id": "daemon",
+      "term": "daemon",
+      "variations": ["daemons", "darkf-daemon", "darkfDaemon"],
+      "glossary": null
+    },
+    {
+      "id": "reporting-block",
+      "term": "reporting block",
+      "variations": ["reporting blocks", "reporting", "reportingBlock"],
+      "glossary": null
+    },
+    {
+      "id": "login",
+      "term": "login",
+      "variations": ["logins", "logged in", "stored login"],
+      "glossary": null
+    },
+    {
+      "id": "status",
+      "term": "status",
+      "variations": ["statuses", "darkf status", "status query"],
+      "glossary": null
+    },
+    { "id": "run", "term": "run", "variations": ["runs", "darkf run", "runId"], "glossary": null },
+    {
+      "id": "start-helper",
+      "term": "start helper",
+      "variations": ["start helpers", "spawn", "spawns", "spawned", "startDaemon"],
+      "glossary": null
+    },
+    {
+      "id": "socket",
+      "term": "socket",
+      "variations": ["sockets", "line protocol"],
+      "glossary": null
+    },
+    {
+      "id": "mock-daemon",
+      "term": "mock daemon",
+      "variations": ["mock daemons", "mock process", "mock"],
+      "glossary": null
+    },
+    {
+      "id": "spawn-seam",
+      "term": "spawn seam",
+      "variations": ["spawn seams", "test seam", "seam"],
+      "glossary": null
+    },
+    {
+      "id": "daemon-lock",
+      "term": "daemon lock",
+      "variations": ["daemon locks", "lock"],
+      "glossary": null
+    },
+    { "id": "project", "term": "project", "variations": ["projects"], "glossary": "project" },
+    { "id": "journal", "term": "journal", "variations": ["journals"], "glossary": "journal" },
+    {
+      "id": "run-registry",
+      "term": "run registry",
+      "variations": ["run registries", "registry entry", "registry entries"],
+      "glossary": "run registry"
+    },
+    {
+      "id": "dispatch",
+      "term": "dispatch",
+      "variations": ["dispatches", "dispatched"],
+      "glossary": "dispatch"
+    }
   ]
 }
