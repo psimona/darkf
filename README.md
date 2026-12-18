@@ -50,6 +50,11 @@ The package bundles two agent skills (`darkf-usage`,
 every detected host (Claude Code, OpenCode, codex, gemini, cursor);
 `darkf upgrade` re-syncs them after each update.
 
+Use `darkf login` to save a backplane login. With a login, `darkf run`,
+`darkf start`, `darkf login`, and `darkf status` keep the reporting
+daemon running, and `darkf status` adds a reporting block after its local
+digest. `darkf logout` removes the login and stops the daemon.
+
 Full install options — including the sibling-checkout dev setup — in the
 [Install guide](https://psimona.github.io/darkf/start-here/install/).
 

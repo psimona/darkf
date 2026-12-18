@@ -47,6 +47,16 @@ export const COMMANDS: CommandHelp[] = [
     ],
   },
   {
+    name: "login",
+    summary: "Save a backplane login for the daemon.",
+    usage: "darkf login",
+  },
+  {
+    name: "logout",
+    summary: "Remove the backplane login and stop the daemon.",
+    usage: "darkf logout",
+  },
+  {
     name: "monitor",
     summary: "Wait on a run and print what changes.",
     usage: "darkf monitor [--run <runId>] [--window <seconds>] [--once]",

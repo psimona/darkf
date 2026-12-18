@@ -6,8 +6,11 @@
 # kit/agents is excluded because the runners' real code paths execute
 # inside spawned worker subprocesses (see src/cli/detached.test.ts), which
 # the in-process profiler cannot see; their harness-side logic is still
-# covered in-process (handoff, registry, status).
+# covered in-process (handoff, registry, status). The CLI entrypoint
+# src/cli/index.ts has the same problem: its hook tests import the command
+# exports in-process, but the full command dispatch runs in subprocesses
+# and cannot be measured here.
 [test]
 coverage = true
-coveragePathIgnorePatterns = ["src/kit/agents/**"]
+coveragePathIgnorePatterns = ["src/kit/agents/**", "src/cli/index.ts"]
 coverageThreshold = { lines = 0.30, functions = 0.30 }

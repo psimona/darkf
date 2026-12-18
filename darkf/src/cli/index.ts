@@ -34,6 +34,7 @@ import {
   hostDiedSince,
   isPidAlive,
   journalPathFor,
+  listEntries,
   projectRoot,
   type RegistryEntry,
   type RegistryStatus,
@@ -56,9 +57,14 @@ import {
   type TerminalState,
 } from "../kit/status.ts";
 import { changelogHead } from "./changelog.ts";
+import { type StartDeps, startDaemon } from "./daemon-start.ts";
+import type { StartResult, StatusReply } from "./daemon-types.ts";
+import { DAEMON_PACKAGE, daemonVersionFile, resolveDaemonVersion } from "./daemon-version.ts";
 import { readWorkflowSourceState } from "./git-source.ts";
 import { resolveHelp } from "./help.ts";
+import { readLoginState } from "./login-source.ts";
 import { logProcessLine, processLogTail, teeProcessLog, writePidFile } from "./process-files.ts";
+import { renderReportingBlock } from "./reporting-block.ts";
 import {
   describeFailure,
   failingSkills,
@@ -68,6 +74,7 @@ import {
   skillsProbeGate,
   syncAll,
 } from "./setup.ts";
+import { daemonSocketFile, queryStatus } from "./status-client.ts";
 import { readState, type UpdateDeps, updateGate, upgradeWithSkills } from "./update.ts";
 
 const INDEX_PATH = fileURLToPath(import.meta.url);
@@ -79,6 +86,31 @@ const MONITOR_SUB_POLL_MS = 500;
 const DEFAULT_MONITOR_WINDOW_S = 30;
 const MESSAGE_MAX_LEN = 2048;
 const PROCESS_LOG_TAIL_CHARS = 2000;
+
+/**
+ * Test seam for the daemon hook (design.md "Test seam"): command hooks accept
+ * the spawn function, the registry fetch, and the clock, as UpdateDeps does
+ * for the update gate. Production code passes no mock switch (D-4, OQ-1).
+ */
+export interface DaemonHookDeps {
+  now?: () => number;
+  fetchImpl?: typeof fetch;
+  spawnImpl?: typeof Bun.spawn;
+  installed?: string;
+  env?: Record<string, string | undefined>;
+  cwd?: string;
+}
+
+function daemonHookDeps(overrides: DaemonHookDeps = {}): StartDeps {
+  return {
+    env: overrides.env ?? process.env,
+    cwd: overrides.cwd ?? process.cwd(),
+    now: overrides.now ?? (() => Date.now()),
+    fetchImpl: overrides.fetchImpl ?? fetch,
+    spawnImpl: overrides.spawnImpl ?? Bun.spawn,
+    installed: overrides.installed ?? packageJson.version,
+  };
+}
 
 interface WorkflowModule {
   workflow: WorkflowDef;
@@ -578,9 +610,13 @@ function inputFor(
   return message !== undefined ? { output: { message } } : moduleInput;
 }
 
-async function runCmd(dir: string, message?: string): Promise<void> {
-  const root = projectRoot();
-  const rootDir = process.cwd();
+export async function runCmd(
+  dir: string,
+  message?: string,
+  deps: DaemonHookDeps = {},
+): Promise<void> {
+  const rootDir = deps.cwd ?? process.cwd();
+  const root = projectRoot(rootDir);
   const runId = randomUUID();
 
   // The process log tees from before the workflow module loads, so even a
@@ -619,6 +655,10 @@ async function runCmd(dir: string, message?: string): Promise<void> {
     engineVersion: packageJson.version,
     ...detectSupervisorSignal(),
   });
+
+  // Daemon start hook (REQ-1, REQ-2): the registry entry exists, so the
+  // daemon can report this run. A start failure never changes the run.
+  startDaemon(daemonHookDeps(deps));
 
   // The git state of the workflow source (REQ-2): the commit, whether the
   // source differs from it, and the remote without its credentials — steps
@@ -680,13 +720,14 @@ function truncateMessage(message: string): string {
   return message.length > MESSAGE_MAX_LEN ? message.slice(0, MESSAGE_MAX_LEN) : message;
 }
 
-async function startCmd(
+export async function startCmd(
   dir: string,
   message?: string,
   allowDirtyWorkflow = false,
+  deps: DaemonHookDeps = {},
 ): Promise<number> {
-  const rootDir = process.cwd();
-  const root = projectRoot();
+  const rootDir = deps.cwd ?? process.cwd();
+  const root = projectRoot(rootDir);
 
   if (!allowDirtyWorkflow) {
     const dirty = dirtyWorkflowConfigFiles(rootDir);
@@ -754,6 +795,7 @@ async function startCmd(
       engineVersion: packageJson.version,
       ...detectSupervisorSignal(),
     });
+    startDaemon(daemonHookDeps(deps));
     return 1;
   }
 
@@ -785,8 +827,53 @@ async function startCmd(
     ...detectSupervisorSignal(),
   });
 
+  // Daemon start hook (REQ-1, REQ-2): the registry entry exists, so the
+  // daemon can report this run. A start failure never changes the output or
+  // exit code of `start`.
+  startDaemon(daemonHookDeps(deps));
+
   console.log(JSON.stringify({ runId, pid }));
   return 0;
+}
+
+async function forwardDaemonCommand(
+  command: "login" | "logout",
+  args: string[],
+  deps: DaemonHookDeps,
+): Promise<number> {
+  const resolved = daemonHookDeps(deps);
+  const version = resolveDaemonVersion({
+    cacheFile: daemonVersionFile(resolved.env),
+    now: resolved.now,
+    fetchImpl: resolved.fetchImpl,
+    spawnImpl: resolved.spawnImpl,
+    installed: resolved.installed,
+  });
+  try {
+    const child = resolved.spawnImpl(
+      ["bun", "x", `${DAEMON_PACKAGE}@${version}`, command, ...args],
+      { stdio: ["inherit", "inherit", "inherit"] },
+    );
+    return await child.exited;
+  } catch (err) {
+    console.error(`darkf ${command}: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  }
+}
+
+// `darkf login` and `darkf logout` forward to the daemon binary (REQ-1). A
+// non-zero daemon result keeps the daemon's error and exit code. Only a
+// successful login calls the start helper, because the stored login now
+// exists (design.md "Start rule").
+export async function loginCmd(args: string[] = [], deps: DaemonHookDeps = {}): Promise<number> {
+  const code = await forwardDaemonCommand("login", args, deps);
+  if (code !== 0) return code;
+  startDaemon(daemonHookDeps(deps));
+  return 0;
+}
+
+export async function logoutCmd(args: string[] = [], deps: DaemonHookDeps = {}): Promise<number> {
+  return await forwardDaemonCommand("logout", args, deps);
 }
 
 // The detached worker: the process that actually calls run(), then best-effort
@@ -956,9 +1043,14 @@ function printDigest(entry: RegistryEntry, state: TerminalState, journalText: st
   }
 }
 
-async function statusCmd(args: string[]): Promise<number> {
+/**
+ * Local status output (docs/specs/_built/detached-run-monitor): print the
+ * existing digest and return its exit code. The reporting block is added after
+ * this output and never changes the exit code (REQ-4, D-8, D-12).
+ */
+function printLocalStatus(args: string[], cwd?: string): number {
   const { runId } = parseFlags(args);
-  const res = resolveRun(projectRoot(), runId);
+  const res = resolveRun(projectRoot(cwd), runId);
 
   switch (res.kind) {
     case "none":
@@ -986,6 +1078,43 @@ async function statusCmd(args: string[]): Promise<number> {
       return statusExit(state);
     }
   }
+}
+
+/**
+ * The reporting block hook (daemon-hook design.md "Status rule"): keep the
+ * local output and exit code, then print the login, daemon, and run reporting
+ * lines. With no login, send no query. With a login, start the daemon and
+ * send one status query with a 2 second limit unless the spawn failed
+ * (REQ-1, REQ-3, REQ-4, NFR-1).
+ */
+export async function statusCmd(args: string[] = [], deps: DaemonHookDeps = {}): Promise<number> {
+  const code = printLocalStatus(args, deps.cwd);
+
+  const env = deps.env ?? process.env;
+  const now = deps.now ?? (() => Date.now());
+  const login = readLoginState(env);
+
+  let start: StartResult;
+  let reply: StatusReply;
+  if (login.kind === "none") {
+    start = { kind: "skipped", reason: "no login" };
+    reply = { kind: "none", reason: "no login" };
+  } else {
+    start = startDaemon(daemonHookDeps(deps));
+    if (start.kind === "failed") {
+      reply = { kind: "none", reason: "spawn failed" };
+    } else {
+      const runIds = listEntries(projectRoot(deps.cwd)).map((entry) => entry.runId);
+      reply = await queryStatus({
+        socketPath: daemonSocketFile(env),
+        runIds,
+        now,
+      });
+    }
+  }
+
+  console.log(renderReportingBlock({ login, start, reply }));
+  return code;
 }
 
 /**
@@ -1376,6 +1505,14 @@ async function main(): Promise<void> {
   }
   if (cmd === "status") {
     process.exit(await statusCmd(rest));
+    return;
+  }
+  if (cmd === "login") {
+    process.exit(await loginCmd(rest));
+    return;
+  }
+  if (cmd === "logout") {
+    process.exit(await logoutCmd(rest));
     return;
   }
   if (cmd === "monitor") {
