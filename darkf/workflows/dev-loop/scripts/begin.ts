@@ -53,6 +53,25 @@ export default function begin(_handoff: unknown, info: DispatchInfo) {
     return { event: "branch_failed", output: { reason } };
   }
 
+  // Bootstrap and self-heal before the gate. A fresh linked worktree has
+  // no node_modules, and the gate dies on bun-types before it says why
+  // (run 6f1a11c6). Formatting churn on committed files turns the lint
+  // gate red (run 6a95875f, unformatted concepts.json). Install when the
+  // folder is missing, apply biome's safe fixes, and let the healed files
+  // ride the branch — Finish commits them — so the gate judges the healed
+  // tree instead of refusing it.
+  const [, nm] = sh(info.rootDir, "test", "-d", "node_modules");
+  if (nm !== 0) {
+    const install = sh(info.rootDir, "bun", "install");
+    if (install[1] !== 0) {
+      return {
+        event: "branch_failed",
+        output: { reason: `bun install failed:\n${install[0].slice(-2000)}` },
+      };
+    }
+  }
+  sh(info.rootDir, "bunx", "biome", "check", "--write", ".");
+
   // Pre-flight: the tree this run rides on must pass the same gate the
   // loop's Test step enforces. A red tree on master cost the journal run
   // its first Test cycle before the feature even started (unformatted

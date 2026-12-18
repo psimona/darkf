@@ -78,13 +78,18 @@ export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): 
     const foreign = /already used by worktree at '(.+)'/.exec(checkout[0]);
     const home = foreign?.[1]?.trim();
     if (!home) {
-      return { event: "merge_failed", output: { failure: `checkout master failed: ${checkout[0]}` } };
+      return {
+        event: "merge_failed",
+        output: { failure: `checkout master failed: ${checkout[0]}` },
+      };
     }
     const [dirty, dirtyRc] = sh(home, "git", "status", "--porcelain");
     if (dirtyRc !== 0) {
       return {
         event: "merge_failed",
-        output: { failure: `worktree holding master ('${home}') is unreadable — human merge required` },
+        output: {
+          failure: `worktree holding master ('${home}') is unreadable — human merge required`,
+        },
       };
     }
     const dirtyPaths = dirty
@@ -93,7 +98,10 @@ export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): 
       .filter((p) => p !== "");
     const [changed, changedRc] = sh(home, "git", "diff", "--name-only", `master..${branch}`);
     if (changedRc !== 0) {
-      return { event: "merge_failed", output: { failure: `diff master..${branch} failed: ${changed[0]}` } };
+      return {
+        event: "merge_failed",
+        output: { failure: `diff master..${branch} failed: ${changed[0]}` },
+      };
     }
     const changedPaths = new Set(changed.split("\n").filter((p) => p !== ""));
     const overlap = dirtyPaths.filter((p) => changedPaths.has(p));
@@ -107,7 +115,10 @@ export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): 
     }
     const ff = sh(home, "git", "merge", "--ff-only", branch);
     if (ff[1] !== 0) {
-      return { event: "merge_failed", output: { failure: `fast-forward in '${home}' failed: ${ff[0]}` } };
+      return {
+        event: "merge_failed",
+        output: { failure: `fast-forward in '${home}' failed: ${ff[0]}` },
+      };
     }
     // The run worktree stays on the feature branch, so the branch delete
     // below cannot run — keep it and say so.
