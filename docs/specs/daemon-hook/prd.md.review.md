@@ -1,28 +1,27 @@
 ---
 document: prd.md
-pass: 1
+pass: 2
 verdict: PASS
 findings:
-  - id: closed-oq-still-listed
-    class: other
+  - id: req5-not-user-observable
+    class: not_user_observable
     severity: advisory
-    file: docs/specs/daemon-hook/prd.md
-    line: 157
-    message: "The changelog says OQ-1 is closed and REQ-5 is deleted. OQ-1 is still open in the list, and REQ-5 now holds the login start. Remove OQ-1 or update the changelog."
+    file: prd.md
+    line: 44
+    message: REQ-5 states a test-suite property. A user does not see it. Move it to a constraint or to the design.
+    carry_over: true
 fixed:
-  - logout-stops-process-contradiction
-  - version-req-not-singular
+  - req6-not-singular
 ---
 
 # Review of prd.md
 
-**VERDICT: PASS** (pass 1)
+**VERDICT: PASS** (pass 2)
 
 ## Advisory
 
-- [NEW] `closed-oq-still-listed` (other) docs/specs/daemon-hook/prd.md:157: The changelog says OQ-1 is closed and REQ-5 is deleted. OQ-1 is still open in the list, and REQ-5 now holds the login start. Remove OQ-1 or update the changelog.
+- [CARRY-OVER] `req5-not-user-observable` (not_user_observable) prd.md:44: REQ-5 states a test-suite property. A user does not see it. Move it to a constraint or to the design.
 
 ## Fixed
 
-- `logout-stops-process-contradiction`
-- `version-req-not-singular`
+- `req6-not-singular`

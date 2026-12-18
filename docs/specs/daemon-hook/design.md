@@ -1,112 +1,137 @@
 ---
-status: draft
+status: approved
 ---
 
 # Daemon hook Design Document
 
 ## Need
 
-`darkf status` shows only the local run state. Nothing starts the daemon, and no reporting state reaches the user (REQ-1, REQ-7). The `darkf-daemon` package is private, so the CLI half needs a mock daemon to build and test the hook (REQ-16). The users are people who run workflows with `darkf run`, `darkf start`, `darkf login` and `darkf status`.
+`darkf status` shows only the local run state. Nothing starts the daemon, and no reporting state reaches the user (REQ-1, REQ-4). The `darkf-daemon` package is private, so the CLI half needs a mock daemon process to build and test the hook (REQ-5). The users are people who run workflows with `darkf run`, `darkf start`, `darkf login`, and `darkf status`.
 
 ## Success Criteria
 
-- With a login, `darkf run` and `darkf start` spawn the daemon detached and do not wait for it (REQ-1, REQ-4).
-- The spawn carries `--root <project root>`. The root is the nearest parent directory with `.git` (REQ-2).
-- With no login, nothing spawns and the block prints `login: none` and `reporting: unknown (no login)` (REQ-3).
-- `darkf login` spawns the daemon after it writes the login. `darkf logout` removes the login and ends the daemon (REQ-5).
-- `darkf status` prints the block on every exit path. The local output and the exit code stay the same (REQ-6, REQ-7, REQ-11).
-- With the mock stopped, `darkf status` returns in about two seconds with `reporting: unknown (starting)` (REQ-6, REQ-10).
-- The block uses only the texts of REQ-9 and shows no token (REQ-9, REQ-11).
-- The spawn names an exact `1.x` version. It never names `@latest` (REQ-4, REQ-12, REQ-14).
-- A run start does not wait on the registry or the daemon (NFR-1).
-- The test suite passes offline and loads no package from the network (REQ-16).
+- With a login, `darkf run`, `darkf start`, `darkf login`, and `darkf status` spawn the daemon detached and leave its process group (REQ-1).
+- The second `darkf status` shows `daemon: running pid <pid>` with the pid of that daemon (REQ-1).
+- The spawn carries `--root <project root>` and names the newest known `1.x` version from the version cache. It never names `@latest` (REQ-2).
+- One `darkf status` leaves one daemon process, and its pid matches the pid in the block (REQ-2).
+- With the daemon stopped, `darkf status` adds at most 2 seconds and prints `reporting: unknown (starting)` (REQ-3, NFR-1).
+- `darkf status` prints the block with a login line, a daemon line, and one line for each run. A run that ended shows `<id>: reporting: complete`. A project with no login shows `login: none` (REQ-4).
+- The block adds to the output. It keeps the local output and the exit code the same (REQ-4).
+- The block shows no token (REQ-4).
+- The test suite passes offline against a mock daemon process and loads no `darkf-daemon` package from the network (REQ-5).
 
 ## Non-Functional Requirements
 
-The PRD numbers one NFR, NFR-1, and its 2-second budget sits in REQ-6. The design keeps both as follows.
-
 | NFR ID | Requirement Summary | Design Response | Verification Approach |
-|--------|---------------------|-----------------|-----------------------|
-| REQ-6 | The status query ends within 2 seconds | `queryStatus` sets a 2000 ms timer on the socket and returns the `starting` reason when it fires | A CLI test with a mock that never answers. The test asserts the block and a time below 2.5 seconds |
-| REQ-1 | No command waits on the daemon | `startDaemon` spawns with `detached: true`, `stdio: "ignore"` and `unref()`. It returns at once | A CLI test with a spawn dependency that never exits. The command still completes |
-| NFR-1 | A run start does not wait | The start reads the cache from a file. The registry refresh runs detached. No network call runs in the command | A CLI test with a registry fetch that never answers and a spawn that never exits. `darkf run` completes in its usual time |
+|---|---|---|---|
+| NFR-1 | The status query shall end within 2 seconds, so `darkf status` adds at most 2 seconds when the daemon does not answer. | The status client sets a 2000 ms limit on the socket request and returns the `starting` reason when it expires. The other commands never send a status query. | A CLI test uses a mock daemon that never answers. The test asserts `reporting: unknown (starting)` and a total added time below 2.5 seconds. |
 
 ## Components and Composition
 
 | Component | Phrase | In | Out |
 |---|---|---|---|
-| Daemon start helper | Spawns the daemon detached, once for each host command | project root, resolved version, spawn dependency | a start result: `started` or `spawn failed` |
-| Login source | Tells whether a login exists | stored login file, environment | a yes or no, and the address |
-| Version step | Gives the newest `1.x` from the cache, and refreshes it in the background | cache file, registry answer, clock | one version string |
-| Status client | Sends one status query on the socket | socket path, run ids | the reply as data, or a failure reason |
-| Block renderer | Turns the login, the start result and the reply into lines | login summary, start result, reply or reason | the block text |
-| Host command hooks | Call the helper from `darkf run`, `darkf start`, `darkf login`, `darkf status` and `darkf logout` | command name | none |
-| Mock daemon | Binds the socket, answers `status`, records the request | request line | a reply line |
+| Daemon start helper | Spawns the daemon detached, once for each host command (REQ-1, REQ-2) | project root, spawn function | a `StartResult` |
+| Login source | Tells whether a login exists and gives its address (REQ-1, REQ-4) | stored login, environment | a `LoginState` |
+| Version step | Gives the newest known `1.x` from the cache, and refreshes it in the background (REQ-2) | cache file, registry answer, clock | one version string |
+| Status client | Sends one status query on the daemon socket (REQ-3) | socket path, run ids, clock | a `StatusReply`, or the `starting` reason |
+| Block renderer | Turns the login state, the start result, and the reply into lines (REQ-4) | `LoginState`, `StartResult`, `StatusReply` | the block text |
+| Host command hooks | Call the helper from `darkf run`, `darkf start`, `darkf login`, and `darkf status`. Forward `login` and `logout` to the daemon (REQ-1) | command name | none |
+| Mock daemon | Binds a socket and answers `status` in the line protocol of `tracking` (REQ-5) | request line | reply line |
 
 Connections:
 
-- A host command hook asks the login source. With a login, it passes the project root and the cached version to the start helper.
-- `darkf status` then passes the run ids to the status client. It passes the login summary, the start result and the client output to the block renderer.
-- The mock daemon replaces the production daemon on the socket. The spawn dependency of a test starts it.
+- A host command hook asks the login source. With a login, it passes the project root to the start helper.
+- `darkf status` then reads the run ids from `listEntries`. It passes the run ids to the status client. It passes the login state, the start result, and the client output to the block renderer.
+- The mock daemon replaces the production daemon on the socket in tests. The spawn function that the test gives starts the mock.
 
 ```mermaid
 flowchart TD
     subgraph cli["module darkf-cli (darkf/src/cli)"]
-        subgraph inbound["adapter.inbound"]
-            IDX["Host command hooks"]
-            LOGIN["Host command hooks: login and logout (new)"]
+        subgraph cli_in["adapter.inbound"]
+            HOOK["Host command hooks: runCmd, startCmd, statusCmd (new hooks)"]
+            LOGINOUT["darkf login and logout hooks (new)"]
+            LOCAL["Local status output: resolveRun, classifyTerminal, printDigest (existing)"]
         end
-        subgraph svc["domain.service"]
+        subgraph cli_svc["domain.service"]
             HELP["Daemon start helper (new)"]
             LOGSRC["Login source (new)"]
             VER["Version step (new)"]
             CLIENT["Status client (new)"]
             BLOCK["Block renderer (new)"]
         end
-        subgraph outb["adapter.outbound"]
-            SPAWN["Detached spawn of the daemon (new use)"]
-            CACHE["XDG state: daemon-version.json (new)"]
-            REG["registry fetch: newest 1.x (new use)"]
+        subgraph cli_out["adapter.outbound"]
+            WRITE["writeJsonState (existing)"]
+            SPAWN["Detached Bun.spawn with unref (new use)"]
+            REGFETCH["Package registry fetch (new use)"]
         end
-        subgraph test["test"]
-            MOCK["Mock daemon (new, test only)"]
+        subgraph cli_model["domain.model"]
+            TYPES["DaemonReason, StartResult, RunReporting, StatusReply, VersionCache, LoginState (new)"]
+            UPD["UpdateDeps (existing)"]
         end
     end
-    subgraph kit["module kit (darkf/src/kit)"]
-        PR["Project registry"]
+    subgraph kit["module darkf-kit (darkf/src/kit)"]
+        PROOT["projectRoot (existing)"]
+        LIST["listEntries (existing)"]
     end
     subgraph daemon["module darkf-daemon (outside this repo)"]
-        SOCK["daemon socket, line protocol (tracking)"]
-        LSTORE["stored login (backplane-connection)"]
-        BIN["daemon binary login and logout (new use)"]
+        BIN["darkf-daemon binary: login, logout (new use)"]
+        LOCK["daemon lock (tracking)"]
+        SOCK["status socket and line protocol (tracking)"]
+        LOGINFILE["stored login login.json (backplane-connection)"]
     end
-    HELP -->|"project root"| PR
-    IDX -->|"command name"| HELP
-    LOGIN -->|"command name"| HELP
-    LOGIN -->|"login and logout"| BIN
-    HELP -->|"login state"| LOGSRC
-    LOGSRC -->|"reads"| LSTORE
-    LOGSRC -->|"login summary"| BLOCK
-    HELP -->|"cached version"| VER
-    VER -->|"cached version and date"| CACHE
-    VER -->|"refresh, detached"| REG
-    HELP -->|"--root path, version"| SPAWN
-    IDX -->|"run ids"| CLIENT
-    CLIENT -->|"status request"| SOCK
-    SOCK -->|"status reply"| CLIENT
+    subgraph files["user state and project storage"]
+        CACHE["daemon-version.json (new)"]
+        REGENT["registry/runId.json (existing)"]
+        UPDATEPATH["updateStateFile path rule (existing)"]
+    end
+    subgraph test["module test"]
+        MOCK["Mock daemon process (new, test only)"]
+    end
+    HOOK -->|"command name"| HELP
+    LOGINOUT -->|"login and logout command"| BIN
+    LOGINOUT -->|"command name"| HELP
+    HELP -->|"login question"| LOGSRC
+    LOGSRC -->|"reads existence and address"| LOGINFILE
+    LOGSRC -->|"login state"| BLOCK
+    HELP -->|"version question"| VER
+    VER -->|"reads version and date"| CACHE
+    VER -->|"writes version and date"| WRITE
+    WRITE -->|"JSON"| CACHE
+    UPDATEPATH -->|"state path rule"| CACHE
+    VER -->|"refresh once a day"| REGFETCH
+    REGFETCH -->|"newest 1.x"| WRITE
+    HELP -->|"project root"| PROOT
+    HELP -->|"detached argv with root and version"| SPAWN
+    SPAWN -->|"starts"| BIN
+    BIN -->|"takes"| LOCK
+    HOOK -->|"run ids"| LIST
+    LIST -->|"reads"| REGENT
+    HOOK -->|"run ids"| CLIENT
+    CLIENT -->|"status request line"| SOCK
+    SOCK -->|"status reply line"| CLIENT
+    CLIENT -->|"StatusReply"| BLOCK
+    HELP -->|"StartResult"| BLOCK
+    BLOCK -->|"block lines"| HOOK
+    HOOK -->|"keeps local output and exit code"| LOCAL
     MOCK -.->|"replaces in tests"| SOCK
-    CLIENT -->|"reply or reason"| BLOCK
-    HELP -->|"start result"| BLOCK
-    BLOCK -->|"block lines"| IDX
+    UPD -->|"dependency shape"| HELP
+    TYPES -->|"types"| HELP
+    TYPES -->|"types"| CLIENT
+    TYPES -->|"types"| BLOCK
 ```
 
 ## Domain Types
 
 ### darkf-cli owns
 
+`darkf-cli` owns every type below. Only the daemon start helper, the version step, the status client, and the block renderer read them. No other module reads them.
+
 ```ts
 type DaemonReason = "no login" | "starting" | "spawn failed" | "no socket" | "bad reply"; // new
-type StartResult = { kind: "started" } | { kind: "skipped"; reason: "no login" } | { kind: "failed"; reason: "spawn failed" }; // new
+type StartResult =
+  | { kind: "started" }
+  | { kind: "skipped"; reason: "no login" }
+  | { kind: "failed"; reason: "spawn failed" }; // new
 type RunReporting =
   | { id: string; state: "not started" }
   | { id: string; state: "waiting"; acked: number; total: number }
@@ -116,74 +141,100 @@ type StatusReply =
   | { kind: "reply"; pid: number; runs: RunReporting[] }
   | { kind: "none"; reason: DaemonReason }; // new
 type VersionCache = { version: string; checkedAt: number }; // new
+type LoginState =
+  | { kind: "none" }
+  | { kind: "active"; address: string }; // new
 ```
 
-- The darkf-cli module owns all the types here. Only the block renderer and the status command read them.
-- **DaemonReason.** These values are the full list. No other reason text reaches the block (REQ-10).
-- **StatusReply.** The client maps a reply it cannot read, and an unknown protocol version, to `bad reply`. It maps a missing socket to `no socket`. It maps no answer for 2 seconds to `starting` (REQ-10).
-- **RunReporting.** The run state names come from the `tracking` spec. The CLI computes none of them. It prints what the reply holds (REQ-8).
-- **VersionCache.** It holds one exact `1.x` string and the time of the check (REQ-12).
-- The renderer derives the daemon state from `StatusReply` and `StartResult`. No row stores it (REQ-8).
+- **DaemonReason.** These values are the full list. No other reason text reaches the block (REQ-1, REQ-3, REQ-4).
+- **StartResult.** `started` means the spawn call made a child. `skipped` means no login exists. `failed` means the spawn call failed at once (REQ-1).
+- **RunReporting.** The state names and the counts come from the `tracking` reply. The CLI computes none of them (REQ-4).
+- **StatusReply.** The status client maps a reply it cannot read, an error field, and an unknown protocol version to `bad reply`. It maps a missing socket to `starting`. It maps no answer within 2 seconds to `starting` (REQ-3, NFR-1).
+- **VersionCache.** `version` holds one exact `1.x` version. `checkedAt` holds the time of the last check in milliseconds (REQ-2).
+- **LoginState.** `none` means no login exists. `active` holds the address for the login line (REQ-1, REQ-4).
+- The block renderer derives the daemon state from `StatusReply` and `StartResult`. No row stores that state (REQ-4).
+
 ## Storage
 
 ### Version cache
 
-- One file: `daemon-version.json` in the XDG state folder of darkf. It follows the rule of `updateStateFile` in `darkf/src/cli/index.ts`. `writeJsonState` writes it (REQ-12, REQ-13).
-- The file is a plain record of `VersionCache`. The file needs no migration.
-- No delete path — lifecycle N/A.
+- One file: `daemon-version.json` in the state folder of darkf. The path follows the rule of `updateStateFile` in `darkf/src/cli/index.ts`: `$XDG_STATE_HOME/darkf`, or `$HOME/.local/state/darkf` when the variable has no value. `writeJsonState` in `darkf/src/cli/state-file.ts` writes the file (REQ-2).
+- The file is a plain JSON record of `VersionCache`. It needs no migration.
+- A file with a damaged shape or a version that is not `1.x` reads as no cache (REQ-2).
 
-The CLI stores no other data. It reads the login store of backplane-connection and the registry entries of the project. It reads no daemon file (REQ-8).
+#### Field Classification
+
+| Field | Authored (stored) | Derived (recomputed) | Storage location |
+|---|---|---|---|
+| `version` | yes | no | `daemon-version.json.version` |
+| `checkedAt` | yes | no | `daemon-version.json.checkedAt` |
+
+### Data Lifecycle
+
+No delete path — lifecycle N/A.
+
+This feature stores no other data of its own. The CLI already stores registry entries and update state. It reads the login store of `backplane-connection` and the registry entries of the project. It reads no daemon file (REQ-4).
 
 ## Core Logic
 
 ### Start rule
 
-The start helper selects whether to spawn. It runs once for each host command (REQ-1, REQ-5, REQ-6).
+`darkf-cli` owns the start rule. The daemon start helper selects whether to spawn. It runs once for each host command (REQ-1).
 
 **Steps:**
-1. Ask the login source. The login source is the stored login, or an environment that holds both an address and a token (REQ-1, REQ-3).
-2. With no login, return `skipped`. Spawn nothing (REQ-3).
-3. Read the project root with `projectRoot()` from `darkf/src/kit/registry.ts` (REQ-2).
-4. Read the version from the cache (see "Version rule").
-5. Spawn `bun x darkf-daemon@<version> --root <root>` detached, with `stdio: "ignore"`. Call `unref()`. Do not wait (REQ-1, REQ-4).
-6. If the spawn call fails or reports a failure at once, return `failed` with `spawn failed` (REQ-10).
+1. Ask the login source. A login exists when a stored login exists. It also exists when the environment holds both an address and a token (REQ-1, D-5, D-6).
+2. With no login, return `{ kind: "skipped", reason: "no login" }`. Spawn nothing (REQ-1, D-5).
+3. Read the project root with `projectRoot()` from `darkf/src/kit/registry.ts` (REQ-1).
+4. Read the version through the version step with the version rule (REQ-2).
+5. Spawn `bun x darkf-daemon@<version> --root <root>` with an argument list. Use `detached: true`, `stdio: ["ignore", "ignore", "ignore"]`, and `unref()`. The new process group keeps the daemon running. It runs after the command ends, after Ctrl-C, and after the terminal closes (REQ-1, D-15).
+6. If the spawn call fails at once, return `{ kind: "failed", reason: "spawn failed" }` (REQ-1).
 
-The helper never checks for a running daemon. The daemon lock stops a duplicate (REQ-15). The helper never compares versions and never stops a daemon for a version reason (REQ-15).
+The helper never checks for a running daemon. It never compares versions and never stops a daemon. The daemon lock stops a duplicate (D-2, D-11, NG-7).
 
-`darkf run` and `darkf start` call the helper after the registry entry exists. A failure never changes their exit code or output (REQ-1). `darkf login` runs `bun x darkf-daemon login` and then calls the helper. `darkf logout` runs `bun x darkf-daemon logout`, which removes the login. The daemon ends on its next control tick (REQ-5). The CLI sends no socket request of its own for login or logout.
+The hooks call the helper as follows:
+
+- `runCmd` and `startCmd` call the helper after their registry entry exists. A failure never changes their output or exit code (REQ-1, D-8).
+- `darkf login` passes to `darkf-daemon login`. After a successful save, it calls the helper (REQ-1, D-6).
+- `darkf logout` passes to `darkf-daemon logout`. The daemon ends on its next control tick. The CLI sends no socket request of its own for `login` or `logout` (REQ-1).
+- `darkf status` calls the helper before its status query. It does not wait for daemon readiness (REQ-3, D-9).
+
+When the forwarded `darkf-daemon login` or `darkf-daemon logout` call fails, the command prints the daemon error and returns the exit code of the daemon call (REQ-1).
 
 ### Version rule
 
-**Steps:**
-1. Read `VersionCache` from the file. No network call runs in the command (NFR-1).
-2. If `checkedAt` is less than one day old, return `version` (REQ-12).
-3. Otherwise write `checkedAt` as now, so that one refresh a day runs, and
-   spawn the refresh detached. Do not wait for it (NFR-1).
-4. Return the cached `version`. With no cache, return the major `1`, so that the
-   spawn is `darkf-daemon@1` (REQ-4, REQ-12, REQ-13).
-5. The refresh asks the registry for the newest `1.x` and writes the cache. When
-   the registry does not answer, it keeps the cached version (REQ-13).
+`darkf-cli` owns the version rule. The version step reads the cache and does not wait on the network (REQ-2, NFR-1).
 
-The helper never assembles the string `@latest` (REQ-14). The refresh uses the
-bun registry setup of the machine, as the install does.
+**Steps:**
+1. Read `VersionCache` from `daemon-version.json`. No network call runs in the command (REQ-2).
+2. Accept `version` only when it is a `1.x` version. With no accepted version, use `1` as the package range (REQ-2).
+3. If `checkedAt` is less than one day old, return the accepted version.
+4. Otherwise write `checkedAt` as now, so that one refresh a day runs, and spawn the refresh detached. Do not wait for it (REQ-2).
+5. The refresh asks the package registry for the newest `1.x` version that accepts the running darkf version. It writes the answer and the check time with `writeJsonState`. When the registry does not answer, the cache keeps the earlier version (REQ-2).
+
+The spawn names the exact accepted `1.x` version, or `@1` when the cache holds no accepted version. The helper never assembles the string `@latest` (REQ-2).
 
 ### Status rule
 
+`darkf-cli` owns the status rule. `_built/detached-run-monitor` owns the local output. `statusCmd` keeps its local output and exit code as `_built/detached-run-monitor` defines them (REQ-4, D-8, D-12).
+
 **Steps:**
-1. `statusCmd` prints its local output and computes its exit code as today. It keeps both unchanged (REQ-11).
-2. It asks the login source. With no login, it prints `login: none`, `daemon: not running (no login)` and `reporting: unknown (no login)`, and sends no query (REQ-3).
-3. It calls the start helper. It does not wait for readiness (REQ-6).
-4. It sends one status request with the run ids of the project. The ids come from `listEntries` in `darkf/src/kit/registry.ts`. The client waits at most 2 seconds (REQ-6).
-5. It prints the block, then it returns the saved exit code. This holds on the paths `none`, `noSuchRun` and `ambiguous` as well (REQ-7).
+1. `darkf status` keeps its local output and exit code. Save the exit code. This holds on every path, including `none`, `noSuchRun`, and `ambiguous` (REQ-4, D-12).
+2. Ask the login source. With no login, print `login: none`, `daemon: not running (no login)`, and `reporting: unknown (no login)`. Send no query (REQ-4, D-5).
+3. With a login, call the daemon start helper (REQ-1, REQ-3).
+4. Read the project run ids (REQ-4).
+5. If the start result is `failed`, send no status query. Otherwise, send one status request with `op: "status"` and the run ids, as `tracking` defines. Wait at most 2000 ms for the reply (REQ-3, NFR-1, D-13).
+6. Print the block. Return the saved exit code (REQ-4, D-8).
+
+The socket path comes from the XDG state folder, as `tracking` defines. The CLI reads no daemon file (REQ-4, D-7).
 
 ### Block rule
 
-The block renderer owns the text (REQ-9). It prints these lines in order:
+`darkf-cli` owns the block rule. The block renderer owns the block text (REQ-4). It prints the lines in this order:
 
-1. The login line: `login: active at <address>` or `login: none`. The login summary of backplane-connection REQ-12 gives the address. The stored login is the only source (REQ-9).
-2. The daemon line. A reply gives `daemon: running pid <pid>`. A `starting` reason gives `daemon: starting`. Any other reason gives `daemon: not running (<reason>)`.
-3. With no run state available: `reporting: unknown (<reason>)`.
-4. With a reply: one line for each run, from `RunReporting` (REQ-9).
+1. The login line: `login: active at <address>` or `login: none`. The login source gives the address. This line shows no token (REQ-4, D-10, D-14).
+2. The daemon line. A `failed` `StartResult` sets the daemon line to `daemon: not running (spawn failed)` before any status reply. A reply gives `daemon: running pid <pid>`. The `starting` reason gives `daemon: starting`. Any other reason gives `daemon: not running (<reason>)`.
+3. With no reply, one line: `reporting: unknown (<reason>)` (REQ-3).
+4. With a reply, one line for each run: `<id>: reporting: not started`, `<id>: reporting: waiting (<acked> of <total> entries)`, `<id>: reporting: complete`, or `<id>: reporting: stopped (<reason>)`. The state names come from `tracking` (REQ-4).
 
 **Example:** A login exists. The daemon holds run `r1` with 3 of 5 entries sent. The block is:
 
@@ -193,49 +244,56 @@ daemon: running pid 4242
 r1: reporting: waiting (3 of 5 entries)
 ```
 
-With no login, the block is `login: none`, `daemon: not running (no login)` and `reporting: unknown (no login)` (REQ-3).
+With no login, the block is `login: none`, `daemon: not running (no login)`, and `reporting: unknown (no login)` (REQ-4).
 
-The block holds no token. The renderer takes no token as input (REQ-11).
+The block holds no token. The renderer takes no token as input (REQ-4, D-10).
 
 ### Test seam
 
-Each of these commands takes its spawn function, its registry fetch, and its clock as parameters of a dependency object, as `UpdateDeps` does for the update gate. A test passes a spawn function that starts the mock daemon. The production code reads no test switch (REQ-16). A test sets `HOME` and the `XDG_*` settings to a temporary folder to supply the login store.
+The command hooks take a dependency object with the spawn function, the registry fetch, and the clock, as `UpdateDeps` does for the update gate. A test passes a spawn function that starts the mock daemon. The production code reads no variable that selects a mock (REQ-5, D-4, OQ-1).
 
-The mock daemon is a small Bun script in `darkf/src/test/`. It binds a socket in the temporary folder. It answers `status` with the line protocol of the `tracking` spec and records the request. A mode flag makes it reply after the time limit, reply with bad text, or not bind. The flag serves REQ-16.
+A test sets `HOME` and `XDG_STATE_HOME` to a temporary folder. The CLI finds the login store, the version cache, and the socket by its path rules. The test needs no new login seam (REQ-5, OQ-2).
+
+The mock daemon is a small Bun script in `darkf/src/test/`. It binds a socket in the temporary folder and answers `status` in the line protocol of `tracking`. It records each request. A mode flag makes it delay past 2 seconds, send bad text, or bind no socket. The spawn dependency replaces the CLI spawn, so no test gets the `darkf-daemon` package from the network (REQ-5).
 
 ## Failure Behavior
 
 | Condition | Result |
 |---|---|
-| No login | Nothing spawns. The block states `login: none` (REQ-3) |
-| Spawn fails at once | The command continues. The block states `daemon: not running (spawn failed)` (REQ-10) |
-| The package or the registry does not exist | The run stays unchanged. The next `darkf status` states the reason (REQ-4) |
-| The socket does not exist | `daemon: not running (no socket)` (REQ-10) |
-| No answer within 2 seconds | `daemon: starting` and `reporting: unknown (starting)` (REQ-10) |
-| Unreadable reply or unknown protocol version | `bad reply` (REQ-10) |
-| The registry does not answer | The helper uses the cached version (REQ-13) |
-| A different operating system user owns the socket | The query fails and the block shows the unknown state (A-1) |
+| No stored login and no login from the environment | Nothing spawns. The block prints `login: none`, `daemon: not running (no login)`, and `reporting: unknown (no login)` (REQ-1, REQ-4, D-5) |
+| The spawn call fails at once | The command continues unchanged. The block prints `daemon: not running (spawn failed)` (REQ-1) |
+| The socket does not exist | The block prints `daemon: starting` and `reporting: unknown (starting)` (REQ-3) |
+| The daemon does not answer within 2 seconds | The block prints `daemon: starting` and `reporting: unknown (starting)` (REQ-3, NFR-1) |
+| The reply has a bad JSON shape, carries an error field, or has an unknown protocol version | The block prints `daemon: not running (bad reply)` and `reporting: unknown (bad reply)` (REQ-3, REQ-4) |
+| The registry refresh fails | The cache keeps the earlier version (REQ-2) |
+| The version cache has no file or has a bad shape | The spawn uses the range `1` (REQ-2) |
+| The package `darkf-daemon` does not exist | The spawn fails at once. The run stays unchanged (REQ-1) |
+| The forwarded `darkf-daemon login` or `darkf-daemon logout` call fails | The command prints the daemon error and returns the non-zero exit code of the daemon call (REQ-1) |
 
-- The block prints no token. The renderer cannot receive one (REQ-11).
-- The reply is input that the CLI does not accept as safe. The client parses it as JSON, checks each field type, and maps any mismatch to `bad reply`.
-- A run id from the reply prints as text only. The client strips control codes from it, so that a bad reply cannot change the terminal.
-- The environment login stays in memory. The CLI writes it nowhere. The daemon reads it from its own environment (D-6).
+- The CLI treats the socket reply as input from outside. The status client parses it as JSON, checks each field type, and maps a mismatch to `bad reply` (REQ-3).
+- A run id and a reason print as text only. The renderer removes control characters from each before it prints (REQ-4).
+- The block shows no token. The renderer cannot receive a token (REQ-4, D-10).
+- A login from the environment stays in memory. The CLI writes it nowhere and passes it to no command argument. The daemon reads it from its own environment (D-6).
+- The spawn uses an argument list and a version checked as `1.x`. No command text runs (REQ-2).
+- The daemon socket belongs to `tracking`, with a user-only mode in a user-only folder. A different operating system user gets no answer, and the block prints the unknown state (`tracking`).
 
 ## Delivery Order
 
-1. The block renderer and the status client, with the mock daemon and the test seam (REQ-7 to REQ-11, REQ-16).
-2. The start helper and the version step (REQ-1 to REQ-4, REQ-12 to REQ-14, NFR-1).
-3. The hooks in `runCmd`, `startCmd`, `statusCmd`, and the login and logout commands (REQ-1, REQ-5, REQ-6).
+1. The version step, the daemon start helper, the login source, and the hooks in `darkf run`, `darkf start`, `darkf login`, and `darkf status` (REQ-1, REQ-2).
+2. The status client and the block renderer, with the hook in `darkf status` (REQ-3, REQ-4, NFR-1).
+3. The mock daemon and the test seam (REQ-5).
 
 All three steps ship in one release.
 
 ## Dependencies and Risks
 
-- **tracking:** owns the socket, the request, the reply and the run state names. The mock follows its line protocol (CON-1). REQ-15 sits in the daemon: the lock record and the signal path are its work.
-- **backplane-connection:** owns the login store, the environment variable names, and the login status summary. The `darkf login` and `darkf logout` commands do not exist in `darkf/src/cli/index.ts` today. This design adds both as thin pass-throughs to `darkf-daemon login` and `darkf-daemon logout`. When the package does not exist, they state the reason. No other spec adds them.
-- **_built/detached-run-monitor:** owns the local output of `darkf status`. The block adds to it and does not restate that output.
-- Risk: a protocol change in the daemon breaks the mock. The CLI then shows `bad reply`, and the mock test fails first.
-- Risk: the helper spawns on every host command. Many starts take process time. The daemon lock ends each second start at once (D-11).
+- **`tracking`:** owns the socket, the request, the reply, and the run state names (`tracking`). This feature calls the `status` request and prints the reply. The block text belongs here (D-13).
+- **`backplane-connection`:** owns the login store, the environment names, the login status summary, and the token rules. This feature reads the login state and starts the daemon when a login exists (D-6, D-14).
+- **`_built/detached-run-monitor`:** owns the local output of `darkf status`. This feature keeps that output and adds the block after it (D-12).
+- **`darkf-daemon`:** owns the daemon lock, the one-daemon rule, and the version compare between daemons (NG-7). The CLI only spawns and never checks for a running daemon (D-2, D-7).
+- Risk: many commands spawn a starter process. The daemon lock makes each second start exit at once (D-11).
+- Risk: a protocol change in the daemon breaks the mock. The status client then prints `bad reply`, and the mock test fails first.
+- Risk: a slow daemon adds up to 2 seconds to `darkf status`. The other commands never wait on reporting (D-9).
 
 ## Open items
 
