@@ -28,7 +28,7 @@ none
 ## Status
 
 Superseded. Grilled well past this ticket's original question — the
-draft spec (`docs/specs/opencode-search-candidates/spec.md`) grew to cover
+shared draft spec (removed unbuilt, 2026-12-18) grew to cover
 a durable run/session schema, two session-detail panels, and reopen
 gating, none of which fit "fix the picker's data source" cleanly anymore.
 Split into three tickets instead of resolved as one:

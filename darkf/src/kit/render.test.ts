@@ -1,4 +1,4 @@
-// Tests for the kit's shape renderer (docs/specs/journal/design.md, "The
+// Tests for the kit's shape renderer (docs/specs/_built/journal/design.md, "The
 // shape and the diagram (core, kit and CLI)"). The drawing moved off the
 // deleted `renderMermaid(workflow)` onto the shape unchanged, so the moved
 // tests keep their expectations and the golden test pins the old text byte

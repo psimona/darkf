@@ -173,7 +173,7 @@ interface PlanProblemSource {
 
 // The herdr-facing line of one run plus the signal herdr maps it to:
 // `blocked` when the view has a stall, a crash or a workflow error,
-// `working` in all other cases (docs/specs/herdr-statusline/design.md,
+// `working` in all other cases (docs/specs/_built/herdr-statusline/design.md,
 // RunLine). Unlike the band line this keeps the `darkf:` prefix — the
 // sidebar sits outside darkf's own host, where the prefix names the source.
 export type RunLine = { signal: "working" | "blocked"; text: string };

@@ -38,8 +38,8 @@ one:
 - **A custom domain.** Flagged as the real fix for `robots.txt`'s
   authority problem (below), not undertaken.
 - **The 30-second demo asset** and the journal-replay mechanism it
-  needs. Split out to `docs/specs/demo-visibility/spec.md` — a
-  genuinely open design, not a documentation change.
+  needs. Split out to its own draft spec (removed unbuilt,
+  2026-12-18) — a genuinely open design, not a documentation change.
 
 ## What shipped
 

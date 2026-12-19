@@ -107,7 +107,7 @@ Message names the dirty files. `--allow-dirty-workflow` overrides.
 
 ## Part: `journal`
 
-`docs/specs/journal/` renames this spec's two run files. Its D-23 names
+`docs/specs/_built/journal/` renames this spec's two run files. Its D-23 names
 the change, and its REQ-9 requires this part. This spec keeps ownership of
 readiness and the worker log, and the gate does not change: `start` still
 waits for proof, and a worker that dies before the proof still lands as

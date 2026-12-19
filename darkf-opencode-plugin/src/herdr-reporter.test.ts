@@ -9,7 +9,7 @@ import { startHerdrReporter } from "./herdr-reporter.ts";
 import type { PickerEntry } from "./locate.ts";
 import type { LiveStore } from "./store.ts";
 
-// The reporter's checks (docs/specs/herdr-statusline/design.md): it reads
+// The reporter's checks (docs/specs/_built/herdr-statusline/design.md): it reads
 // the three herdr variables once (REQ-4), recomputes on each poll tick and
 // sends only on change (D-6), reads a run's end state exactly once
 // (REQ-8, REQ-9), and reports idle with a cleared `display_agent` at a

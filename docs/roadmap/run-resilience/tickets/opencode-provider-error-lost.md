@@ -124,7 +124,7 @@ Decided against for this ticket, each a separate call if the need returns:
   wait covers the unattended case once detection works.
 - A named `provider-quota` crash kind. `usage-limit` already is one; `status`,
   `monitor` and `report` can show its detail line.
-- Sharing the probe with `docs/specs/provider-health-gate/spec.md`.
+- Sharing the probe with `docs/specs/provider-hang/spec.md` (slice 2).
 - `docs/specs/failure-metadata/spec.md`, which adds structured crash fields
   more generally.
 - `claudeCodeRunner`, which has no usage-limit classification at all.

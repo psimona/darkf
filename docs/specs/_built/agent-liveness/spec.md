@@ -109,7 +109,7 @@ build.
 
 ## Part: `journal`
 
-`docs/specs/journal/` carries this spec's liveness channel onto the typed
+`docs/specs/_built/journal/` carries this spec's liveness channel onto the typed
 records. Its D-25 names the split — this spec keeps stall events and the
 progress fields; `journal` owns the line format they ride on — and its
 REQ-9 requires this part.

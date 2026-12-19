@@ -1,6 +1,6 @@
 // The Script handoff writer: puts a leaf visit's handoff where REQ-15
 // stores it and journals the `handoff` record with its `FileRef`
-// (docs/specs/journal/design.md, component row "Script handoff writer",
+// (docs/specs/_built/journal/design.md, component row "Script handoff writer",
 // "Ending a leaf visit (engine)" step 2). At visit end — after the terminal
 // record, before the run advances —
 //

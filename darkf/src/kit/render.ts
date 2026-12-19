@@ -1,5 +1,5 @@
 // The kit's shape renderer: draws a `WorkflowShape` as a Mermaid
-// stateDiagram-v2 (docs/specs/journal/design.md, "The shape and the diagram
+// stateDiagram-v2 (docs/specs/_built/journal/design.md, "The shape and the diagram
 // (core, kit and CLI)", D-13). The drawing code of the deleted
 // `renderMermaid(workflow)` moved onto the shape unchanged — same lines, in
 // the same order — so a diagram draws from the shape of a `workflow-start`

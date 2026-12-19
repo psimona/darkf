@@ -192,7 +192,7 @@ Mapping to other specs. Each owner keeps its behavior.
 - D-5: `failed-terminal` owns the failure outcome, and `output-validation` owns
   the checks of the output. This spec records their verdicts in the terminal
   records.
-- D-6: The earlier draft at `docs/specs/journal/_archived` owns the typed
+- D-6: The earlier draft at `docs/specs/_built/journal/_archived` owns the typed
   records, the heartbeat, the kit exports and the run fold. This spec keeps
   them and changes their shape.
 - D-7: The graph of a run comes from the shape. Today `renderActive` at

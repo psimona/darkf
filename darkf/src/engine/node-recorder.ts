@@ -1,6 +1,6 @@
 // The Node recorder: builds the lifecycle records of the dispatch loop from
 // its loop state and hands each one to the journal writer
-// (docs/specs/journal/design.md, component row "Node recorder", "Recording a
+// (docs/specs/_built/journal/design.md, component row "Node recorder", "Recording a
 // visit (engine)"). It builds each typed record — the lifecycle types of the
 // closed `RecordType` registry with their flat bodies (REQ-3) — and gives it
 // to the `emit` function run() wires to the writer and the `onEvent`

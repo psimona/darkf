@@ -14,7 +14,7 @@ import type { LiveStore } from "./store.ts";
 // every run — date + title — with its own inline filter input, replacing the
 // stacked `pickRun` native select this overlay used to open. The data source
 // is the store's `pickerCandidates`: `listEntries` unfiltered, live and past
-// runs alike (docs/specs/opencode-search-candidates/spec.md), so the search
+// runs alike, so the search
 // the user asked for actually finds history. Selecting a run into the detail
 // view is the tab's own tab-local state (r6/r7) and lives with the detail
 // view (`run-detail.tsx`'s `RunsTabContent`), not here — this module is the

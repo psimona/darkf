@@ -1,4 +1,4 @@
-// The process files of a run (D-6, docs/specs/journal/design.md, "darkf cli
+// The process files of a run (D-6, docs/specs/_built/journal/design.md, "darkf cli
 // owns"): `<runDir>/process/pid` and `<runDir>/process/log`. Both sit in the
 // run tree the engine lays out (REQ-5); each one creates its own folder, so a
 // startup crash before the engine runs still leaves its file behind.

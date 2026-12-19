@@ -60,7 +60,7 @@ function makeEntry(
 }
 
 // Typed journal fixtures: the record shapes the engine writes since the
-// journal feature (docs/specs/journal). Journals written before it have no
+// journal feature (docs/specs/_built/journal). Journals written before it have no
 // reader anymore (NG-6: the old layout breaks, with no fallback).
 const R = "run-id";
 

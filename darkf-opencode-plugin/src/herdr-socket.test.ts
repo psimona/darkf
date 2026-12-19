@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { HerdrReport, HerdrState } from "./herdr-report.ts";
 import { type HerdrSocketReport, herdrSocketWrite } from "./herdr-socket.ts";
 
-// The outbound adapter's checks (docs/specs/herdr-statusline/design.md):
+// The outbound adapter's checks (docs/specs/_built/herdr-statusline/design.md):
 // each request rides its own connection as one JSON line ending in `\n`
 // (herdr 0.9.5 answers the first request per connection and resets — see
 // the module comment), the params match herdr 0.9.5's protocol-22 schema,

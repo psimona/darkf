@@ -21,7 +21,7 @@ export default Plugin.define({
     initOverlay(context, store);
     registerOverlayPanel(context, store);
     registerBand(context, store);
-    // The herdr reporter (spec: docs/specs/herdr-statusline): same store,
+    // The herdr reporter (spec: docs/specs/_built/herdr-statusline): same store,
     // started next to the band. The env gate lives inside the reporter, so
     // outside herdr this is a silent no-op for the whole session (REQ-4).
     const herdr = startHerdrReporter(store);

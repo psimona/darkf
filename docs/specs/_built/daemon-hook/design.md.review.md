@@ -9,21 +9,21 @@ findings:
     file: design.md
     line: 64
     message: "The view marks `Detached Bun.spawn with unref` and `Package registry fetch` as `(new use)`. Both exist today and stay, so they need no mark."
-    proof: docs/specs/daemon-hook/design.md:64 docs/specs/daemon-hook/design.md:65 darkf/src/cli/index.ts:711 darkf/src/cli/update.ts:102
+    proof: docs/specs/_built/daemon-hook/design.md:64 docs/specs/_built/daemon-hook/design.md:65 darkf/src/cli/index.ts:711 darkf/src/cli/update.ts:102
   - id: view-omits-environment-interface
     class: section_gap
     severity: advisory
     file: design.md
     line: 34
     message: "The view has no node for the process environment. The login source reads the environment address and token, and the tests set `HOME` and `XDG_STATE_HOME` through the environment."
-    proof: docs/specs/daemon-hook/design.md:34 docs/specs/daemon-hook/design.md:181 docs/specs/daemon-hook/design.md:249
+    proof: docs/specs/_built/daemon-hook/design.md:34 docs/specs/_built/daemon-hook/design.md:181 docs/specs/_built/daemon-hook/design.md:249
   - id: missing-login-forward-failure
     class: missing_failure_behavior
     severity: advisory
     file: design.md
     line: 193
     message: "`darkf login` and `darkf logout` forward to `darkf-daemon`, but the design states no behavior when that call fails. The failure table covers only the start spawn."
-    proof: "docs/specs/daemon-hook/design.md:193, docs/specs/daemon-hook/design.md:194"
+    proof: "docs/specs/_built/daemon-hook/design.md:193, docs/specs/_built/daemon-hook/design.md:194"
     owner_question:
       question: "What should `darkf login` and `darkf logout` do when the `darkf-daemon login` or `darkf-daemon logout` call fails?"
       options:
@@ -53,11 +53,11 @@ fixed:
 ## Advisory
 
 - [NEW] `view-marks-existing-spawn-and-fetch-as-new-use` (section_gap) design.md:64: The view marks `Detached Bun.spawn with unref` and `Package registry fetch` as `(new use)`. Both exist today and stay, so they need no mark.
-  - Proof: docs/specs/daemon-hook/design.md:64 docs/specs/daemon-hook/design.md:65 darkf/src/cli/index.ts:711 darkf/src/cli/update.ts:102
+  - Proof: docs/specs/_built/daemon-hook/design.md:64 docs/specs/_built/daemon-hook/design.md:65 darkf/src/cli/index.ts:711 darkf/src/cli/update.ts:102
 - [NEW] `view-omits-environment-interface` (section_gap) design.md:34: The view has no node for the process environment. The login source reads the environment address and token, and the tests set `HOME` and `XDG_STATE_HOME` through the environment.
-  - Proof: docs/specs/daemon-hook/design.md:34 docs/specs/daemon-hook/design.md:181 docs/specs/daemon-hook/design.md:249
+  - Proof: docs/specs/_built/daemon-hook/design.md:34 docs/specs/_built/daemon-hook/design.md:181 docs/specs/_built/daemon-hook/design.md:249
 - [NEW] `missing-login-forward-failure` (missing_failure_behavior) design.md:193: `darkf login` and `darkf logout` forward to `darkf-daemon`, but the design states no behavior when that call fails. The failure table covers only the start spawn.
-  - Proof: docs/specs/daemon-hook/design.md:193, docs/specs/daemon-hook/design.md:194
+  - Proof: docs/specs/_built/daemon-hook/design.md:193, docs/specs/_built/daemon-hook/design.md:194
 
 ## Fixed
 

@@ -10,7 +10,7 @@ An agent runner reports a failed dispatch by throwing `AgentFailure`. The
 error carries the session id to resume and the `CrashReason` kind. The engine
 reads both fields so that it can nudge the session, wait for a usage limit,
 and record the real reason in the journal (`session-nudge`,
-`usage-limit-backoff`, `stall-retry`, `failure-metadata`).
+`usage-limit-backoff`, `provider-hang`, `failure-metadata`).
 
 The engine finds that error with `err instanceof AgentFailure`
 (`engine/run.ts`, the dispatch `catch` block). That check holds only when the

@@ -132,8 +132,7 @@ collapse state via `manualOpen`/`toggleOpen`, the unbound-candidate
 `Picker`'s own near-always-empty data source) is moved, not rewritten —
 this spec does not re-derive or re-justify any of that; see
 `opencode-visualizer/spec.md`'s own Design overview for the original
-reasoning, and `docs/specs/opencode-search-candidates/spec.md` for the
-picker's separate, not-yet-built data-source fix.
+reasoning.
 
 ## Cross-component contracts
 

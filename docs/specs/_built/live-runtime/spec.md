@@ -102,7 +102,7 @@ is actually asking.
 
 ## Part: `journal`
 
-`docs/specs/journal/` retypes this spec's heartbeat. Its D-25 names the
+`docs/specs/_built/journal/` retypes this spec's heartbeat. Its D-25 names the
 change, and its REQ-9 requires this part. This spec keeps the runtime view
 of `status`/`monitor` built on top; `journal` owns the line format the
 view reads.

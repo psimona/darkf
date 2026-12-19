@@ -1,6 +1,6 @@
 // The journal record format: the closed `RecordType` registry, the one
 // envelope every line carries, and the one body type per record
-// (docs/specs/journal/design.md, "Domain Types").
+// (docs/specs/_built/journal/design.md, "Domain Types").
 //
 // Core owns the format; the engine owns every write (D-14). Only a release of
 // darkf adds a type here (REQ-1): the enum values are the strings on disk, so

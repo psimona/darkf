@@ -1,6 +1,6 @@
 // The journal reader: parses journal text into typed records, keeping lines
 // whose record type it does not know as raw envelopes
-// (docs/specs/journal/design.md, "Domain Types"). Core owns the parse; the
+// (docs/specs/_built/journal/design.md, "Domain Types"). Core owns the parse; the
 // run fold, the kit folds, the CLI commands and outside tools read the
 // journal through it. The `parseEventLog` it replaces read the pre-journal
 // wire format and is deleted (design.md, delivery order step 1).

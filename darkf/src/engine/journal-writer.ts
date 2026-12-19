@@ -1,5 +1,5 @@
 // The journal writer: the engine's one append point for the run's journal
-// (docs/specs/journal/design.md, "The write guard (engine)"). Core owns the
+// (docs/specs/_built/journal/design.md, "The write guard (engine)"). Core owns the
 // record format — the closed `RecordType` registry and the one envelope
 // (REQ-1, REQ-2); the engine owns every write (D-14), and a workflow never
 // sees this writer, so a workflow cannot write a journal line (REQ-1).

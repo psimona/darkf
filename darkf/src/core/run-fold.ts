@@ -1,6 +1,6 @@
 // The run fold: folds a parsed journal into the state of the run — what the
 // run is, where it is and how it ended (REQ-8,
-// docs/specs/journal/design.md, "Components and Composition"). Core owns the
+// docs/specs/_built/journal/design.md, "Components and Composition"). Core owns the
 // fold; the kit folds and the CLI readers build on it, and outside tools
 // call it on a `ParsedJournal` from parseJournal. It reads no file and
 // imports no module outside core, so a process with only the run folder can

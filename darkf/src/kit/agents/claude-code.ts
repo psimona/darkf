@@ -61,7 +61,7 @@ export function parseClaudeUsage(stdout: string): AgentUsage {
 
 /**
  * The attempt's usage as `NodeResult.usage` carries it (REQ-16,
- * docs/specs/journal/design.md, "Agent usage (kit runners and engine)").
+ * docs/specs/_built/journal/design.md, "Agent usage (kit runners and engine)").
  * The engine journals it as the attempt's one `agent-usage` record and
  * strips the field before the result becomes the next node's handoff.
  * Claude Code reports cached input as two counts — cache read and cache

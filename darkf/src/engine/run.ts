@@ -108,7 +108,7 @@ const defaultScriptRunner: ScriptRunner = {
 
 /**
  * The engine's node writer: what run() hands the run's node functions when
- * a dispatch attempt opens (docs/specs/journal/design.md, "Node
+ * a dispatch attempt opens (docs/specs/_built/journal/design.md, "Node
  * functions"). A node hands its checked-in references and its rejections
  * back through it — no raw append sits on it, so a node still cannot write
  * a journal line by hand (REQ-1, D-14). The engine stamps every hand-over
@@ -163,7 +163,7 @@ export interface RunOptions {
   /**
    * Fires the typed `JournalRecord` of every journal line, live, as the
    * engine writes it (REQ-1). This replaces the erased event objects the
-   * engine used to hand out — see docs/specs/journal/design.md, "onEvent".
+   * engine used to hand out — see docs/specs/_built/journal/design.md, "onEvent".
    */
   onEvent?: (record: KnownJournalRecord) => void;
   /** Root for run artifacts. Default: cwd. Every run always journals to `<rootDir>/.darkf/run/<runId>/record/journal.jsonl` — not optional. */
@@ -203,7 +203,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   const rootDir = opts.rootDir ?? process.cwd();
 
   // Every run path comes from the run paths module — the one source (D-19,
-  // docs/specs/journal/design.md, "Run paths (core)").
+  // docs/specs/_built/journal/design.md, "Run paths (core)").
   const runDir = runDirPath(rootDir, runId);
   // The journal writer: the engine's one append point (D-14, NFR-1). The
   // Node recorder builds the dispatch loop's lifecycle records (REQ-3) and
@@ -663,7 +663,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
       target === FAILED ? "failed" : "succeeded",
       result,
     );
-    // Agent usage (docs/specs/journal/design.md, "Agent usage (kit runners
+    // Agent usage (docs/specs/_built/journal/design.md, "Agent usage (kit runners
     // and engine)", REQ-16): the run advances on from an agent node, so the
     // accepted attempt's usage — what the runner reported in
     // `NodeResult.usage` — becomes the attempt's one `agent-usage` record,
@@ -687,7 +687,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     trace.push({ state: current, scopePath, result, timestamp: Date.now() });
     handoff = result;
 
-    // Ending a leaf visit (docs/specs/journal/design.md, "Ending a leaf
+    // Ending a leaf visit (docs/specs/_built/journal/design.md, "Ending a leaf
     // visit (engine)", step 2): after the terminal record, the visit's
     // handoff. A script's result becomes the visit's handoff file — the
     // engine writes `{event, output}` to
@@ -708,7 +708,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     } else {
       await handoffs.recordAgentHandoff(handoffTick);
     }
-    // Ending a leaf visit (docs/specs/journal/design.md, "Ending a leaf
+    // Ending a leaf visit (docs/specs/_built/journal/design.md, "Ending a leaf
     // visit (engine)", step 3): one `artifacts` record for the visit, with
     // the `FileRef` of every file the visit checked in and that is still
     // there. A checked-in file that is gone by visit end is not recorded —

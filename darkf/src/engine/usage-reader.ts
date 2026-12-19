@@ -1,6 +1,6 @@
 // The Usage reader: reads the usage of an agent dispatch from its result
 // and journals one `agent-usage` record per attempt
-// (docs/specs/journal/design.md, component row "Usage reader", "Agent usage
+// (docs/specs/_built/journal/design.md, component row "Usage reader", "Agent usage
 // (kit runners and engine)", REQ-16). The runner reports the usage of its
 // attempt in `NodeResult.usage`; when the run advances on from an agent
 // node, the engine writes that attempt's record — the input tokens, the

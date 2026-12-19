@@ -1,7 +1,7 @@
 import type { PlanView } from "./digest.ts";
 import { endLine, type RunLine, runLine } from "./summary.ts";
 
-// The pure rule of docs/specs/herdr-statusline: turn one poll tick's run
+// The pure rule of docs/specs/_built/herdr-statusline: turn one poll tick's run
 // views into the one report herdr's `pane.report_agent` should carry — or
 // none. No socket, no environment reads, no side effects: `HerdrReporter`
 // (next delivery step) owns those and only asks this rule what to send.

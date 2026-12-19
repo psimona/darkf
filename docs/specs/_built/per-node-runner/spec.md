@@ -55,8 +55,9 @@ the model name prefix. That has three costs:
 - **Rejecting a model id that does not suit its runner.** The check is
   advisory (see Model warnings); darkf keeps no model list of its own.
 - **Fallback between harnesses** when one is unavailable or out of quota. See
-  `docs/specs/provider-health-gate`.
-- **New adapters.** See `docs/specs/harness-adapters`.
+  `docs/specs/provider-hang` (slice 2).
+- **New adapters.** The harness-adapters draft was removed unbuilt
+  (2026-12-18); see CONTRIBUTING.md.
 - **Other parity between the built-in runners** (see Related gaps).
 
 ## Design overview

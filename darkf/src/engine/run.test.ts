@@ -2778,7 +2778,7 @@ test("an agent that wrote no handoff file leaves a record-rejected marker naming
   }
 });
 
-// Ending a leaf visit, step 3 (docs/specs/journal/design.md, "Ending a leaf
+// Ending a leaf visit, step 3 (docs/specs/_built/journal/design.md, "Ending a leaf
 // visit (engine)"): the visit's one `artifacts` record. The check-in helper
 // (the kit's `checkInArtifact`, a later task) copies a file into
 // `record/artifacts/`, hashes it and hands its FileRef to the engine's node

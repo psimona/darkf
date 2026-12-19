@@ -57,10 +57,10 @@ findings:
   - id: agent-prompt-requirement-not-singular
     class: requirement_form
     severity: advisory
-    file: docs/specs/journal/prd.md
+    file: docs/specs/_built/journal/prd.md
     line: 66
     message: "REQ-10 holds two obligations with two 'shall'. One names the folders. The other states the placement rule. The check tests only the first one."
-    proof: docs/specs/journal/prd.md:66
+    proof: docs/specs/_built/journal/prd.md:66
     resolution: "Split REQ-10 into two requirements: one for the folder names in the prompt and one for the placement rule, each with its own check."
 fixed: []
 ---
@@ -84,6 +84,6 @@ fixed: []
   - Fix: Make the system the subject: the system shall use the heartbeat interval that the workflow sets, with a floor of 1 second and a default of 30 seconds.
 - [NEW] `spec-workflow-skills-unnamed` (other) prd.md:67: REQ-11 names `the spec workflow skills` but does not list the skill files. The repository holds only `darkf/skills/darkf-usage` and `darkf/skills/darkf-writing-workflows`. A tester cannot tell which files the check covers.
   - Fix: List each skill file that REQ-11 covers by its name or path.
-- [NEW] `agent-prompt-requirement-not-singular` (requirement_form) docs/specs/journal/prd.md:66: REQ-10 holds two obligations with two 'shall'. One names the folders. The other states the placement rule. The check tests only the first one.
-  - Proof: docs/specs/journal/prd.md:66
+- [NEW] `agent-prompt-requirement-not-singular` (requirement_form) docs/specs/_built/journal/prd.md:66: REQ-10 holds two obligations with two 'shall'. One names the folders. The other states the placement rule. The check tests only the first one.
+  - Proof: docs/specs/_built/journal/prd.md:66
   - Fix: Split REQ-10 into two requirements: one for the folder names in the prompt and one for the placement rule, each with its own check.

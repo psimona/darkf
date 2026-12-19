@@ -62,8 +62,7 @@ export interface LiveStore {
   taskViews: () => ReadonlyMap<string, TaskListView>;
   /** Every run this project's registry has ever recorded, active-first
    *  then most-recent-first — the picker's full data source, not just
-   *  live-and-unbound ones (see docs/specs/opencode-search-candidates/
-   *  spec.md). */
+   *  live-and-unbound ones. */
   pickerCandidates: () => PickerEntry[];
   bindingFor: (runId: string) => RunBinding | undefined;
   /** Monotonic poll counter: +1 once per `POLL_MS` interval tick, nothing

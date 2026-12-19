@@ -20,7 +20,7 @@ import {
 // assembled once, here. The engine fills `DispatchInfo.dirs` from it and the
 // kit path functions read the same source — no code makes a run path by hand.
 //
-// docs/specs/journal/design.md, "Run paths (core)" and "Storage".
+// docs/specs/_built/journal/design.md, "Run paths (core)" and "Storage".
 
 const ROOT = "/root";
 const RUN_ID = "r-1";

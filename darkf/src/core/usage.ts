@@ -1,5 +1,5 @@
 // The usage numbers of one agent attempt (REQ-16,
-// docs/specs/journal/design.md, "Agent usage"). Both the body of the
+// docs/specs/_built/journal/design.md, "Agent usage"). Both the body of the
 // `agent-usage` journal record (the `BodyFor` table in records.ts) and the
 // `usage` field of NodeResult hang off this type: the runner reports it, the
 // engine records it. This file stays the shared home so core's dispatch data

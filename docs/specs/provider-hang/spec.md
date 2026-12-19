@@ -2,7 +2,14 @@
 status: draft
 ---
 
-# Stall Retry
+# Provider hang: fail fast before dispatch, kill and retry during dispatch
+
+> Consolidated 2026-12-18 from `stall-retry` (the during-dispatch
+> watchdog — design complete, not built) and `provider-health-gate` (the
+> pre-dispatch probe — problem captured, not yet designed). One failure
+> family — a provider that accepts a connection and never answers — one
+> spec, two slices. Everything below except the slice 2 section is
+> slice 1.
 
 ## The problem
 
@@ -292,14 +299,58 @@ the server-side session dies with its client, as confirmed by the
 hand-kill on 2026-12-10 (the CLI died first, the stream produced
 nothing further).
 
+## Slice 2 — before dispatch: the health gate (not yet designed)
+
+Captured as fog in `docs/roadmap/run-resilience/map.md`, from the same
+Oct 12/13 postmortem that produced `agent-liveness`: a hung LLM provider
+was one of the observed failure families. Slice 1 above covers the
+during-dispatch half (stall detection once an agent is already running);
+nothing covers the before-dispatch half.
+
+Today, a hung backend is discovered the slow way: a dispatch starts,
+produces no useful signal, and the run burns its full timeout (observed:
+31 minutes) before the stall warning or the outer timeout ever fires. A
+completion-level pre-dispatch probe — confirm the provider can actually
+complete a trivial request, not just that an endpoint responds — would
+fail fast with a `provider-unhealthy` reason in seconds instead of
+minutes.
+
+### Open questions (not yet designed)
+
+- **Probe level.** Completion-level (send a trivial real prompt, costs
+  tokens and real latency) vs. endpoint/health-check level (cheaper,
+  but per `agent-liveness`'s own framing a responsive endpoint can still
+  hang mid-completion — the exact failure this is meant to catch)?
+- **Cost and placement.** Probing before every dispatch adds latency and
+  (if completion-level) token cost to every node visit. Does the probe
+  run once per run, once per worker-session, or once per dispatch? Is
+  there a cheaper "still healthy" recheck distinct from the first
+  "is this provider even up" check?
+- **Caching.** How long does a "healthy" result stay trusted before the
+  next dispatch re-probes, and does a probe failure invalidate the cache
+  for other in-flight or queued dispatches against the same provider?
+- **Failure shape.** What `CrashReason` kind does a failed probe produce,
+  and how does it interact with `silent-model-fallback` (today's
+  unpinned-model fallback warning) — does an unhealthy primary model
+  trigger the same fallback path, or is "provider down" a different class
+  of problem the fallback was never meant to solve?
+- **Dividing line.** Slice 1 owns detecting staleness and killing a live
+  dispatch; slice 2 owns the decision of whether to dispatch at all.
+  Any shared plumbing (e.g. a common health/stall state) gets named once
+  the probe's own shape is settled.
+
 ## Non-goals
 
 - No opencode-side stream timeout — that belongs upstream.
 - No way to tell a long tool call from a dead stream — no such signal
-  exists today; the threshold is the only lever available.
+  exists today; the threshold is the only lever available (slice 1).
 - No session resume after a stall kill.
-- No claude-code parity in this slice — its output is a single JSON
+- No claude-code parity in slice 1 — its output is a single JSON
   summary, not an NDJSON stream with a separate stderr channel.
+- No auto-retry-elsewhere or auto-switch-provider behavior (slice 2) —
+  per `PHILOSOPHY.md`, darkf informs, the supervisor decides. A failed
+  probe stops the dispatch with a reason; it does not pick a different
+  provider on its own.
 
 ## Testing
 

@@ -105,7 +105,7 @@ to diagnose it without opening opencode's server log.
   deadline is recomputed after every wait. Reset timestamps in the
   provider message stay ignored (wrong timezone) — fixed-interval polling
   is deliberate. Lands the runner-side marker classification that
-  provider-health-gate will reuse.
+  provider-hang's gate slice will reuse.
 
 ## Open tickets
 
@@ -139,14 +139,16 @@ to diagnose it without opening opencode's server log.
 - **registry mirror outside the repo** — the workflow-side cleanup fix
   stops the known wiper, but `.darkf/` remains one careless
   `git clean -fdx` away from losing journals. Repo-external mirror of
-  registry (+ optionally journals) is the durable shape; problem captured,
-  not designed — `docs/specs/registry-mirror/spec.md`.
+  registry (+ optionally journals) is the durable shape; problem
+  captured, not designed. Its draft spec was removed unbuilt on
+  2026-12-18.
 - **provider health gate** — pre-dispatch probe (completion-level, not
   endpoint-level) so a hung backend fails a run in seconds with a
   `provider-unhealthy` reason instead of a 31-minute retry burn. Needs a
   design of its own (which endpoint, what cost, cached for how long);
   agent-liveness covers the during-dispatch half only — problem captured,
-  not designed —   `docs/specs/provider-health-gate/spec.md`. Scope note
+  not designed. Consolidated 2026-12-18 with the stall watchdog into
+  `docs/specs/provider-hang/spec.md`, as its slice 2. Scope note
   (2026-11-01, updated on usage-limit-backoff's ship): usage-limit-backoff
   (built) covers the *explicit rejection* family — a quota wall now fails
   fast into a named `usage-limit` reason and waits — and landed the

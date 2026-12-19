@@ -3,7 +3,7 @@ import type { AgentStateDef, DispatchInfo, NodeResult } from "../../core/index.t
 import { handoffFilePath } from "../../core/index.ts";
 
 // Shared, harness-agnostic half of the agent-handoff contract. See
-// docs/specs/_built/agent-handoff/spec.md and docs/specs/journal/design.md
+// docs/specs/_built/agent-handoff/spec.md and docs/specs/_built/journal/design.md
 // (D-22). Per-harness runners own everything else (invocation, native
 // structured-output vs. prompt fallback, agentSessionId, subprocess lifecycle).
 

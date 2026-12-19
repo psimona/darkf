@@ -58,8 +58,8 @@ grounding (this session, read from source, not assumed) follows each one.
   dialog anywhere in this design — the workflows catalog and the runs list
   are both inline content inside the one tab-container dialog.
 - **`runs` tab, default content: every run, with date + title, with a
-  search box.** This is `opencode-search-candidates/spec.md`'s
-  already-decided data source and sort — `listEntries` unfiltered,
+  search box.** This is the already-decided data source and sort —
+  `listEntries` unfiltered,
   `(isActive, startedAt) desc`, `●`/`○` — but rendered as inline tab
   content with its own filter input, not `pickRun`'s native
   `ui.dialog.select` (which has no search box at all today; filtering, if
@@ -142,7 +142,7 @@ this draft's own Open questions previously listed):
   speculative complexity. `pickerPage`/`PICKER_PAGE_SIZE`/`NEXT_PAGE`
   retire along with `pickRun` itself. Revisit only if real usage shows the
   registry's unbounded, unpruned history (no retention policy exists —
-  still flagged, unresolved, in `opencode-search-candidates/spec.md`)
+  still unresolved)
   makes rendering visibly slow — same "defer until observed pain"
   precedent `compact-expanded-sizing` already set for content-level
   compactness.
@@ -176,14 +176,15 @@ change to accommodate it when it ships. Ready to build.
 
 ## Relationship to other drafts
 
-- `docs/specs/opencode-search-candidates/spec.md` — its `darkf-cli`/
-  `darkf-core` design (the schema/env-signal split, `foldJournal`
-  `sessionId` passthrough) is unaffected and already shipped
-  (`durable-run-session-schema`, `picker-all-runs` per the roadmap map).
-  Its plugin-side picker design (unfiltered `listEntries`, sort, `●`/`○`,
-  paging) is the `runs` tab's starting data source, per Decisions above —
-  but its render target changes from a native `ui.dialog.select` to
-  inline tab content, which retires that spec's own "tab-container UI
+- The shared search-candidates draft (removed unbuilt, 2026-12-18) —
+  its `darkf-cli`/`darkf-core` design (the schema/env-signal split,
+  `foldJournal` `sessionId` passthrough) is unaffected and already
+  shipped (`durable-run-session-schema`, `picker-all-runs` per the
+  roadmap map). Its plugin-side picker design (unfiltered
+  `listEntries`, sort, `●`/`○`, paging) is the `runs` tab's starting
+  data source, per Decisions above — but its render target changes
+  from a native `ui.dialog.select` to inline tab content, which
+  retires that draft's own "tab-container UI
   this picker eventually moves into" non-goal note: it has now moved.
   The **run-session-panels** slice (the two session panels: agent-dispatch
   + supervisor) still applies to the `runs` tab's detail view as

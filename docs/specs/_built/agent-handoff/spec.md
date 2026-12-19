@@ -213,7 +213,7 @@ other runner's return value already gets.
 
 ## Part: `journal`
 
-`docs/specs/journal/` moves this spec's file rule. Its D-22 names the
+`docs/specs/_built/journal/` moves this spec's file rule. Its D-22 names the
 change, and its REQ-9 requires this part. This spec keeps ownership of the
 handoff contract itself: the file is still a `NodeResult`, verbatim, and
 `readHandoff` still parses and nothing more.

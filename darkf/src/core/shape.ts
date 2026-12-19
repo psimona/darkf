@@ -5,7 +5,7 @@
 // engine assembles the shape once with it and stores it in the
 // `workflow-start` body.
 //
-// docs/specs/journal/design.md, "Domain Types" and "Core Logic".
+// docs/specs/_built/journal/design.md, "Domain Types" and "Core Logic".
 
 import { isComposite, type StateDef, type WorkflowDef } from "./types.ts";
 

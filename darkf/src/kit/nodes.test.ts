@@ -204,7 +204,7 @@ describe("the kit log function over a run (REQ-14)", () => {
   });
 });
 
-// The check-in helper (docs/specs/journal/design.md, "The check-in helper
+// The check-in helper (docs/specs/_built/journal/design.md, "The check-in helper
 // (kit)", REQ-7, REQ-17, NFR-4). A script writes its source files into the
 // workspace — the engine never reads that folder (D-18) — and hands them to
 // `checkInArtifact` with the node id and the dispatch info it received.

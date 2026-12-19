@@ -158,7 +158,7 @@ default) and `RunOptions.agentRunners?: Record<string, AgentRunner>` (the
 ones a state selects by name). `RunOptions` belongs to `engine`.
 
 `RunOptions.onEvent` carries the typed journal record of every line
-(docs/specs/journal, REQ-1). The journal's own line shape is described
+(docs/specs/_built/journal, REQ-1). The journal's own line shape is described
 in [Journal](../../concepts/journal/). `StepTrace` is narrower: one
 entry per succeeded leaf dispatch, used for routing and debugging
 rather than the full transition history.

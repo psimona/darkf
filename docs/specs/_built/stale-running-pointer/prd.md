@@ -1,5 +1,5 @@
 ---
-status: draft
+status: implemented
 ---
 
 # Stale running pointer: a cached `running` entry defers to the journal

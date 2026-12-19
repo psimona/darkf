@@ -53,7 +53,8 @@ Claimed by: session-2026-11-12-run-resilience
 
 Decided (2026-11-12). The owner call: a real stall is killed and
 auto-retried through the existing attempt bound. Spec drafted at
-`docs/specs/stall-retry/spec.md` — not yet built. Per gap:
+`docs/specs/provider-hang/spec.md` (slice 1, the watchdog) — not yet
+built. Per gap:
 
 1. **Thresholds, now measured once.** Warn at 5 min (`AGENT_STALL_MS`
    15 → 5; the ~4-minute human diagnosis is the measurement). Act (kill +

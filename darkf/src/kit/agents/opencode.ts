@@ -77,7 +77,7 @@ export function scanStepFinish(stdout: string): StepFinishScan {
   return { reason, sessionId, stepCount, usage };
 }
 
-// Agent usage (docs/specs/journal/design.md, "Agent usage (kit runners and
+// Agent usage (docs/specs/_built/journal/design.md, "Agent usage (kit runners and
 // engine)", REQ-16): each step-finish part carries the usage of ONE
 // assistant message — `tokens` (input, output, reasoning, cache read and
 // write) and `cost`, per its `messageID` (opencode SDK `StepFinishPart`,

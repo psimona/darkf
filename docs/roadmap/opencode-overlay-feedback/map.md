@@ -189,8 +189,8 @@ narrow terminals.
   `docs/specs/_built/opencode-overlay-tiles/spec.md`, ticket:
   `tickets/tiled-run-grid.md`.
 - *(`search-picker-empty` retired — split into the three above; see that
-  ticket file for the pointer. Shared draft spec for all three:
-  `docs/specs/opencode-search-candidates/spec.md`, organized by package.)*
+  ticket file for the pointer. The three tickets' shared draft spec was
+  removed unbuilt on 2026-12-18.)*
 - **verify-opencode-session-env** — blocked by: none, but **deliberately
   not run yet** — this host has a live darkf run and a live opencode
   session right now; `opencode upgrade` changes the installed binary
