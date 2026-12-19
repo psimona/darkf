@@ -1,6 +1,5 @@
 ---
 status: draft
-related: [daemon-hook]
 ---
 
 # Journal readers: how an optional outside program learns that a run exists
