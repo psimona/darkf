@@ -4,8 +4,8 @@ import { createTextAttributes, type RGBA } from "@opentui/core";
 import type { JSX } from "@opentui/solid/jsx-runtime";
 import { For, Show } from "solid-js";
 import type { PlanView, TaskListView } from "./digest.ts";
+import { runTitle } from "./locate.ts";
 import { RunDetailBody } from "./run-detail.tsx";
-import { runTitle } from "./runs-tab.tsx";
 import { CompactRunView } from "./sidebar.tsx";
 import type { LiveStore } from "./store.ts";
 import {

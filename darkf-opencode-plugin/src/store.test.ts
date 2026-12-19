@@ -209,4 +209,57 @@ describe("startStore — views keeps an ended run (the herdr end read, REQ-8/REQ
       handle.dispose();
     }
   });
+
+  test("a run that leaves the active set becomes lastEnded, with its title", async () => {
+    const project = freshProject();
+    const entry = seedLiveRun(project, "end-title", [
+      start("end-title"),
+      opened("Implement", 1500),
+    ]);
+    const handle = openStore(project);
+    try {
+      await waitFor("the live run's view", () => handle.store.views().has("end-title"));
+      expect(handle.store.lastEnded()).toBeUndefined(); // live: no end line yet
+
+      await beforeEndWrite();
+      appendRecords(entry, [nodeOk("Implement", 1600, "implemented"), runEnd("succeeded")]);
+      await waitFor(
+        "lastEnded to hold the ended run",
+        () => handle.store.lastEnded()?.runId === "end-title",
+      );
+
+      const ended = handle.store.lastEnded()!;
+      expect(ended.current).toBeNull();
+      // The seeded entry carries no message and no workflowDir, so
+      // `runTitle` degrades to the bare runId — the end line's title.
+      expect(ended.title).toBe("end-title");
+
+      handle.store.dismissEnded();
+      expect(handle.store.lastEnded()).toBeUndefined();
+    } finally {
+      handle.dispose();
+    }
+  });
+
+  test("history alone never lands in lastEnded — the end line needs a run this session watched", async () => {
+    const project = freshProject();
+    const entry = seedLiveRun(project, "already-over", [
+      start("already-over"),
+      opened("Implement", 1500),
+      nodeOk("Implement", 1600, "implemented"),
+      runEnd("succeeded"),
+    ]);
+    // Kill the pid so the journal's terminal outcome classifies the run
+    // inactive on the very first poll: it was never live here.
+    entry.pid = 1;
+    writeEntry(project, entry);
+    const handle = openStore(project);
+    try {
+      await waitFor("the past run's view", () => handle.store.views().has("already-over"));
+      expect(handle.store.views().get("already-over")!.hasEnd).toBe(true);
+      expect(handle.store.lastEnded()).toBeUndefined();
+    } finally {
+      handle.dispose();
+    }
+  });
 });

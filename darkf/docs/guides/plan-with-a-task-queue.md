@@ -241,6 +241,9 @@ current node: Work (running)
 visits: {"Next":1,"Work":1}
 elapsed: 3.7s (node Work)
 runtime: 1ms
+login: none
+daemon: not running (no login)
+reporting: unknown (no login)
 ```
 
 Caught mid-`Work`: `Next` already ran once (found the first item), `Work`

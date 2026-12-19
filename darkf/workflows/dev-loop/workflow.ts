@@ -313,7 +313,7 @@ Work on the feature branch — your working directory is already on it:
 You have commit authority on the feature branch only — Finish owns the squash to master. Do not touch tasks.json.
 
 Finish with event "repaired" and output { "repaired": true, "summary": "<what you resolved>" } once the merge is committed and \`bun run check\` is green. Finish with event "unrepaired" and output { "repaired": false, "summary": "<why you gave up>" } otherwise.`,
-          on: { repaired: "Finish", unrepaired: DONE },
+          on: { repaired: "Finish", unrepaired: "Feedback" },
         },
       },
     },
@@ -324,7 +324,7 @@ Finish with event "repaired" and output { "repaired": true, "summary": "<what yo
       retries: 1,
       prompt: `Write the run retrospective for this dev-loop run, in the style of a post-run feedback note. ${SLUG_RULE}
 
-Read this run's journal by id, not by date: the input from the previous step carries the runId and the journal path under .darkf/run/<runId>/journal.jsonl (one JSON event per line). If the input carries no runId, fall back to the run directory under .darkf/run/ with the latest mtime. Also run git log -3 --oneline to confirm the merge.
+Read this run's journal by id, not by date: the input from the previous step carries the runId and the journal path under .darkf/run/<runId>/journal.jsonl (one JSON event per line). If the input carries no runId, fall back to the run directory under .darkf/run/ with the latest mtime. Also run git log -3 --oneline to confirm the merge. The input may instead say the landing failed (event unrepaired): the branch holds finished, reviewed work that master never received — say so plainly in Final outcome and Scopes (what shipped, what did not, and the refusal reason), and write the same sections from the journal.
 
 Write darkf/feedback/<date>-<slug>.md — <date> is today's date in YYYY-MM-DD (run \`date +%F\`) and <slug> is the feature slug — with exactly this shape:
 - a "# Run feedback — <title>" heading

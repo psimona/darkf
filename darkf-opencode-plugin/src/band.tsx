@@ -1,8 +1,11 @@
 /** @jsxImportSource @opentui/solid */
 import type { Plugin } from "@opencode/plugin/tui";
+import { createTextAttributes } from "@opentui/core";
 import { Show } from "solid-js";
 import type { LiveStore } from "./store.ts";
 import { type BandStatus, bandStatus } from "./summary.ts";
+
+const DIM = createTextAttributes({ dim: true });
 
 // The compact, always-visible tier (V1's `app_bottom` — the origin spec's
 // "one line, visible regardless of what's on screen"). V2 publishes no
@@ -65,6 +68,11 @@ export function registerBand(context: Plugin.Context, store: LiveStore): void {
                 {" "}
                 {resolved().fields.join(" · ")}
               </text>
+              <Show when={resolved().dismissable}>
+                <box onMouseDown={() => store.dismissEnded()} flexShrink={0}>
+                  <text attributes={DIM}> ×</text>
+                </box>
+              </Show>
             </box>
           )}
         </Show>

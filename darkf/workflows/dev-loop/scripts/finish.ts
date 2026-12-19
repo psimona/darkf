@@ -10,6 +10,13 @@ import type { DispatchInfo, NodeResult } from "@psimona/darkf/src/core/index.ts"
 //     (Begin cut it from the run's start message), not from any constant;
 //   - refuses unless master is an ancestor of the branch (master must not
 //     have moved mid-run — the only case where the squash could conflict);
+//   - when a linked worktree holds master (git refuses the checkout),
+//     fast-forwards master in the holding worktree instead: master is an
+//     ancestor (checked above), the merge is --ff-only, and the holding
+//     worktree may carry local changes only where the merge touches no
+//     path — overlap between the dirty paths and the merge's changed
+//     paths still refuses, so nothing the merge writes is locally
+//     modified;
 //   - rolls back (reset --hard + checkout back) on any git failure.
 
 function sh(cwd: string, ...args: string[]): [string, number] {
@@ -66,7 +73,65 @@ export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): 
 
   const checkout = sh(rootDir, "git", "checkout", "master");
   if (checkout[1] !== 0) {
-    return { event: "merge_failed", output: { failure: `checkout master failed: ${checkout[0]}` } };
+    // A linked worktree holding master is the expected refusal (git gives
+    // one branch to one worktree). Land there with a verified fast-forward.
+    const foreign = /already used by worktree at '(.+)'/.exec(checkout[0]);
+    const home = foreign?.[1]?.trim();
+    if (!home) {
+      return {
+        event: "merge_failed",
+        output: { failure: `checkout master failed: ${checkout[0]}` },
+      };
+    }
+    const [dirty, dirtyRc] = sh(home, "git", "status", "--porcelain");
+    if (dirtyRc !== 0) {
+      return {
+        event: "merge_failed",
+        output: {
+          failure: `worktree holding master ('${home}') is unreadable — human merge required`,
+        },
+      };
+    }
+    const dirtyPaths = dirty
+      .split("\n")
+      .map((line) => line.slice(3).trim())
+      .filter((p) => p !== "");
+    const [changed, changedRc] = sh(home, "git", "diff", "--name-only", `master..${branch}`);
+    if (changedRc !== 0) {
+      return {
+        event: "merge_failed",
+        output: { failure: `diff master..${branch} failed: ${changed[0]}` },
+      };
+    }
+    const changedPaths = new Set(changed.split("\n").filter((p) => p !== ""));
+    const overlap = dirtyPaths.filter((p) => changedPaths.has(p));
+    if (overlap.length > 0) {
+      return {
+        event: "merge_failed",
+        output: {
+          failure: `worktree holding master ('${home}') has local changes on paths the merge touches: ${overlap.join(", ")} — human merge required`,
+        },
+      };
+    }
+    const ff = sh(home, "git", "merge", "--ff-only", branch);
+    if (ff[1] !== 0) {
+      return {
+        event: "merge_failed",
+        output: { failure: `fast-forward in '${home}' failed: ${ff[0]}` },
+      };
+    }
+    // The run worktree stays on the feature branch, so the branch delete
+    // below cannot run — keep it and say so.
+    const note = `fast-forwarded master in '${home}' to ${branch} as ${subject}; branch kept (checked out here)`;
+    return {
+      event: "merged",
+      output: {
+        merged: true,
+        note,
+        runId: info.runId,
+        journal: `.darkf/run/${info.runId}/journal.jsonl`,
+      },
+    };
   }
 
   const merge = sh(rootDir, "git", "merge", "--squash", branch);

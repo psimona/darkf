@@ -201,6 +201,13 @@ describe("buildPlanView", () => {
     expect(withoutSupervisor.supervisor).toBeUndefined();
   });
 
+  test("the title threads through both the graph and the no-graph path (the end line reads it)", () => {
+    const text = journalText([start(), opened("Implement", ["Fix"], 1500)]);
+    expect(buildPlanView(R, WORKFLOW, text, undefined, "my-flow").title).toBe("my-flow");
+    expect(buildPlanView(R, undefined, text, undefined, "my-flow").title).toBe("my-flow");
+    expect(buildPlanView(R, WORKFLOW, text).title).toBeUndefined();
+  });
+
   test("a broken workflow definition (duplicate state id) degrades to workflowError, not a throw — crash/current still computed from the journal", () => {
     const text = journalText([
       start(),

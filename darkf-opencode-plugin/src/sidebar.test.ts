@@ -20,6 +20,8 @@ function storeWith(views: PlanView[], picker: PickerEntry[], bindings: RunBindin
     taskViews: () => new Map<string, TaskListView>(),
     pickerCandidates: () => picker,
     bindingFor: (runId: string) => bindingMap.get(runId),
+    lastEnded: () => undefined,
+    dismissEnded: () => {},
     tick: () => 0,
     spinTick: () => 0,
   };

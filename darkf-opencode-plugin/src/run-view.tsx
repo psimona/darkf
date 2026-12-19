@@ -141,9 +141,9 @@ export function PlanGraph(props: {
   );
 }
 
-// One task row: `<glyph> <id> <title>`, `!` before the title for must
-// priority. Only the active (in-progress) row grows a second, dim line with
-// its satisfies links.
+// One task row: status glyph, id, `must` marker, and title. The active row
+// carries an accent left bar and bold text; done rows dim; failed rows use
+// the error color. Only the active row adds its satisfies links.
 function TaskRow(props: {
   task: Task;
   active: boolean;
@@ -166,14 +166,16 @@ function TaskRow(props: {
   const must = task.priority === "must";
   return (
     <box flexDirection="column">
-      <text fg={style.fg} attributes={style.attributes} wrapMode="word">
-        {TASK_GLYPHS[task.status]} {task.id}
-        {must ? " ! " : " "}
-        {task.title}
-      </text>
+      <box flexDirection="row">
+        <text fg={props.active ? props.accent : undefined}>{props.active ? "▌ " : "  "}</text>
+        <text fg={style.fg} attributes={style.attributes} wrapMode="word" flexGrow={1} minWidth={0}>
+          {TASK_GLYPHS[task.status]} {task.id}
+          {must ? " · must" : ""} {task.title}
+        </text>
+      </box>
       <Show when={props.active && (task.satisfies?.length ?? 0) > 0}>
         <text attributes={DIM} wrapMode="word">
-          ↳ {(task.satisfies ?? []).join(", ")}
+          {"    "}↳ {(task.satisfies ?? []).join(", ")}
         </text>
       </Show>
     </box>

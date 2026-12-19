@@ -54,6 +54,12 @@ export interface PlanView {
   hasEnd: boolean;
   /** Last-record minus first-record time from the journal, when present. */
   runtimeMs: number | null;
+  /** The run's display title (locate.ts's `runTitle` chain: the start
+   *  message, the workflow dir's basename, the `runId`), threaded from the
+   *  registry entry at view-build time. The band's end line and the herdr
+   *  end report name it after the duration. Absent only on views built
+   *  without an entry (hand-built test fixtures). */
+  title?: string;
   /** The `workflow-start` tick — a live run's elapsed counts from here (the
    *  run's total, not the current node's dwell). Absent without the record;
    *  the journal span (`runtimeMs`) covers that case. */
@@ -129,6 +135,7 @@ export function buildPlanView(
   workflow: WorkflowDef | undefined,
   journalText: string,
   supervisor?: SupervisorView,
+  title?: string,
 ): PlanView {
   const digest = foldJournal(journalText);
   const noGraph = (workflowError?: string): PlanView => ({
@@ -140,6 +147,7 @@ export function buildPlanView(
     endOutcome: digest.outcome,
     stall: stallWarning(digest),
     supervisor,
+    title,
     hasBegin: digest.hasBegin,
     hasEnd: digest.hasEnd,
     runtimeMs: digest.runtimeMs,
@@ -166,6 +174,7 @@ export function buildPlanView(
     endOutcome: digest.outcome,
     stall: stallWarning(digest),
     supervisor,
+    title,
     hasBegin: digest.hasBegin,
     hasEnd: digest.hasEnd,
     runtimeMs: digest.runtimeMs,

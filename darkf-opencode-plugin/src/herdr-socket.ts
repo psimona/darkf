@@ -16,10 +16,10 @@ import type { HerdrState } from "./herdr-report.ts";
 // first (herdr drops `display_agent` for a source with no agent state).
 
 /** What the reporter asks the socket to carry for one report. A plain
- *  `HerdrReport` is the normal write. `clearDisplayAgent: true` is the
- *  clean-unload write (REQ-3): the message is null and `display_agent` is
- *  cleared instead of set, so the sidebar drops the pane's text — `text`
- *  is ignored in that case. */
+ *  `HerdrReport` is the normal write. `clearDisplayAgent: true` clears the
+ *  pane's text (clean unload, REQ-3, or a dismissed statusline): the
+ *  message is null and `display_agent` is cleared instead of set, so the
+ *  sidebar drops the pane's text — `text` is ignored in that case. */
 export interface HerdrSocketReport {
   state: HerdrState;
   text: string;

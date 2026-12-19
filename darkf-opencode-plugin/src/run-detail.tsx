@@ -18,9 +18,10 @@ import {
   type WorkflowCoverage,
   workflowCoverage,
 } from "./insights.ts";
+import { runTitle } from "./locate.ts";
 import { flipInSet } from "./path-toggle.ts";
 import { PlanGraph, TaskPane } from "./run-view.tsx";
-import { RunsTab, runTitle } from "./runs-tab.tsx";
+import { RunsTab } from "./runs-tab.tsx";
 import type { LiveStore } from "./store.ts";
 import { TileGrid } from "./tile-grid.tsx";
 import { tileRunIds } from "./tiles.ts";

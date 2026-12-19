@@ -13,6 +13,7 @@ import {
   type PickerEntry,
   type RunBinding,
   runEntryStates,
+  runTitle,
   taskListPathFor,
 } from "./locate.ts";
 import { supervisorViewFor } from "./supervisor.ts";
@@ -20,9 +21,9 @@ import { supervisorViewFor } from "./supervisor.ts";
 const POLL_MS = 1000;
 
 /** The spinner's pace, independent of the poll: one glyph per `SPIN_MS`
- *  step, full loop in 5s. Data refresh stays on `POLL_MS` — animation
+ *  step, full loop in 2.5s. Data refresh stays on `POLL_MS` — animation
  *  speed must not buy double journal parsing (see `spinTick`). */
-const SPIN_MS = 500;
+const SPIN_MS = 250;
 
 // Cached by `workflowDir` for the plugin's lifetime — workflow modules don't
 // change at runtime, and re-importing on every poll tick would be wasted
@@ -74,6 +75,16 @@ export interface LiveStore {
    *  smoothness with doubled parsing (r14's one-timer design); the glyph
    *  advances on this cheap clock instead, while the poll stays at 1s. */
   spinTick: () => number;
+  /** The view of the run that most recently left the active set — the
+   *  band's end-of-run line (`✓`/`✗`, the frozen duration, the run's
+   *  title), kept until another run goes live the way the herdr end rule
+   *  keeps its report. Only a run that ended while this plugin watched
+   *  lands here: a fresh session over history alone reads `undefined`, so
+   *  the band still renders nothing without a run of its own. */
+  lastEnded: () => PlanView | undefined;
+  /** Clears the retained ended-run line, so the statusline returns to its
+   *  idle/hidden state. It never affects a live run. */
+  dismissEnded: () => void;
 }
 
 export interface LiveStoreHandle {
@@ -100,6 +111,11 @@ export function startStore(context: Plugin.Context, directory: () => string): Li
   // glyph steps every `SPIN_MS` without dragging the poll's parse work
   // along, and watcher-triggered `refresh()` calls can't spin it at all.
   const [spinTick, setSpinTick] = createSignal(0);
+  // The band's end-of-run line: the view of whichever run left the active
+  // set most recently, set exactly once per active→inactive transition
+  // (never from history read at startup — `previousLiveIds` starts empty,
+  // so nothing counts as "just ended" before it was ever live here).
+  const [lastEnded, setLastEnded] = createSignal<PlanView | undefined>(undefined);
   const watchers = new Map<string, FSWatcher>();
   const taskWatchers = new Map<string, FSWatcher>();
   // Past runs' journals never change, and there can be far more of them
@@ -169,6 +185,12 @@ export function startStore(context: Plugin.Context, directory: () => string): Li
     }
   }
 
+  // The live run ids of the previous refresh — the baseline the active→
+  // inactive transition (`lastEnded`) is measured against. Watcher-driven
+  // refreshes between ticks update it too, so a run that ends mid-interval
+  // is never missed and never counted twice.
+  let previousLiveIds: ReadonlySet<string> = new Set();
+
   async function refresh(): Promise<void> {
     const states = runEntryStates(directory());
     const entries = states.filter((s) => s.active).map((s) => s.entry);
@@ -197,6 +219,7 @@ export function startStore(context: Plugin.Context, directory: () => string): Li
               await loadWorkflowCached(entry.workflowDir),
               state.journalText,
               supervisorViewFor(context.data, bindingFor(entry.runId)?.supervisorSessionID),
+              runTitle(entry),
             )
           : cachedView.view;
       viewCache.set(entry.runId, { mtimeMs: journalMtime, view });
@@ -220,6 +243,25 @@ export function startStore(context: Plugin.Context, directory: () => string): Li
     setViews(next);
     setTaskViews(nextTasks);
     setPicker(states.map(({ entry, active }) => ({ entry, active })));
+    // A run the previous refresh saw live and this one doesn't has ended:
+    // its final view (always present — `next` covers every registered run,
+    // live or past) becomes the band's end line. Several runs can leave the
+    // active set in one gap (a batch finishing together): the latest end
+    // wins, by the registry's own timestamps.
+    const justEnded = states
+      .filter(
+        (s) =>
+          previousLiveIds.has(s.entry.runId) &&
+          !liveIds.has(s.entry.runId) &&
+          next.has(s.entry.runId),
+      )
+      .sort(
+        (a, b) =>
+          (a.entry.finishedAt ?? a.entry.startedAt) - (b.entry.finishedAt ?? b.entry.startedAt),
+      );
+    const latest = justEnded.at(-1);
+    if (latest !== undefined) setLastEnded(next.get(latest.entry.runId));
+    previousLiveIds = liveIds;
     dropStaleWatchers(liveIds);
   }
 
@@ -239,8 +281,24 @@ export function startStore(context: Plugin.Context, directory: () => string): Li
     taskWatchers.clear();
   };
 
+  const dismissEnded = (): void => {
+    // A running run is not dismissable; the retained end line is only
+    // something the user can clear when nothing is live.
+    if (picker().some((candidate) => candidate.active)) return;
+    setLastEnded(undefined);
+  };
+
   return {
-    store: { views, taskViews, pickerCandidates: picker, bindingFor, tick, spinTick },
+    store: {
+      views,
+      taskViews,
+      pickerCandidates: picker,
+      bindingFor,
+      tick,
+      spinTick,
+      lastEnded,
+      dismissEnded,
+    },
     dispose,
   };
 }

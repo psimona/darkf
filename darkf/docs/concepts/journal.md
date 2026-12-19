@@ -57,7 +57,13 @@ root: /path/to/your/project
 state: succeeded
 visits: {"Write":1,"Test":1,"Review":1}
 runtime: 4.2s
+login: none
+daemon: not running (no login)
+reporting: unknown (no login)
 ```
+
+The digest comes from the journal. The reporting block beneath it comes
+from the daemon.
 
 A detached run (`darkf start`) and an in-process run (`darkf run`)
 write the exact same journal shape. The only difference is whether the

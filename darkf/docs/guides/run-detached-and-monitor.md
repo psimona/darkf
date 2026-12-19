@@ -37,6 +37,27 @@ an overnight quota wall reads as a wait, not silence. The run is alive;
 the exit code stays `3` ("running") until the limit lifts or the wait
 budget runs out.
 
+### Reporting
+
+With a saved login, `darkf run`, `darkf start`, `darkf login`, and
+`darkf status` start the reporting daemon in the background. Save or
+remove a login with `darkf login` and `darkf logout`.
+
+`status` appends a reporting block after the local digest:
+
+```text
+login: active at https://example.test
+daemon: running pid 4242
+7e1c9b2a-...: reporting: waiting (3 of 5 entries)
+```
+
+A run that ended shows `<id>: reporting: complete`. With no login, the
+block shows `login: none`, `daemon: not running (no login)`, and
+`reporting: unknown (no login)`. When the daemon does not answer within
+2 seconds, the block shows `daemon: starting` and
+`reporting: unknown (starting)`. The block shows no token and keeps the
+local exit code.
+
 ### Watching live
 
 ```sh

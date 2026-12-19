@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
   classifyTerminal,
   isPidAlive,
@@ -70,6 +70,20 @@ export function pickerOrder(entries: PickerEntry[]): PickerEntry[] {
   return [...entries].sort((a, b) =>
     a.active !== b.active ? (a.active ? -1 : 1) : b.entry.startedAt - a.entry.startedAt,
   );
+}
+
+/** The run's display title (r12): the free-text `message` passed at
+ *  `darkf run <dir> [message]` time when set, else the workflow directory's
+ *  basename, else the bare `runId`. Every entry has a title, just not
+ *  always a human one. A blank `message`/`workflowDir` counts as unset (an
+ *  empty string is no title), so each step falls through to the next.
+ *  Lives here, not in the runs tab, because the store threads it into every
+ *  `PlanView` (digest.ts) and summary.ts's end line reads it there — a
+ *  plain module must not import the tab's JSX runtime to name a run. */
+export function runTitle(entry: RunEntry): string {
+  if (entry.message) return entry.message;
+  if (entry.workflowDir) return basename(entry.workflowDir);
+  return entry.runId;
 }
 
 export function bindingFor(runId: string): RunBinding | undefined {

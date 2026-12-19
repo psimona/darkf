@@ -1,13 +1,11 @@
 /** @jsxImportSource @opentui/solid */
 
-import { basename } from "node:path";
 import { usePlugin } from "@opencode/plugin/tui";
 import { createTextAttributes } from "@opentui/core";
 import type { JSX } from "@opentui/solid/jsx-runtime";
-import type { RegistryEntry as RunEntry } from "@psimona/darkf";
 import { createSignal, For, Show } from "solid-js";
 import { compactInsight } from "./insights.ts";
-import { type PickerEntry, pickerOrder } from "./locate.ts";
+import { type PickerEntry, pickerOrder, runTitle } from "./locate.ts";
 import { DIM_INVERSE, INVERSE, rowGutter } from "./row-focus.ts";
 import { spinnerFrame } from "./spinner.ts";
 import type { LiveStore } from "./store.ts";
@@ -25,18 +23,6 @@ import type { LiveStore } from "./store.ts";
 const DIM = createTextAttributes({ dim: true });
 
 const FILTER_PLACEHOLDER = "search (title or run id)";
-
-/** The run's display title (r12): the free-text `message` passed at
- *  `darkf run <dir> [message]` time when set, else the workflow directory's
- *  basename, else the bare `runId`. Same degrade-gracefully chain as
- *  `supervisorViewFor` — every entry has a title, just not always a human
- *  one. A blank `message`/`workflowDir` counts as unset (an empty string is
- *  no title), so each step falls through to the next. */
-export function runTitle(entry: RunEntry): string {
-  if (entry.message) return entry.message;
-  if (entry.workflowDir) return basename(entry.workflowDir);
-  return entry.runId;
-}
 
 /** The row's date half (r5): the run's start time, local-time
  *  `YYYY-MM-DD HH:mm`. Fixed shape, no locale dependency — the same string
@@ -91,7 +77,7 @@ export function clampIndex(index: number, length: number): number {
  *  rather than living inside the tab-container's shared one (the `workflows`
  *  tab keeps that one). Active rows carry the ordering too (r8):
  *  `pickerOrder` puts them on top of the list. Reading the store's
- *  `spinTick` here is what animates the rows — each 500ms step advances
+ *  `spinTick` here is what animates the rows — each 250ms step advances
  *  the counter, and the active-row glyphs move. Clicking a row reports it through `onSelect`;
  *  the caller — the container-held selection in `run-detail.tsx` — decides
  *  what that shows (r6). `contentFocused` — the panel container's region

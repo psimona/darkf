@@ -61,7 +61,14 @@ export function startHerdrReporter(
 
   let previousIds: readonly string[] = [];
   let lastSent: HerdrReport | undefined;
-  let wrote = false;
+
+  /** Clear herdr's state and sidebar text. Used when the retained end line
+   *  is dismissed and at a clean unload — the only two times the band's
+   *  line goes away while opencode stays alive or unloads cleanly. */
+  const clear = (): void => {
+    herdrSocketWrite({ state: "idle", text: "", clearDisplayAgent: true }, paneId, socketPath);
+    lastSent = undefined;
+  };
 
   /** One poll tick's work: compute, dedupe, send. Never waits for the
    *  socket — `herdrSocketWrite` returns before the write drains (REQ-5). */
@@ -70,6 +77,15 @@ export function startHerdrReporter(
       .pickerCandidates()
       .filter((candidate) => candidate.active)
       .map((candidate) => candidate.entry.runId);
+    // The band and herdr share the retained end line (`lastEnded`). When
+    // that line is cleared (the statusline's dismiss or command), no live
+    // run or retained end line remains, so herdr must clear too instead of
+    // keeping the last finished text forever.
+    if (lastSent !== undefined && activeIds.length === 0 && store.lastEnded() === undefined) {
+      previousIds = activeIds;
+      clear();
+      return;
+    }
     const report = herdrReport(store.views(), activeIds, previousIds);
     previousIds = activeIds; // the end rule reads the last tick's ids, sent or not
     if (report === null) return; // no news: keep the last sent report (D-6)
@@ -77,7 +93,6 @@ export function startHerdrReporter(
       return; // unchanged since the last send (D-6)
     herdrSocketWrite({ state: report.state, text: report.text }, paneId, socketPath);
     lastSent = report;
-    wrote = true;
   };
 
   const unsubscribe = subscribe(onTick);
@@ -85,10 +100,10 @@ export function startHerdrReporter(
   return {
     stop: () => {
       unsubscribe(); // no tick reaches the reporter past this point
-      if (!wrote) return; // nothing was ever sent: no unload report (REQ-6)
+      if (lastSent === undefined) return; // nothing was ever sent or already cleared (REQ-6)
       // REQ-3, D-4: replace the old state with idle and drop the sidebar
       // text, so a pane no longer shows `working` for a dead opencode.
-      herdrSocketWrite({ state: "idle", text: "", clearDisplayAgent: true }, paneId, socketPath);
+      clear();
     },
   };
 }

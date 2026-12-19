@@ -35,13 +35,15 @@ dispatch to the module's `agentRunner` export, or to the `agentRunners`
 entry their `runner` field names. `start` does the same. `message`
 overrides the workflow module's own `input` export, becoming
 `{ output: { message } }` for the first dispatch. Prints each dispatch's
-event, the final status, and the journal path.
+event, the final status, and the journal path. When a login exists, it
+also starts the reporting daemon in a detached process.
 
 ### `darkf start <dir> [message]`
 
 Launches the workflow as a detached worker (survives the launching
 process exiting) and returns immediately. Prints `{"runId", "pid"}` as
-JSON. Exits `1` if the worker dies during its own startup.
+JSON. Exits `1` if the worker dies during its own startup. When a login
+exists, it also starts the reporting daemon in a detached process.
 
 ### `darkf status [--run <runId>]`
 
@@ -53,6 +55,31 @@ waiting out a provider usage limit, the digest also carries a
 once a run has finished, pass its id explicitly (exit `7`, "nothing to
 monitor", names the most recent finished run as a hint if omitted).
 
+`status` then prints a reporting block. A login shows as
+`login: active at <address>`, or `login: none` when no login exists.
+The daemon line is `daemon: running pid <pid>`, `daemon: starting`, or
+`daemon: not running (<reason>)`. Each known run gets one line:
+`<id>: reporting: not started`,
+`<id>: reporting: waiting (<acked> of <total> entries)`,
+`<id>: reporting: complete`, or
+`<id>: reporting: stopped (<reason>)`. When the daemon gives no reply,
+the block prints one line instead: `reporting: unknown (<reason>)`.
+
+With a login, `status` starts the daemon and waits at most 2 seconds for
+the reply. Other commands never wait on reporting. With no login, it
+starts nothing and prints `login: none`,
+`daemon: not running (no login)`, and `reporting: unknown (no login)`.
+The block adds to the local output, keeps the exit code unchanged, and
+shows no token. A login exists when the stored login file is present or
+when both `DARKF_BACKPLANE_ADDRESS` and `DARKF_BACKPLANE_TOKEN` are set
+in the environment.
+
+The CLI spawns the newest known `1.x` daemon. It reads the cached version
+from `daemon-version.json` in the darkf state folder (`$XDG_STATE_HOME/darkf`,
+or `$HOME/.local/state/darkf`), uses the `1` range when the cache has no
+valid version, and refreshes the cache in a detached process at most
+once a day.
+
 | Exit code | Meaning |
 |---|---|
 | `0` | succeeded |
@@ -62,6 +89,19 @@ monitor", names the most recent finished run as a hint if omitted).
 | `4` | no such run for the given `--run` |
 | `5` | ambiguous — multiple runs cached as running; pass `--run` |
 | `7` | nothing to monitor |
+
+### `darkf login`
+
+Saves a backplane login for the daemon. Forwards to `darkf-daemon login`
+using the newest cached `1.x` daemon version. After a successful login,
+starts the daemon in the background. If the daemon call fails, prints
+the daemon's error and returns its exit code.
+
+### `darkf logout`
+
+Forwards to `darkf-daemon logout`, which removes the backplane login and
+stops the daemon on its next control tick. If the daemon call fails,
+prints the daemon's error and returns its exit code.
 
 ### `darkf monitor [--run <runId>] [--window <seconds>] [--once]`
 
