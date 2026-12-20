@@ -102,6 +102,8 @@ export interface RunUsage {
   inputTokens: number;
   outputTokens: number;
   /** Summed only when at least one attempt reported them. */
+  reasoningTokens?: number;
+  /** Summed only when at least one attempt reported them. */
   cachedInputTokens?: number;
   /** Summed only when at least one attempt reported a cost. */
   costUsd?: number;
@@ -352,10 +354,14 @@ export function foldRun(journal: ParsedJournal): RunDigest {
       digest.usage.attempts++;
       const input = num(body?.inputTokens);
       const output = num(body?.outputTokens);
+      const reasoning = num(body?.reasoningTokens);
       const cached = num(body?.cachedInputTokens);
       const cost = num(body?.costUsd);
       if (input !== undefined) digest.usage.inputTokens += input;
       if (output !== undefined) digest.usage.outputTokens += output;
+      if (reasoning !== undefined) {
+        digest.usage.reasoningTokens = (digest.usage.reasoningTokens ?? 0) + reasoning;
+      }
       if (cached !== undefined) {
         digest.usage.cachedInputTokens = (digest.usage.cachedInputTokens ?? 0) + cached;
       }

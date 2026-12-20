@@ -65,9 +65,9 @@ function finiteNumber(value: unknown): number | undefined {
 
 /**
  * The body the reported usage can honestly fill (REQ-16): the input and
- * the output tokens are required, the cached input tokens and the dollar
- * cost ride only when the harness reported them. Anything else — a
- * missing or non-numeric token count, a non-object report — fills no
+ * the output tokens are required, the reasoning tokens, cached input tokens
+ * and dollar cost ride only when the harness reported them. Anything else —
+ * a missing or non-numeric token count, a non-object report — fills no
  * body, and no record is written from it.
  */
 function usageBodyOf(usage: unknown): AgentUsageBody | undefined {
@@ -76,11 +76,13 @@ function usageBodyOf(usage: unknown): AgentUsageBody | undefined {
   const inputTokens = finiteNumber(reported.inputTokens);
   const outputTokens = finiteNumber(reported.outputTokens);
   if (inputTokens === undefined || outputTokens === undefined) return undefined;
+  const reasoningTokens = finiteNumber(reported.reasoningTokens);
   const cachedInputTokens = finiteNumber(reported.cachedInputTokens);
   const costUsd = finiteNumber(reported.costUsd);
   return {
     inputTokens,
     outputTokens,
+    ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
     ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
     ...(costUsd !== undefined ? { costUsd } : {}),
   };

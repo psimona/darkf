@@ -182,7 +182,7 @@ describe("foldRun", () => {
       {
         type: RecordType.AgentUsage,
         tick: tick(1_000, ["a"]),
-        body: { inputTokens: 100, outputTokens: 10, cachedInputTokens: 40, costUsd: 0.01 },
+        body: { inputTokens: 100, outputTokens: 10, reasoningTokens: 30, cachedInputTokens: 40, costUsd: 0.01 },
       },
       {
         type: RecordType.AgentUsage,
@@ -192,13 +192,14 @@ describe("foldRun", () => {
       {
         type: RecordType.AgentUsage,
         tick: tick(3_000, ["c"]),
-        body: { inputTokens: 300, outputTokens: 30, cachedInputTokens: 60 },
+        body: { inputTokens: 300, outputTokens: 30, reasoningTokens: 10, cachedInputTokens: 60 },
       },
     );
     expect(digest.usage).toEqual({
       attempts: 3,
       inputTokens: 600,
       outputTokens: 60,
+      reasoningTokens: 40,
       cachedInputTokens: 100,
       costUsd: 0.01,
     });
@@ -211,6 +212,7 @@ describe("foldRun", () => {
       body: workflowStartBody(),
     });
     expect(digest.usage).toEqual({ attempts: 0, inputTokens: 0, outputTokens: 0 });
+    expect("reasoningTokens" in digest.usage).toBe(false);
     expect("cachedInputTokens" in digest.usage).toBe(false);
     expect("costUsd" in digest.usage).toBe(false);
   });

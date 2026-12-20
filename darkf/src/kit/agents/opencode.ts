@@ -83,12 +83,11 @@ export function scanStepFinish(stdout: string): StepFinishScan {
 // write) and `cost`, per its `messageID` (opencode SDK `StepFinishPart`,
 // read from the installed 2.4.5 types) — so the dispatch's usage is the
 // sum over its step-finish events. The runner reports the total in
-// `NodeResult.usage` and writes no usage file: the design deletes
-// `usagePath`, and the engine journals one `agent-usage` record per
-// attempt from the report (REQ-16). Reasoning tokens already ride inside
-// `output` (the 2.3.0 capture shows output 106 against reasoning 93), so
-// they add nothing of their own. Cached input is cache read + cache write,
-// the same two counts the Claude Code envelope reports.
+// `NodeResult.usage`; the engine journals one `agent-usage` record per
+// attempt. OpenCode 2.4.5 counts reasoning separately from output, so speed
+// normalization needs both: generated tokens are output + reasoning.
+// Cached input is cache read + cache write, the same two counts the Claude
+// Code envelope reports.
 
 /** A token count or a cost: a finite number, or nothing. */
 function finite(value: unknown): number | undefined {
@@ -105,17 +104,20 @@ function stepUsageOf(part: unknown): AgentUsageBody | undefined {
   const t = tokens as {
     input?: unknown;
     output?: unknown;
+    reasoning?: unknown;
     cache?: { read?: unknown; write?: unknown };
   };
   const inputTokens = finite(t.input);
   const outputTokens = finite(t.output);
   if (inputTokens === undefined || outputTokens === undefined) return undefined;
+  const reasoningTokens = finite(t.reasoning);
   const read = finite(t.cache?.read);
   const write = finite(t.cache?.write);
   const cost = finite((part as { cost?: unknown }).cost);
   return {
     inputTokens,
     outputTokens,
+    ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
     ...(read !== undefined || write !== undefined
       ? { cachedInputTokens: (read ?? 0) + (write ?? 0) }
       : {}),
@@ -134,6 +136,9 @@ function addUsage(
   return {
     inputTokens: total.inputTokens + step.inputTokens,
     outputTokens: total.outputTokens + step.outputTokens,
+    ...(total.reasoningTokens !== undefined || step.reasoningTokens !== undefined
+      ? { reasoningTokens: (total.reasoningTokens ?? 0) + (step.reasoningTokens ?? 0) }
+      : {}),
     ...(total.cachedInputTokens !== undefined || step.cachedInputTokens !== undefined
       ? { cachedInputTokens: (total.cachedInputTokens ?? 0) + (step.cachedInputTokens ?? 0) }
       : {}),

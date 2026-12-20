@@ -249,9 +249,12 @@ async function reportCmd(args: string[]): Promise<void> {
     const costPart = usage.costUsd !== undefined ? ` $${usage.costUsd.toFixed(2)},` : "";
     const cachedPart =
       usage.cachedInputTokens !== undefined ? ` (${usage.cachedInputTokens} cached)` : "";
+    const reasoning = usage.reasoningTokens ?? 0;
+    const generated = usage.outputTokens + reasoning;
+    const reasoningPart = reasoning > 0 ? ` + ${reasoning} reasoning (${generated} generated)` : "";
     const noun = usage.attempts === 1 ? "agent attempt" : "agent attempts";
     console.log(
-      `usage (${usage.attempts} ${noun}):${costPart} ${usage.inputTokens} in${cachedPart}, ${usage.outputTokens} out`,
+      `usage (${usage.attempts} ${noun}):${costPart} ${usage.inputTokens} in${cachedPart}, ${usage.outputTokens} out${reasoningPart}`,
     );
   }
 

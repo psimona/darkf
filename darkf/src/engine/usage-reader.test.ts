@@ -29,6 +29,7 @@ test("the cached input tokens and the dollar cost ride only when the harness rep
   usage.record(TICK, {
     inputTokens: 120,
     outputTokens: 45,
+    reasoningTokens: 30,
     cachedInputTokens: 80,
     costUsd: 0.013,
   });
@@ -37,6 +38,7 @@ test("the cached input tokens and the dollar cost ride only when the harness rep
   expect(emitted[0].body).toEqual({
     inputTokens: 120,
     outputTokens: 45,
+    reasoningTokens: 30,
     cachedInputTokens: 80,
     costUsd: 0.013,
   });
@@ -77,6 +79,7 @@ test("an optional field that is not a finite number rides no body — the requir
   usage.record(TICK, {
     inputTokens: 120,
     outputTokens: 45,
+    reasoningTokens: "30",
     cachedInputTokens: "80",
     costUsd: null,
   });

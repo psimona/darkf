@@ -12,7 +12,10 @@
  */
 export interface AgentUsageBody {
   inputTokens: number;
+  /** Visible output tokens (tool arguments included), without reasoning tokens. */
   outputTokens: number;
+  /** Chain-of-thought tokens when the harness reports them separately. */
+  reasoningTokens?: number;
   /** When the harness reports them. */
   cachedInputTokens?: number;
   /** When the harness reports one. */

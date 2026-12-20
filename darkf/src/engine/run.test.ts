@@ -2990,9 +2990,9 @@ test("three agent attempts leave three agent-usage records, and a fold sums the 
     },
   };
   const reported: AgentUsageBody[] = [
-    { inputTokens: 120, outputTokens: 45, cachedInputTokens: 80, costUsd: 0.5 },
+    { inputTokens: 120, outputTokens: 45, reasoningTokens: 30, cachedInputTokens: 80, costUsd: 0.5 },
     { inputTokens: 10, outputTokens: 5 },
-    { inputTokens: 1, outputTokens: 2, cachedInputTokens: 1, costUsd: 0.25 },
+    { inputTokens: 1, outputTokens: 2, reasoningTokens: 1, cachedInputTokens: 1, costUsd: 0.25 },
   ];
   let calls = 0;
   const agentRunner: AgentRunner = {
@@ -3027,6 +3027,7 @@ test("three agent attempts leave three agent-usage records, and a fold sums the 
     attempts: 3,
     inputTokens: 131,
     outputTokens: 52,
+    reasoningTokens: 31,
     cachedInputTokens: 81,
     costUsd: 0.75,
   });
