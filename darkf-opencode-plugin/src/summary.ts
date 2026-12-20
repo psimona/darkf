@@ -20,6 +20,7 @@ export function summaryLine(store: LiveStore): string {
   const view = store.views().get(activeIds[0]!);
   if (view === undefined) return "";
   if (view.workflowError) return `darkf: workflow definition error — ${view.workflowError}`;
+  if (view.limit) return `darkf: ${view.limit}`;
   if (view.stall) return `darkf: ${view.stall}`;
   if (view.crash) {
     return `darkf: crashed — ${JSON.stringify(view.crash.reason)} (attempt ${view.crash.attempt})`;

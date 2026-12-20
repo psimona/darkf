@@ -23,11 +23,12 @@ function flatten(nodes: PlanNode[], depth: number): Row[] {
   return out;
 }
 
-function lineFor({ node, depth }: Row): string {
+function lineFor({ node, depth }: Row, limit: string | null): string {
   const indent = "  ".repeat(depth);
   const icon = node.kind === "composite" ? "" : `${TYPE_ICON[node.kind]} `;
   const visits = node.visits > 0 ? ` (${node.visits}x)` : "";
-  return `${indent}${icon}${node.id}${visits}`;
+  const wait = node.isCurrentLeaf && limit !== null ? ` — ⏳ ${limit}` : "";
+  return `${indent}${icon}${node.id}${visits}${wait}`;
 }
 
 /** The run's compact view: the flattened node lines with the active node
@@ -52,8 +53,15 @@ export function CompactRunView(props: {
         <text fg={props.errorColor}>workflow error: {props.view.workflowError}</text>
       </Show>
       <For each={flatten(props.view.root, 0)}>
-        {(row) => <text fg={row.node.active ? props.accent : undefined}>{lineFor(row)}</text>}
+        {(row) => (
+          <text fg={row.node.active ? props.accent : undefined}>
+            {lineFor(row, props.view.limit)}
+          </text>
+        )}
       </For>
+      <Show when={props.view.limit && props.view.root.length === 0}>
+        <text fg={props.accent}>⏳ {props.view.limit}</text>
+      </Show>
       <Show when={props.view.crash}>
         <text fg={props.errorColor}>
           crashed: {JSON.stringify(props.view.crash!.reason)} (attempt {props.view.crash!.attempt})

@@ -41,6 +41,7 @@ function renderNode(
   isLast: boolean,
   accent: RGBA,
   errorColor: RGBA,
+  limit: string | null,
   isOpen: (path: string) => boolean,
   toggleOpen: (path: string) => void,
 ): JSX.Element {
@@ -48,6 +49,7 @@ function renderNode(
   const visits = node.visits > 0 ? ` (${node.visits}x)` : "";
   const branch = prefix + (isLast ? "└── " : "├── ");
   const dot = node.active ? "●" : "○";
+  const wait = node.isCurrentLeaf && limit !== null ? ` — ⏳ ${limit}` : "";
 
   if (node.kind !== "composite") {
     return (
@@ -55,6 +57,7 @@ function renderNode(
         {branch}
         {dot} {TYPE_ICON[node.kind]} {node.id}
         {visits}
+        {wait}
       </text>
     );
   }
@@ -82,6 +85,7 @@ function renderNode(
               i() === children.length - 1,
               accent,
               errorColor,
+              limit,
               isOpen,
               toggleOpen,
             )
@@ -117,11 +121,15 @@ export function PlanGraph(props: {
             i() === props.view.root.length - 1,
             props.accent,
             props.errorColor,
+            props.view.limit,
             props.isOpen,
             props.toggleOpen,
           )
         }
       </For>
+      <Show when={props.view.limit && props.view.root.length === 0}>
+        <text fg={props.accent}>⏳ {props.view.limit}</text>
+      </Show>
       <Show when={props.view.crash}>
         <text fg={props.errorColor}>
           crashed: {JSON.stringify(props.view.crash!.reason)} (attempt {props.view.crash!.attempt})

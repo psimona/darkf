@@ -88,6 +88,15 @@ function nodeCrashed(
   return { type: RecordType.NodeCrashed, tick: tick(at, [...path, node]), body: { reason } };
 }
 
+function waitMarker(
+  node: string,
+  path: string[],
+  at: number,
+  backoff: { probe: number; nextAttemptAt: number; waitedMs: number },
+): KnownJournalRecord {
+  return { type: RecordType.WaitMarker, tick: tick(at, [...path, node]), body: backoff };
+}
+
 function journalText(records: KnownJournalRecord[]): string {
   return records.map((r) => JSON.stringify(r)).join("\n");
 }
@@ -115,6 +124,27 @@ describe("buildPlanView", () => {
     expect(verify.active).toBe(false);
     const review = view.root.find((n) => n.id === "Review")!;
     expect(review.active).toBe(false);
+  });
+
+  test("usage-limit wait marker surfaces a countdown on the active node", () => {
+    const text = journalText([
+      start(),
+      opened("Implement", ["Fix"], 1500),
+      waitMarker("Implement", ["Fix"], 2000, {
+        probe: 2,
+        nextAttemptAt: Date.now() + 22 * 60_000,
+        waitedMs: 90 * 60_000,
+      }),
+    ]);
+    const view = buildPlanView(R, WORKFLOW, text);
+    expect(view.limit).toContain("usage limit");
+    expect(view.limit).toContain("probe 2/48");
+    expect(view.limit).toMatch(/next attempt in \d+m/);
+  });
+
+  test("no wait marker leaves the limit note empty", () => {
+    const view = buildPlanView(R, WORKFLOW, journalText([start(), opened("Implement", ["Fix"], 1500)]));
+    expect(view.limit).toBeNull();
   });
 
   test("finished successfully (run-end succeeded): nothing highlighted, not a crash", () => {

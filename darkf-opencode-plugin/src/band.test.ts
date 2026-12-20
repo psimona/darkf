@@ -68,6 +68,18 @@ describe("summaryLine", () => {
     expect(summaryLine(s)).toBe("2 darkf runs active");
   });
 
+  test("active run with a usage-limit wait shows the countdown", () => {
+    const waiting = view("wait-1", {
+      state: "impl",
+      phase: "running",
+      startedAt: Date.now() - 5000,
+      limitBackoff: { probe: 2, nextAttemptAt: Date.now() + 22 * 60_000, waitedMs: 90 * 60_000 },
+    });
+    waiting.limit = "usage limit — probe 2/48, next attempt in 22m";
+    const s = storeWith([waiting], [picker("wait-1", true)]);
+    expect(summaryLine(s)).toContain("usage limit");
+  });
+
   test("active run with no view yet renders nothing", () => {
     const s = storeWith([], [picker("just-registered", true)]);
     expect(summaryLine(s)).toBe("");
