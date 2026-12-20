@@ -72,7 +72,12 @@ describe("foldRun", () => {
       {
         type: RecordType.WaitMarker,
         tick: tick(3_000),
-        body: { probe: 2, nextAttemptAt: 9_000, waitedMs: 60_000 },
+        body: {
+          probe: 2,
+          nextAttemptAt: 9_000,
+          waitedMs: 60_000,
+          detail: "Usage limit reached for 5 hour.",
+        },
       },
       {
         type: RecordType.Heartbeat,
@@ -93,7 +98,12 @@ describe("foldRun", () => {
     expect(current.agentIdleMs).toBe(1_000);
     expect(current.nudges).toBe(1);
     expect(current.lastNudge).toEqual({ reason: CrashKind.UsageLimit, attempt: 1 });
-    expect(current.wait).toEqual({ probe: 2, nextAttemptAt: 9_000, waitedMs: 60_000 });
+    expect(current.wait).toEqual({
+      probe: 2,
+      nextAttemptAt: 9_000,
+      waitedMs: 60_000,
+      detail: "Usage limit reached for 5 hour.",
+    });
     expect(current.agentSessionId).toBe("s1");
   });
 

@@ -110,7 +110,7 @@ function nudged(
 function waited(
   node: string,
   at: number,
-  backoff: { probe: number; nextAttemptAt: number; waitedMs: number },
+  backoff: { probe: number; nextAttemptAt: number; waitedMs: number; detail?: string },
   opts: OpenOpts = {},
 ): KnownJournalRecord {
   const { path = [], step = 1, attempt = 1 } = opts;
@@ -391,10 +391,20 @@ test("foldJournal surfaces a running node's limitBackoff, omits it when absent",
     lines([
       start(),
       opened("Write", 2000),
-      waited("Write", 2100, { probe: 1, nextAttemptAt: 2600, waitedMs: 600 }),
+      waited("Write", 2100, {
+        probe: 1,
+        nextAttemptAt: 2600,
+        waitedMs: 600,
+        detail: "Usage limit reached for 5 hour.",
+      }),
     ]),
   );
-  expect(waiting.current?.limitBackoff).toEqual({ probe: 1, nextAttemptAt: 2600, waitedMs: 600 });
+  expect(waiting.current?.limitBackoff).toEqual({
+    probe: 1,
+    nextAttemptAt: 2600,
+    waitedMs: 600,
+    detail: "Usage limit reached for 5 hour.",
+  });
 
   const plain = foldJournal(lines([start(), opened("Write", 2000)]));
   expect(plain.current?.limitBackoff).toBeUndefined();

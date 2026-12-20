@@ -1815,6 +1815,7 @@ test("while waiting, running heartbeats carry limitBackoff (probe, nextAttemptAt
     probe: 1,
     nextAttemptAt: expect.any(Number),
     waitedMs: 100,
+    detail: "Usage limit reached for 5 hour.",
   });
   expect(first.body!.nextAttemptAt).toBeGreaterThan(first.tick.at);
   // Every wait-marker refreshes the open visit on the same attempt (REQ-3).
@@ -1870,6 +1871,7 @@ test("exhausting usageLimitMaxWaitMs crashes with the last usage-limit reason; p
     probe: 2,
     nextAttemptAt: expect.any(Number),
     waitedMs: 100,
+    detail: "Usage limit reached for 5 hour.",
   });
   // The capped wait closes with the crash and the run's own end record.
   expect(events.map((r) => r.type).slice(-2)).toEqual([RecordType.NodeCrashed, RecordType.RunEnd]);

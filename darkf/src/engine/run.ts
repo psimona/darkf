@@ -654,6 +654,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
               probe: limitProbes,
               nextAttemptAt: Date.now() + retryMs,
               waitedMs: limitWaitedMs,
+              detail: reason.detail,
             };
             // Journal the wait immediately (nudge-start precedent: not gated
             // behind a heartbeat cadence), then re-mark it at the heartbeat

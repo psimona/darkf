@@ -289,7 +289,7 @@ export type NodeStatus =
       nudgeReason?: CrashReason["kind"];
       /** Present only while the engine is waiting out a provider usage-limit
        *  backoff for this attempt — see docs/specs/_built/usage-limit-backoff/spec.md. */
-      limitBackoff?: { probe: number; nextAttemptAt: number; waitedMs: number };
+      limitBackoff?: { probe: number; nextAttemptAt: number; waitedMs: number; detail?: string };
     }
   | { phase: "succeeded"; result: NodeResult }
   | { phase: "failed"; result: NodeResult }

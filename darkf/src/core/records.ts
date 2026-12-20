@@ -129,6 +129,8 @@ export interface WaitMarkerBody {
   probe: number;
   nextAttemptAt: number;
   waitedMs: number;
+  /** The harness's own usage-limit message, when the runner reported one. */
+  detail?: string;
 }
 
 /** `run-end`: the outcome of the run (REQ-3, D-24). */

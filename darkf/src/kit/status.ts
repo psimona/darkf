@@ -47,7 +47,12 @@ export interface JournalDigest {
     /** Present while the engine is waiting out a provider usage-limit
      *  backoff for the current attempt (`wait-marker` body) — see
      *  `limitWarning` and docs/specs/_built/usage-limit-backoff/spec.md. */
-    limitBackoff?: { probe: number; nextAttemptAt: number; waitedMs: number };
+    limitBackoff?: {
+      probe: number;
+      nextAttemptAt: number;
+      waitedMs: number;
+      detail?: string;
+    };
   } | null;
   /**
    * The crash that ended the run: the last closed visit's `node-crashed`

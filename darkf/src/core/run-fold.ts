@@ -342,7 +342,20 @@ export function foldRun(journal: ParsedJournal): RunDigest {
       const nextAttemptAt = num(body?.nextAttemptAt);
       const waitedMs = num(body?.waitedMs);
       if (probe !== undefined && nextAttemptAt !== undefined && waitedMs !== undefined) {
-        openVisit.wait = { probe, nextAttemptAt, waitedMs };
+        const detail = str(body?.detail);
+        const priorDetail = openVisit.wait?.detail;
+        const keptDetail =
+          detail !== undefined && detail.length > 0
+            ? detail
+            : priorDetail !== undefined && priorDetail.length > 0
+              ? priorDetail
+              : undefined;
+        openVisit.wait = {
+          probe,
+          nextAttemptAt,
+          waitedMs,
+          ...(keptDetail !== undefined ? { detail: keptDetail } : {}),
+        };
       }
       continue;
     }
