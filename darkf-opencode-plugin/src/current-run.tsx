@@ -45,12 +45,13 @@ export function selectCurrentRunId(
   return ended !== undefined && store.views().has(ended.runId) ? ended.runId : undefined;
 }
 
+/** Local-time `YYYY-MM-DD HH:mm`, no seconds — compact and fixed-shape. */
 export function formatRunTimestamp(at: number): string {
   const d = new Date(at);
   const pad = (n: number): string => String(n).padStart(2, "0");
   return (
     `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
-    ` ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+    ` ${pad(d.getHours())}:${pad(d.getMinutes())}`
   );
 }
 
@@ -121,14 +122,13 @@ export interface RunCardRow {
 }
 
 /** Width of every card label column, so all values (and both aligned times)
- *  begin at the same cell. */
-export const RUN_CARD_LABEL_WIDTH = 15;
+ *  begin at the same cell. Fits the longest shortened label, `workflow`. */
+export const RUN_CARD_LABEL_WIDTH = 9;
 
 /** The workflow card's metadata rows, in display order: where the workflow lives
  *  and what the run is called, then its timestamps and durations, and finally
- *  the input parameter that started it. A missing live-run end leaves both
- *  end cells empty; a retained ended run fills them from its registry finish
- *  time. */
+ *  the input parameter that started it. A missing live-run end leaves the end
+ *  cell empty; a retained ended run fills it from its registry finish time. */
 export function runCardRows(input: {
   view?: PlanView;
   entry?: PickerEntry["entry"];
@@ -144,13 +144,18 @@ export function runCardRows(input: {
   const elapsed = view !== undefined ? elapsedFor(view, now) : undefined;
   const sinceEnded = endedAt !== undefined ? formatDuration(Math.max(0, now - endedAt)) : undefined;
   return [
-    { label: "workflow file", value: workflowFileLabel(entry) },
-    { label: "run title", value: title },
+    { label: "workflow", value: workflowFileLabel(entry) },
+    { label: "title", value: title },
     { label: "started", value: startedAt !== undefined ? formatRunTimestamp(startedAt) : "" },
     { label: "elapsed", value: elapsed ?? "" },
-    { label: "ended", value: endedAt !== undefined ? formatRunTimestamp(endedAt) : "" },
-    { label: "since ended", value: sinceEnded ?? "" },
-    { label: "input parameter", value: entry?.message ?? "" },
+    {
+      label: "ended",
+      value:
+        endedAt !== undefined
+          ? `${formatRunTimestamp(endedAt)} · ${sinceEnded ?? formatDuration(0)} ago`
+          : "",
+    },
+    { label: "input", value: entry?.message ?? "" },
   ];
 }
 

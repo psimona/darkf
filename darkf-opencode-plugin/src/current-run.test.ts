@@ -110,17 +110,16 @@ describe("runCardRows", () => {
       now,
     });
     expect(rows).toEqual([
-      { label: "workflow file", value: "darkf/workflows/demo/workflow.ts" },
-      { label: "run title", value: "Demo run" },
-      { label: "started", value: "2026-11-18 14:30:05" },
+      { label: "workflow", value: "darkf/workflows/demo/workflow.ts" },
+      { label: "title", value: "Demo run" },
+      { label: "started", value: "2026-11-18 14:30" },
       { label: "elapsed", value: "5m" },
       { label: "ended", value: "" },
-      { label: "since ended", value: "" },
-      { label: "input parameter", value: "input text" },
+      { label: "input", value: "input text" },
     ]);
   });
 
-  test("ended run: frozen elapsed, ended timestamp, and time since ended", () => {
+  test("ended run: frozen elapsed, ended timestamp, and time since ended in one row", () => {
     const endedAt = new Date(2026, 10, 18, 14, 32, 5).getTime();
     const now = new Date(2026, 10, 18, 14, 35, 5).getTime();
     const rows = runCardRows({
@@ -129,12 +128,12 @@ describe("runCardRows", () => {
       now,
     });
     expect(rows[3]).toEqual({ label: "elapsed", value: "2m" });
-    expect(rows[4]).toEqual({ label: "ended", value: "2026-11-18 14:32:05" });
-    expect(rows[5]).toEqual({ label: "since ended", value: "3m" });
+    expect(rows[4]).toEqual({ label: "ended", value: "2026-11-18 14:32 · 3m ago" });
+    expect(rows).toHaveLength(6);
   });
 
   test("no active run: same rows with empty values", () => {
-    expect(runCardRows({}).map((row) => row.value)).toEqual(["", "", "", "", "", "", ""]);
+    expect(runCardRows({}).map((row) => row.value)).toEqual(["", "", "", "", "", ""]);
   });
 });
 
