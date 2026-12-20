@@ -10,6 +10,7 @@ import {
   hasProblem,
   planStage,
   progressBar,
+  progressMeter,
   statusGlyph,
   statusLabel,
   statusTone,
@@ -105,6 +106,13 @@ describe("insights", () => {
   test("progressBar fills proportionally", () => {
     expect(progressBar(3, 6, 6)).toBe("███░░░");
     expect(progressBar(0, 0, 4)).toBe("░░░░");
+  });
+
+  test("progressMeter splits the filled and empty cells", () => {
+    expect(progressMeter(4, 8, 4)).toEqual({ filled: "██", empty: "░░" });
+    expect(progressMeter(0, 4, 3)).toEqual({ filled: "", empty: "░░░" });
+    expect(progressMeter(4, 4, 3)).toEqual({ filled: "███", empty: "" });
+    expect(progressMeter(1, 0, 2)).toEqual({ filled: "", empty: "░░" });
   });
 
   test("planStage names the in-progress task, only from a valid list", () => {

@@ -1,11 +1,10 @@
 /** @jsxImportSource @opentui/solid */
 import { type Plugin, usePlugin } from "@opencode/plugin/tui";
 import type { KeymapCommand, PanelInput } from "@opencode/plugin/tui/context";
-import { createTextAttributes, type RGBA, type ScrollBoxRenderable } from "@opentui/core";
+import { createTextAttributes, type ScrollBoxRenderable } from "@opentui/core";
 import type { JSX } from "@opentui/solid/jsx-runtime";
 import { type Accessor, Show } from "solid-js";
 import { CurrentRunView, selectCurrentRunId } from "./current-run.tsx";
-import { canTogglePresentation, type Presentation } from "./presentation.ts";
 import type { LiveStore } from "./store.ts";
 import { bandStatus } from "./summary.ts";
 import { setPanelOpen } from "./tiles.ts";
@@ -49,9 +48,8 @@ export const PANEL_NAME = "darkf.panel";
  *  renders, so this renders nothing until the panel is opened under
  *  `PANEL_NAME`. The panel is session-scoped, not a route: opening it never
  *  changes `router.current()`. Each render also captures the live input on
- *  the module state above: its `focus`/`close`/`toggleFullscreen` actions are
- *  the panel-side half of `openOverlay`/`closeOverlay` and of the
- *  presentation control. */
+ *  the module state above: its `focus`/`close` actions are the panel-side
+ *  half of `openOverlay`/`closeOverlay`. */
 export function registerOverlayPanel(context: Plugin.Context, store: LiveStore): void {
   context.ui.slot({
     append: "session.panel",
@@ -120,41 +118,10 @@ export function panelCloseCommand(close: () => void): KeymapCommand {
   };
 }
 
-/** The presentation control: `panel │ fullscreen` — the active presentation
- *  accented and bold, clicking the other label asking the host to flip via
- *  `panel.toggleFullscreen()`. Always rendered so the control stays
- *  discoverable. On a terminal too narrow to split a side panel the host
- *  forces full-screen and refuses the press; `canTogglePresentation` recognizes
- *  that case and the control dims both labels with a `narrow` hint. */
-function PresentationToggle(props: { panel: PanelInput; accent: RGBA }): JSX.Element {
-  const inert = () => !canTogglePresentation(props.panel.width, props.panel.presentation);
-  const label = (id: Presentation): JSX.Element => (
-    <text
-      fg={props.panel.presentation === id ? props.accent : undefined}
-      attributes={inert() ? DIM : props.panel.presentation === id ? BOLD : undefined}
-      onMouseDown={() => {
-        if (props.panel.presentation !== id) props.panel.toggleFullscreen();
-      }}
-    >
-      {id === "panel" ? "panel" : "fullscreen"}
-    </text>
-  );
-  return (
-    <box flexDirection="row" gap={1} flexShrink={0}>
-      {label("panel")}
-      <text attributes={DIM}>│</text>
-      {label("fullscreen")}
-      <Show when={inert()}>
-        <text attributes={DIM}>narrow</text>
-      </Show>
-    </box>
-  );
-}
-
 /** The overlay's content: one current-run view inside the panel, with the
  *  panel-wide keymap layer (close on Escape, scroll with up/down) and the
- *  footer controls (reset statusline when an ended line is retained,
- *  presentation toggle, close badge). */
+ *  footer controls (reset statusline when an ended line is retained and
+ *  close badge). */
 function OverlayContent(props: {
   store: LiveStore;
   panel: PanelInput;
@@ -213,19 +180,16 @@ function OverlayContent(props: {
         scrollY
         focusable={false}
       >
-        <Show when={runId()} fallback={<text attributes={DIM}>no active run</text>}>
-          {(resolvedRunId: () => string) => (
-            <CurrentRunView
-              store={props.store}
-              runId={resolvedRunId()}
-              accent={accent}
-              successColor={successColor}
-              warningColor={warningColor}
-              errorColor={errorColor}
-              surfaceColor={surfaceColor}
-            />
-          )}
-        </Show>
+        <CurrentRunView
+          store={props.store}
+          runId={runId()}
+          width={props.panel.width}
+          accent={accent}
+          successColor={successColor}
+          warningColor={warningColor}
+          errorColor={errorColor}
+          surfaceColor={surfaceColor}
+        />
       </scrollbox>
       <box flexDirection="row" justifyContent="space-between" flexShrink={0}>
         <text attributes={DIM}>↑↓ scroll</text>
@@ -235,17 +199,13 @@ function OverlayContent(props: {
               <text>reset status</text>
             </box>
           </Show>
-          <PresentationToggle panel={props.panel} accent={accent} />
-          <box flexDirection="row" gap={1} alignItems="center">
-            <text attributes={DIM}>esc</text>
-            <ToggleTab
-              active={true}
-              width={6}
-              rows={2}
-              accent={accent}
-              onPress={() => props.panel.close()}
-            />
-          </box>
+          <ToggleTab
+            active={true}
+            width={6}
+            rows={2}
+            accent={accent}
+            onPress={() => props.panel.close()}
+          />
         </box>
       </box>
     </box>

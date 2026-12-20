@@ -1,6 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { selectCurrentRunId } from "./current-run.tsx";
-import type { PlanView } from "./digest.ts";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import {
+  formatPlanCount,
+  planBarWidth,
+  planListModel,
+  runCardRows,
+  selectCurrentRunId,
+  workflowFileLabel,
+} from "./current-run.tsx";
+import type { PlanView, TaskListView } from "./digest.ts";
 import type { PickerEntry, RunBinding } from "./locate.ts";
 import type { LiveStore } from "./store.ts";
 
@@ -41,11 +50,169 @@ function pick(runId: string, startedAt: number, active: boolean): PickerEntry {
   };
 }
 
+function runEntry(overrides: Partial<PickerEntry["entry"]> = {}): PickerEntry["entry"] {
+  return {
+    schemaVersion: 1,
+    runId: "run-1",
+    pid: 0,
+    rootDir: "/repo",
+    workflowDir: "/repo/darkf/workflows/demo",
+    startedAt: new Date(2026, 10, 18, 14, 30, 5).getTime(),
+    message: "input text",
+    status: "running",
+    finishedAt: null,
+    ...overrides,
+  } as PickerEntry["entry"];
+}
+
+function planView(overrides: Partial<PlanView> = {}): PlanView {
+  return {
+    runId: "run-1",
+    root: [],
+    current: null,
+    crash: undefined,
+    stall: null,
+    hasBegin: true,
+    hasEnd: false,
+    runtimeMs: null,
+    ...overrides,
+  } as PlanView;
+}
+
+describe("workflowFileLabel", () => {
+  test("workflow.ts relative to the project/git root", () => {
+    expect(workflowFileLabel(runEntry())).toBe("darkf/workflows/demo/workflow.ts");
+  });
+
+  test("home workflows use a ~ path; other external paths stay absolute", () => {
+    expect(
+      workflowFileLabel(
+        runEntry({ workflowDir: join(homedir(), ".opencode", "skills", "spec", "workflow") }),
+      ),
+    ).toBe("~/.opencode/skills/spec/workflow/workflow.ts");
+    expect(workflowFileLabel(runEntry({ workflowDir: "/opt/workflows/demo" }))).toBe(
+      "/opt/workflows/demo/workflow.ts",
+    );
+  });
+});
+
+describe("runCardRows", () => {
+  test("live run: ordered metadata rows, empty end cells, computed elapsed", () => {
+    const startedAt = new Date(2026, 10, 18, 14, 30, 5).getTime();
+    const now = new Date(2026, 10, 18, 14, 35, 5).getTime();
+    const rows = runCardRows({
+      entry: runEntry({ startedAt }),
+      view: planView({
+        runStartedAt: startedAt,
+        title: "Demo run",
+        current: { state: "Plan", phase: "running" },
+      }),
+      now,
+    });
+    expect(rows).toEqual([
+      { label: "workflow file", value: "darkf/workflows/demo/workflow.ts" },
+      { label: "run title", value: "Demo run" },
+      { label: "started", value: "2026-11-18 14:30:05" },
+      { label: "elapsed", value: "5m" },
+      { label: "ended", value: "" },
+      { label: "since ended", value: "" },
+      { label: "input parameter", value: "input text" },
+    ]);
+  });
+
+  test("ended run: frozen elapsed, ended timestamp, and time since ended", () => {
+    const endedAt = new Date(2026, 10, 18, 14, 32, 5).getTime();
+    const now = new Date(2026, 10, 18, 14, 35, 5).getTime();
+    const rows = runCardRows({
+      entry: runEntry({ finishedAt: endedAt }),
+      view: planView({ hasEnd: true, runtimeMs: 120_000, title: "Demo run" }),
+      now,
+    });
+    expect(rows[3]).toEqual({ label: "elapsed", value: "2m" });
+    expect(rows[4]).toEqual({ label: "ended", value: "2026-11-18 14:32:05" });
+    expect(rows[5]).toEqual({ label: "since ended", value: "3m" });
+  });
+
+  test("no active run: same rows with empty values", () => {
+    expect(runCardRows({}).map((row) => row.value)).toEqual(["", "", "", "", "", "", ""]);
+  });
+});
+
+function taskViewWith(
+  tasks: Array<{
+    id: string;
+    title: string;
+    status: "pending" | "in-progress" | "done" | "failed";
+  }>,
+): TaskListView {
+  const current = tasks.find((task) => task.status === "in-progress") ?? null;
+  return {
+    runId: "run-1",
+    state: "valid",
+    tasks,
+    done: tasks.filter((task) => task.status === "done").length,
+    total: tasks.length,
+    current,
+    stall: null,
+  };
+}
+
+describe("formatPlanCount", () => {
+  test("formats counts as at least two digits", () => {
+    expect(formatPlanCount(1)).toBe("01");
+    expect(formatPlanCount(38)).toBe("38");
+    expect(formatPlanCount(100)).toBe("100");
+  });
+});
+
+describe("planListModel", () => {
+  test("collapses done tasks and numbers the next five unfinished tasks from x+1", () => {
+    const model = planListModel(
+      taskViewWith([
+        { id: "T-1", title: "done one", status: "done" },
+        { id: "T-2", title: "done two", status: "done" },
+        { id: "T-3", title: "current task", status: "in-progress" },
+        { id: "T-4", title: "failed task", status: "failed" },
+        { id: "T-5", title: "next one", status: "pending" },
+        { id: "T-6", title: "next two", status: "pending" },
+        { id: "T-7", title: "next three", status: "pending" },
+        { id: "T-8", title: "later one", status: "pending" },
+        { id: "T-9", title: "later two", status: "pending" },
+      ]),
+    );
+    expect(model).toEqual({
+      doneCount: 2,
+      toGo: 7,
+      rows: [
+        { number: "03", id: "T-3", title: "current task", status: "in-progress" },
+        { number: "04", id: "T-4", title: "failed task", status: "failed" },
+        { number: "05", id: "T-5", title: "next one", status: "pending" },
+        { number: "06", id: "T-6", title: "next two", status: "pending" },
+        { number: "07", id: "T-7", title: "next three", status: "pending" },
+      ],
+    });
+  });
+
+  test("absent and invalid task lists produce no plan model", () => {
+    expect(planListModel(undefined)).toBeUndefined();
+    expect(planListModel({ runId: "run-1", state: "absent" })).toBeUndefined();
+    expect(planListModel({ runId: "run-1", state: "invalid", error: "bad" })).toBeUndefined();
+  });
+});
+
+describe("planBarWidth", () => {
+  test("fills the inner box width and never collapses below one cell", () => {
+    expect(planBarWidth(120)).toBe(107);
+    expect(planBarWidth(20)).toBe(7);
+    expect(planBarWidth(5)).toBe(1);
+  });
+});
+
 describe("selectCurrentRunId", () => {
   test("an active run bound to the panel session wins over a newer active run", () => {
     const store = storeWith({
       picker: [pick("newer", 20, true), pick("bound", 10, true)],
-      bindings: [{ runId: "bound", rootDir: "/p", supervisorSessionID: "ses-1" }],
+      bindings: [{ runId: "bound", rootDir: "/p", sessionID: "ses-1" }],
     });
     expect(selectCurrentRunId(store, "ses-1")).toBe("bound");
   });

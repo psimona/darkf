@@ -35,11 +35,6 @@ export interface RegistryEntry {
    *  `startCmd`/`runCmd` time. Unset if the workflow has no agent nodes, or
    *  its runner doesn't self-identify. */
   agentRunnerKind?: string;
-  /** The external session (if any) that invoked `darkf start`/`run`, and
-   *  which harness it was — detected once, at invocation time, via
-   *  `SUPERVISOR_ENV_SIGNALS`. Both unset if no signal matched. */
-  supervisorSessionID?: string;
-  supervisorHarness?: string;
   /** `/proc/sys/kernel/random/boot_id`, recorded at `start`/`run` time —
    *  lets a later `status` tell "this host rebooted since the run started"
    *  (`host-died`) apart from "the process just died" (`orphaned`). Absent
@@ -57,32 +52,6 @@ export interface RegistryEntry {
    *  existed. `darkf status` and `darkf report` print it so a postmortem
    *  knows which engine executed the run without archaeology. */
   engineVersion?: string;
-}
-
-// Small, extensible table of "this env var means we're running under harness
-// X" signals, checked once at invocation time (`startCmd`/`runCmd`). First
-// match in `process.env` wins. Growing this table (e.g. adding opencode's
-// row once `verify-opencode-session-env` confirms a version floor) never
-// needs a schema change — just another row.
-export const SUPERVISOR_ENV_SIGNALS: Array<{ env: string; harness: string }> = [
-  { env: "CLAUDE_CODE_SESSION_ID", harness: "claude-code" },
-];
-
-export interface SupervisorSignal {
-  supervisorSessionID?: string;
-  supervisorHarness?: string;
-}
-
-// No match degrades to both fields unset — same "nothing shown" philosophy
-// as everywhere else this plugin reads optional external signals.
-export function detectSupervisorSignal(
-  env: Record<string, string | undefined> = process.env,
-): SupervisorSignal {
-  for (const { env: name, harness } of SUPERVISOR_ENV_SIGNALS) {
-    const value = env[name];
-    if (value) return { supervisorSessionID: value, supervisorHarness: harness };
-  }
-  return {};
 }
 
 export function projectRoot(cwd: string = process.cwd()): string {

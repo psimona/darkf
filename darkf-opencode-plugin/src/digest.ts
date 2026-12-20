@@ -19,17 +19,6 @@ export interface PlanNode {
   visits: number;
 }
 
-export type SupervisorStatus =
-  | { type: "idle" }
-  | { type: "busy" }
-  | { type: "retry"; attempt: number; message: string; next: number };
-
-export interface SupervisorView {
-  sessionID: string;
-  status: SupervisorStatus;
-  lastMessage?: string;
-}
-
 export interface PlanView {
   runId: string;
   /** Set instead of `root`/`current`/etc. when `buildRegistry` itself threw —
@@ -48,7 +37,6 @@ export interface PlanView {
    * rule reads it before the success shape (REQ-9).
    */
   endOutcome?: JournalDigest["outcome"];
-  supervisor?: SupervisorView;
   /** The journal carries a workflow-start / run-end record. */
   hasBegin: boolean;
   hasEnd: boolean;
@@ -134,7 +122,6 @@ export function buildPlanView(
   runId: string,
   workflow: WorkflowDef | undefined,
   journalText: string,
-  supervisor?: SupervisorView,
   title?: string,
 ): PlanView {
   const digest = foldJournal(journalText);
@@ -146,7 +133,6 @@ export function buildPlanView(
     crash: digest.crash,
     endOutcome: digest.outcome,
     stall: stallWarning(digest),
-    supervisor,
     title,
     hasBegin: digest.hasBegin,
     hasEnd: digest.hasEnd,
@@ -173,7 +159,6 @@ export function buildPlanView(
     crash: digest.crash,
     endOutcome: digest.outcome,
     stall: stallWarning(digest),
-    supervisor,
     title,
     hasBegin: digest.hasBegin,
     hasEnd: digest.hasEnd,

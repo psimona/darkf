@@ -11,8 +11,7 @@ import {
 } from "@psimona/darkf";
 
 /**
- * Which session is "the supervisor" for a run, bound once at first
- * detection (see spec: Binding a run to its supervisor session) and never
+ * Which session a run is bound to, bound once at first detection and never
  * rebound. In-memory only — a plugin reload losing bindings is an
  * acceptable, cheap degradation (this plugin is observational by design;
  * see Non-goals).
@@ -20,7 +19,7 @@ import {
 export interface RunBinding {
   runId: string;
   rootDir: string;
-  supervisorSessionID?: string;
+  sessionID?: string;
 }
 
 const bindings = new Map<string, RunBinding>();
@@ -111,7 +110,7 @@ export function ensureBinding(
   const binding: RunBinding = {
     runId: entry.runId,
     rootDir: entry.rootDir,
-    supervisorSessionID: currentSessionID,
+    sessionID: currentSessionID,
   };
   bindings.set(entry.runId, binding);
   return { binding, isNewlyBound: true };

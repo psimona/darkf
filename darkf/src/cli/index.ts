@@ -30,7 +30,6 @@ import {
 import { run, selectRunner } from "../engine/index.ts";
 import {
   currentBootId,
-  detectSupervisorSignal,
   hostDiedSince,
   isPidAlive,
   journalPathFor,
@@ -653,7 +652,6 @@ export async function runCmd(
     finishedAt: null,
     agentRunnerKind: agentRunner?.kind,
     engineVersion: packageJson.version,
-    ...detectSupervisorSignal(),
   });
 
   // Daemon start hook (REQ-1, REQ-2): the registry entry exists, so the
@@ -793,7 +791,6 @@ export async function startCmd(
       startFailureDetail: tail,
       bootId,
       engineVersion: packageJson.version,
-      ...detectSupervisorSignal(),
     });
     startDaemon(daemonHookDeps(deps));
     return 1;
@@ -824,7 +821,6 @@ export async function startCmd(
     finishedAt: null,
     bootId,
     engineVersion: packageJson.version,
-    ...detectSupervisorSignal(),
   });
 
   // Daemon start hook (REQ-1, REQ-2): the registry entry exists, so the

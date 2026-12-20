@@ -188,23 +188,10 @@ describe("buildPlanView", () => {
     expect(implement.active).toBe(false);
   });
 
-  test("supervisor overlay passes through untouched when present, absent when not given", () => {
-    const text = journalText([start(), opened("Implement", ["Fix"], 1500)]);
-    const withSupervisor = buildPlanView(R, WORKFLOW, text, {
-      sessionID: "sess-1",
-      status: { type: "busy" },
-      lastMessage: "working on it",
-    });
-    expect(withSupervisor.supervisor?.sessionID).toBe("sess-1");
-
-    const withoutSupervisor = buildPlanView(R, WORKFLOW, text);
-    expect(withoutSupervisor.supervisor).toBeUndefined();
-  });
-
   test("the title threads through both the graph and the no-graph path (the end line reads it)", () => {
     const text = journalText([start(), opened("Implement", ["Fix"], 1500)]);
-    expect(buildPlanView(R, WORKFLOW, text, undefined, "my-flow").title).toBe("my-flow");
-    expect(buildPlanView(R, undefined, text, undefined, "my-flow").title).toBe("my-flow");
+    expect(buildPlanView(R, WORKFLOW, text, "my-flow").title).toBe("my-flow");
+    expect(buildPlanView(R, undefined, text, "my-flow").title).toBe("my-flow");
     expect(buildPlanView(R, WORKFLOW, text).title).toBeUndefined();
   });
 

@@ -10,7 +10,6 @@ import {
 } from "../core/index.ts";
 
 import {
-  detectSupervisorSignal,
   isPidAlive,
   journalPathFor,
   journalTerminal,
@@ -434,14 +433,4 @@ test("journalPathFor points at the run's journal under its rootDir", () => {
   expect(journalPathFor(entry)).toBe(
     join("/root", ".darkf", "run", "r1", "record", "journal.jsonl"),
   );
-});
-
-test("detectSupervisorSignal matches CLAUDE_CODE_SESSION_ID, else leaves both fields unset", () => {
-  expect(detectSupervisorSignal({ CLAUDE_CODE_SESSION_ID: "sess-abc" })).toEqual({
-    supervisorSessionID: "sess-abc",
-    supervisorHarness: "claude-code",
-  });
-  expect(detectSupervisorSignal({})).toEqual({});
-  expect(detectSupervisorSignal({ CLAUDE_CODE_SESSION_ID: "" })).toEqual({});
-  expect(detectSupervisorSignal({ SOME_OTHER_VAR: "x" })).toEqual({});
 });

@@ -25,9 +25,9 @@ const DIM = createTextAttributes({ dim: true });
 
 /** The run's compact summary — the detail view's `RunSummary` order at
  *  sidebar density: status line (shared glyph + status word, elapsed), then
- *  the problems, then plan progress, current node, supervisor, and coverage
- *  last as the dimmest fact. Shared by the sidebar and the tile grid so
- *  every overview surface reads the same. */
+ *  the problems, then plan progress, current node, and coverage last as the
+ *  dimmest fact. Shared by the sidebar and the tile grid so every overview
+ *  surface reads the same. */
 export function CompactRunView(props: {
   view: PlanView;
   taskView?: TaskListView;
@@ -50,14 +50,6 @@ export function CompactRunView(props: {
     const activity = currentActivityLabel(view());
     return activity ? `${node} · ${activity}` : node;
   };
-  const supervisorLine = () => {
-    const supervisor = view().supervisor;
-    if (!supervisor) return undefined;
-    return supervisor.lastMessage
-      ? `${supervisor.status.type} — ${supervisor.lastMessage}`
-      : supervisor.status.type;
-  };
-
   return (
     <box flexDirection="column">
       <text fg={statusColor()} attributes={BOLD}>
@@ -89,9 +81,6 @@ export function CompactRunView(props: {
         )}
       </Show>
       <text wrapMode="word">node {nodeLine()}</text>
-      <Show when={supervisorLine()}>
-        <text wrapMode="word">agent {supervisorLine()}</text>
-      </Show>
       <Show when={coverage()}>
         {(resolved: () => WorkflowCoverage) => (
           <text attributes={DIM}>
@@ -112,7 +101,7 @@ function runForSession(
   sessionID: string,
 ): { runId: string; view: PlanView } | undefined {
   for (const [runId, view] of store.views()) {
-    if (store.bindingFor(runId)?.supervisorSessionID === sessionID) return { runId, view };
+    if (store.bindingFor(runId)?.sessionID === sessionID) return { runId, view };
   }
   return undefined;
 }

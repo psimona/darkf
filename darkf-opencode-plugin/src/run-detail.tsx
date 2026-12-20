@@ -40,10 +40,10 @@ function breakdown(counts: TaskCounts): string | undefined {
 /** One run's at-a-glance summary, in reading order: the status line first
  *  (the shared glyph + status word, elapsed after), then the problems — a
  *  crash or stall is why a person opened this view, so it never sits below
- *  the routine facts — then the plan progress, the current node, the
- *  supervisor, and the coverage count last as the dimmest, least urgent
- *  fact. Glyph and tone come from insights.ts, so the detail view, the
- *  sidebar and the band say the same thing about the same run. */
+ *  the routine facts — then the plan progress, the current node, and the
+ *  coverage count last as the dimmest, least urgent fact. Glyph and tone
+ *  come from insights.ts, so the detail view, the sidebar and the band say
+ *  the same thing about the same run. */
 function RunSummary(props: {
   view: PlanView;
   taskView: TaskListView | undefined;
@@ -66,14 +66,6 @@ function RunSummary(props: {
     const activity = currentActivityLabel(view());
     return activity ? `${node} · ${activity}` : node;
   };
-  const supervisorLine = () => {
-    const supervisor = view().supervisor;
-    if (!supervisor) return undefined;
-    return supervisor.lastMessage
-      ? `${supervisor.status.type} — ${supervisor.lastMessage}`
-      : supervisor.status.type;
-  };
-
   return (
     <box flexDirection="column">
       <text fg={statusColor()} attributes={BOLD}>
@@ -107,9 +99,6 @@ function RunSummary(props: {
         )}
       </Show>
       <text wrapMode="word">node {nodeLine()}</text>
-      <Show when={supervisorLine()}>
-        <text wrapMode="word">agent {supervisorLine()}</text>
-      </Show>
       <Show when={coverage()}>
         {(resolved: () => WorkflowCoverage) => (
           <text attributes={DIM}>

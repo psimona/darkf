@@ -1,22 +1,24 @@
 /** @jsxImportSource @opentui/solid */
 
+import { homedir } from "node:os";
+import { join, relative, sep } from "node:path";
 import { createTextAttributes, type RGBA } from "@opentui/core";
 import type { JSX } from "@opentui/solid/jsx-runtime";
-import { EXIT } from "@psimona/darkf/src/core/index.ts";
-import { Show } from "solid-js";
-import type { PlanNode, PlanView, SupervisorStatus, TaskListView } from "./digest.ts";
+import { EXIT, type Task } from "@psimona/darkf/src/core/index.ts";
+import { For, Show } from "solid-js";
+import type { PlanNode, PlanView, TaskListView } from "./digest.ts";
 import {
   currentActivityLabel,
+  elapsedFor,
+  formatDuration,
   hasProblem,
-  progressBar,
+  progressMeter,
   statusGlyph,
   statusLabel,
   type TaskCounts,
   taskCounts,
-  workflowCoverage,
 } from "./insights.ts";
-import { pickerOrder, runTitle } from "./locate.ts";
-import { TaskPane } from "./run-view.tsx";
+import { type PickerEntry, pickerOrder, runTitle } from "./locate.ts";
 import type { LiveStore } from "./store.ts";
 
 const BOLD = createTextAttributes({ bold: true });
@@ -35,9 +37,7 @@ export function selectCurrentRunId(
   ).map((candidate) => candidate.entry.runId);
   if (activeIds.length > 0) {
     if (requestedRunId !== undefined && activeIds.includes(requestedRunId)) return requestedRunId;
-    const bound = activeIds.find(
-      (runId) => store.bindingFor(runId)?.supervisorSessionID === sessionID,
-    );
+    const bound = activeIds.find((runId) => store.bindingFor(runId)?.sessionID === sessionID);
     if (bound !== undefined) return bound;
     return activeIds[0];
   }
@@ -45,13 +45,27 @@ export function selectCurrentRunId(
   return ended !== undefined && store.views().has(ended.runId) ? ended.runId : undefined;
 }
 
-function formatDate(startedAt: number): string {
-  const at = new Date(startedAt);
+export function formatRunTimestamp(at: number): string {
+  const d = new Date(at);
   const pad = (n: number): string => String(n).padStart(2, "0");
   return (
-    `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}` +
-    ` ${pad(at.getHours())}:${pad(at.getMinutes())}`
+    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
+    ` ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
   );
+}
+
+/** The workflow's `workflow.ts`, relative to the run's project (git) root.
+ *  Workflows outside that root have no meaningful root-relative path; they
+ *  use `~` for a home path and the absolute path otherwise. */
+export function workflowFileLabel(entry: PickerEntry["entry"] | undefined): string {
+  if (entry === undefined || !entry.workflowDir) return "";
+  const file = join(entry.workflowDir, "workflow.ts");
+  const rel = relative(entry.rootDir, file);
+  if (!rel.startsWith("..")) return rel;
+  const home = homedir();
+  if (file === home) return "~";
+  if (file.startsWith(home + sep)) return `~${file.slice(home.length)}`;
+  return file;
 }
 
 function findNode(nodes: PlanNode[], id: string): PlanNode | undefined {
@@ -92,36 +106,152 @@ function runStatus(view: PlanView): {
   return { glyph: statusGlyph(view), label: statusLabel(view), color: undefined };
 }
 
-function supervisorLabel(status: SupervisorStatus): string {
-  if (status.type === "retry") {
-    return `retrying (attempt ${status.attempt}) — ${status.message}`;
-  }
-  return status.type;
+function runCardStatus(
+  view: PlanView | undefined,
+  hasRun: boolean,
+): { glyph: string; label: string; color: StatusColorKey } {
+  if (!hasRun) return { glyph: "○", label: "no active run", color: undefined };
+  if (view === undefined) return { glyph: "○", label: "loading", color: undefined };
+  return runStatus(view);
 }
 
-function breakdown(counts: TaskCounts): string | undefined {
-  const parts: string[] = [];
-  if (counts.inProgress > 0) parts.push(`${counts.inProgress} active`);
-  if (counts.pending > 0) parts.push(`${counts.pending} pending`);
-  if (counts.failed > 0) parts.push(`${counts.failed} failed`);
-  return parts.length > 0 ? parts.join(" · ") : undefined;
+export interface RunCardRow {
+  label: string;
+  value: string;
 }
 
-function Section(props: { title: string; color: RGBA; children: JSX.Element }): JSX.Element {
+/** Width of every card label column, so all values (and both aligned times)
+ *  begin at the same cell. */
+export const RUN_CARD_LABEL_WIDTH = 15;
+
+/** The workflow card's metadata rows, in display order: where the workflow lives
+ *  and what the run is called, then its timestamps and durations, and finally
+ *  the input parameter that started it. A missing live-run end leaves both
+ *  end cells empty; a retained ended run fills them from its registry finish
+ *  time. */
+export function runCardRows(input: {
+  view?: PlanView;
+  entry?: PickerEntry["entry"];
+  runId?: string;
+  now?: number;
+}): RunCardRow[] {
+  const now = input.now ?? Date.now();
+  const { view, entry, runId } = input;
+  const startedAt = entry?.startedAt;
+  const endedAt = entry?.finishedAt ?? undefined;
+  const title =
+    view?.title ?? (entry !== undefined ? runTitle(entry) : runId !== undefined ? runId : "");
+  const elapsed = view !== undefined ? elapsedFor(view, now) : undefined;
+  const sinceEnded = endedAt !== undefined ? formatDuration(Math.max(0, now - endedAt)) : undefined;
+  return [
+    { label: "workflow file", value: workflowFileLabel(entry) },
+    { label: "run title", value: title },
+    { label: "started", value: startedAt !== undefined ? formatRunTimestamp(startedAt) : "" },
+    { label: "elapsed", value: elapsed ?? "" },
+    { label: "ended", value: endedAt !== undefined ? formatRunTimestamp(endedAt) : "" },
+    { label: "since ended", value: sinceEnded ?? "" },
+    { label: "input parameter", value: entry?.message ?? "" },
+  ];
+}
+
+function Section(props: {
+  title: string;
+  color: RGBA;
+  surfaceColor: RGBA;
+  children: JSX.Element;
+}): JSX.Element {
   return (
-    <box flexDirection="column">
-      <box flexDirection="row" gap={1}>
-        <text fg={props.color}>▸</text>
-        <text attributes={BOLD}>{props.title.toUpperCase()}</text>
-      </box>
+    <box
+      border
+      borderColor={props.color}
+      title={props.title.toUpperCase()}
+      titleColor={props.color}
+      backgroundColor={props.surfaceColor}
+      paddingX={1}
+      paddingY={1}
+      flexDirection="column"
+      flexShrink={0}
+    >
       {props.children}
     </box>
   );
 }
 
-function planBreakdown(counts: TaskCounts): string | undefined {
-  if (counts.total > 0 && counts.done === counts.total) return "all done";
-  return breakdown(counts);
+const PLAN_VISIBLE_TASKS = 5;
+const PLAN_COUNT_WIDTH = 7;
+const PLAN_BAR_CHROME = 13; // outer padding 2 + box border 2 + box padding 2 + count column 7
+
+export function formatPlanCount(count: number): string {
+  return String(count).padStart(2, "0");
+}
+
+/** One run's compact plan list: done tasks collapse into a count; the next
+ *  few unfinished tasks keep their sequential number (`x+1`, `x+2`, ...). */
+export interface PlanListRow {
+  number: string;
+  id: string;
+  title: string;
+  status: Task["status"];
+}
+
+export interface PlanListModel {
+  doneCount: number;
+  toGo: number;
+  rows: PlanListRow[];
+}
+
+export function planListModel(taskView: TaskListView | undefined): PlanListModel | undefined {
+  if (taskView?.state !== "valid") return undefined;
+  const tasks = taskView.tasks;
+  const doneCount = tasks.filter((task) => task.status === "done").length;
+  const remaining = tasks.filter((task) => task.status !== "done");
+  const rows = remaining.slice(0, PLAN_VISIBLE_TASKS).map((task, index) => ({
+    number: formatPlanCount(doneCount + index + 1),
+    id: task.id,
+    title: task.title,
+    status: task.status,
+  }));
+  return { doneCount, toGo: remaining.length, rows };
+}
+
+/** Bar cells left after the box chrome and the left `done/total` column. */
+export function planBarWidth(panelWidth: number): number {
+  return Math.max(1, panelWidth - PLAN_BAR_CHROME);
+}
+
+const PLAN_NUMBER_WIDTH = 3; // "02:"
+
+function PlanListTaskRow(props: { row: PlanListRow; accent: RGBA; errorColor: RGBA }): JSX.Element {
+  const { row } = props;
+  const active = row.status === "in-progress";
+  const failed = row.status === "failed";
+  const color = failed ? props.errorColor : active ? props.accent : undefined;
+  return (
+    <box flexDirection="column">
+      <box flexDirection="row" gap={1}>
+        <box width={PLAN_NUMBER_WIDTH} flexShrink={0}>
+          <text attributes={DIM} wrapMode="none">
+            {row.number}:
+          </text>
+        </box>
+        <text
+          fg={color}
+          attributes={active ? BOLD : undefined}
+          wrapMode="word"
+          flexGrow={1}
+          minWidth={0}
+        >
+          {row.id}
+        </text>
+      </box>
+      <box flexDirection="row" gap={1}>
+        <box width={PLAN_NUMBER_WIDTH} flexShrink={0} />
+        <text wrapMode="word" flexGrow={1} minWidth={0}>
+          {row.title}
+        </text>
+      </box>
+    </box>
+  );
 }
 
 /** One run's full detail, in one scrollable column. The panel answers three
@@ -129,34 +259,25 @@ function planBreakdown(counts: TaskCounts): string | undefined {
  *  doing now and what remains. */
 export function CurrentRunView(props: {
   store: LiveStore;
-  runId: string;
+  runId?: string;
+  width?: number;
   accent: RGBA;
   successColor: RGBA;
   warningColor: RGBA;
   errorColor: RGBA;
   surfaceColor: RGBA;
 }): JSX.Element {
-  const view = () => props.store.views().get(props.runId);
-  const taskView = (): TaskListView | undefined => props.store.taskViews().get(props.runId);
+  const view = () => (props.runId === undefined ? undefined : props.store.views().get(props.runId));
+  const taskView = (): TaskListView | undefined =>
+    props.runId === undefined ? undefined : props.store.taskViews().get(props.runId);
   const entry = () =>
-    props.store.pickerCandidates().find((candidate) => candidate.entry.runId === props.runId)
-      ?.entry;
-  const title = () => {
-    const resolved = view();
-    if (resolved?.title) return resolved.title;
-    const found = entry();
-    return found ? runTitle(found) : props.runId;
-  };
-  const startedAt = () => {
-    const started = entry()?.startedAt;
-    return started !== undefined && started > 0 ? formatDate(started) : undefined;
-  };
-  const status = () => {
-    const resolved = view();
-    return resolved ? runStatus(resolved) : undefined;
-  };
+    props.runId === undefined
+      ? undefined
+      : props.store.pickerCandidates().find((candidate) => candidate.entry.runId === props.runId)
+          ?.entry;
+  const status = () => runCardStatus(view(), props.runId !== undefined);
   const statusColor = () => {
-    switch (status()?.color) {
+    switch (status().color) {
       case "accent":
         return props.accent;
       case "success":
@@ -169,10 +290,17 @@ export function CurrentRunView(props: {
         return undefined;
     }
   };
+  const rows = () => runCardRows({ view: view(), entry: entry(), runId: props.runId });
   const counts = () => taskCounts(taskView());
-  const coverage = () => {
-    const resolved = view();
-    return resolved ? workflowCoverage(resolved) : undefined;
+  const plan = () => planListModel(taskView());
+  const invalidError = () => {
+    const resolved = taskView();
+    return resolved?.state === "invalid" ? resolved.error : undefined;
+  };
+  const noTasks = () => taskView() === undefined || taskView()?.state === "absent";
+  const planStall = () => {
+    const resolved = taskView();
+    return resolved?.state === "valid" ? resolved.stall : null;
   };
   const nodeLine = () => {
     const resolved = view();
@@ -186,134 +314,151 @@ export function CurrentRunView(props: {
     const resolved = view();
     return resolved ? currentActivityLabel(resolved) : undefined;
   };
-  const hasNow = () =>
-    nodeLine() !== undefined || activity() !== undefined || view()?.supervisor !== undefined;
+  const hasNow = () => nodeLine() !== undefined || activity() !== undefined;
 
   return (
-    <Show when={view()} fallback={<text attributes={DIM}>loading run…</text>}>
-      {(resolved: () => PlanView) => (
-        <box flexDirection="column" gap={1}>
-          <box
-            border
-            borderColor={statusColor()}
-            title={` ${status()?.glyph ?? ""} ${status()?.label.toUpperCase() ?? ""} `}
-            titleColor={statusColor()}
-            backgroundColor={props.surfaceColor}
-            paddingX={1}
-            paddingY={1}
-            flexDirection="column"
-            flexShrink={0}
-          >
-            <text attributes={BOLD} wrapMode="word">
-              {title()}
-            </text>
-            <text attributes={DIM} wrapMode="word">
-              run {props.runId}
-              {startedAt() !== undefined ? ` · started ${startedAt()}` : ""}
-            </text>
-          </box>
-
-          <Show when={hasProblem(resolved())}>
-            <box
-              flexDirection="column"
-              border={["left"]}
-              borderColor={props.errorColor}
-              paddingLeft={1}
-            >
-              <text fg={props.errorColor} attributes={BOLD}>
-                ✗ NEEDS ATTENTION
+    <box flexDirection="column">
+      <box
+        border
+        borderColor={statusColor()}
+        title={`WORKFLOW · ${status().glyph} ${status().label.toUpperCase()}`}
+        titleColor={statusColor()}
+        backgroundColor={props.surfaceColor}
+        paddingX={1}
+        paddingY={1}
+        flexDirection="column"
+        flexShrink={0}
+      >
+        <For each={rows()}>
+          {(row) => (
+            <box flexDirection="row">
+              <box width={RUN_CARD_LABEL_WIDTH} flexShrink={0}>
+                <text attributes={DIM} wrapMode="none">
+                  {row.label}
+                </text>
+              </box>
+              <text wrapMode="word" flexGrow={1} minWidth={0}>
+                {row.value}
               </text>
-              <Show when={resolved().workflowError}>
-                <text fg={props.errorColor} wrapMode="word">
-                  workflow error: {resolved().workflowError}
-                </text>
-              </Show>
-              <Show when={resolved().crash}>
-                <text fg={props.errorColor} wrapMode="word">
-                  crashed: {JSON.stringify(resolved().crash!.reason)} (attempt{" "}
-                  {resolved().crash!.attempt})
-                </text>
-              </Show>
-              <Show when={resolved().stall}>
-                <text fg={props.errorColor} wrapMode="word">
-                  {resolved().stall}
-                </text>
-              </Show>
             </box>
-          </Show>
+          )}
+        </For>
+      </box>
 
-          <Show when={hasNow()}>
-            <Section title="now" color={props.accent}>
-              <Show when={nodeLine()}>
-                <box flexDirection="row" gap={1}>
-                  <text attributes={DIM}>node</text>
-                  <text wrapMode="word" flexGrow={1} minWidth={0}>
-                    {nodeLine()}
+      <Show when={view()}>
+        {(resolved: () => PlanView) => (
+          <box flexDirection="column">
+            <Show when={hasProblem(resolved())}>
+              <Section
+                title="✗ needs attention"
+                color={props.errorColor}
+                surfaceColor={props.surfaceColor}
+              >
+                <Show when={resolved().workflowError}>
+                  <text fg={props.errorColor} wrapMode="word">
+                    workflow error: {resolved().workflowError}
                   </text>
-                </box>
-              </Show>
-              <Show when={activity()}>
-                <box flexDirection="row" gap={1}>
-                  <text attributes={DIM}>activity</text>
-                  <text wrapMode="word" flexGrow={1} minWidth={0}>
-                    {activity()}
+                </Show>
+                <Show when={resolved().crash}>
+                  <text fg={props.errorColor} wrapMode="word">
+                    crashed: {JSON.stringify(resolved().crash!.reason)} (attempt{" "}
+                    {resolved().crash!.attempt})
                   </text>
-                </box>
-              </Show>
-              <Show when={resolved().supervisor}>
-                {(supervisor: () => NonNullable<PlanView["supervisor"]>) => (
-                  <box flexDirection="column">
-                    <box flexDirection="row" gap={1}>
-                      <text attributes={DIM}>agent</text>
-                      <text wrapMode="word" flexGrow={1} minWidth={0}>
-                        {supervisorLabel(supervisor().status)}
-                      </text>
-                    </box>
-                    <Show when={supervisor().lastMessage}>
-                      <box flexDirection="row" gap={1}>
-                        <text attributes={DIM}>│</text>
-                        <text attributes={DIM} wrapMode="word" flexGrow={1} minWidth={0}>
-                          {supervisor().lastMessage}
+                </Show>
+                <Show when={resolved().stall}>
+                  <text fg={props.errorColor} wrapMode="word">
+                    {resolved().stall}
+                  </text>
+                </Show>
+              </Section>
+            </Show>
+
+            <Show when={hasNow()}>
+              <Section title="current node" color={props.accent} surfaceColor={props.surfaceColor}>
+                <Show when={nodeLine()}>
+                  <box flexDirection="row" gap={1}>
+                    <text attributes={DIM}>node</text>
+                    <text wrapMode="word" flexGrow={1} minWidth={0}>
+                      {nodeLine()}
+                    </text>
+                  </box>
+                </Show>
+                <Show when={activity()}>
+                  <box flexDirection="row" gap={1}>
+                    <text attributes={DIM}>activity</text>
+                    <text wrapMode="word" flexGrow={1} minWidth={0}>
+                      {activity()}
+                    </text>
+                  </box>
+                </Show>
+              </Section>
+            </Show>
+
+            <Section title="plan" color={props.accent} surfaceColor={props.surfaceColor}>
+              <Show when={counts()}>
+                {(resolvedCounts: () => TaskCounts) => {
+                  const meter = () =>
+                    progressMeter(
+                      resolvedCounts().done,
+                      resolvedCounts().total,
+                      planBarWidth(props.width ?? 90),
+                    );
+                  return (
+                    <box flexDirection="column">
+                      <box flexDirection="row">
+                        <box width={PLAN_COUNT_WIDTH} flexShrink={0}>
+                          <text wrapMode="none">
+                            {resolvedCounts().done}/{resolvedCounts().total}
+                          </text>
+                        </box>
+                        <text fg={props.accent} wrapMode="none">
+                          {meter().filled}
+                        </text>
+                        <text attributes={DIM} wrapMode="none">
+                          {meter().empty}
                         </text>
                       </box>
-                    </Show>
+                    </box>
+                  );
+                }}
+              </Show>
+
+              <Show when={noTasks()}>
+                <text attributes={DIM}>no tasks recorded</text>
+              </Show>
+              <Show when={invalidError()}>
+                <text fg={props.errorColor} wrapMode="word">
+                  tasks.json is invalid: {invalidError()}
+                </text>
+              </Show>
+              <Show when={plan()}>
+                {(resolvedPlan: () => PlanListModel) => (
+                  <box flexDirection="column">
+                    <text attributes={DIM}>
+                      ... {formatPlanCount(resolvedPlan().doneCount)} done
+                    </text>
+                    <For each={resolvedPlan().rows}>
+                      {(row) => (
+                        <PlanListTaskRow
+                          row={row}
+                          accent={props.accent}
+                          errorColor={props.errorColor}
+                        />
+                      )}
+                    </For>
+                    <text attributes={DIM}>... {formatPlanCount(resolvedPlan().toGo)} to go</text>
                   </box>
                 )}
               </Show>
+              <Show when={planStall()}>
+                <text fg={props.errorColor} wrapMode="word">
+                  {planStall()}
+                </text>
+              </Show>
             </Section>
-          </Show>
-
-          <Section title="plan" color={props.accent}>
-            <Show when={counts()}>
-              {(resolvedCounts: () => TaskCounts) => (
-                <text wrapMode="word">
-                  {progressBar(resolvedCounts().done, resolvedCounts().total, 10)}
-                  {planBreakdown(resolvedCounts()) !== undefined
-                    ? `  ${planBreakdown(resolvedCounts())}`
-                    : ""}
-                </text>
-              )}
-            </Show>
-            <Show
-              when={taskView() && taskView()!.state !== "absent"}
-              fallback={<text attributes={DIM}>no tasks recorded</text>}
-            >
-              <TaskPane view={taskView()} accent={props.accent} errorColor={props.errorColor} />
-            </Show>
-          </Section>
-
-          <Show when={coverage()}>
-            {(resolvedCoverage: () => NonNullable<ReturnType<typeof workflowCoverage>>) => (
-              <box flexDirection="row" gap={1}>
-                <text attributes={DIM}>workflow</text>
-                <text attributes={DIM} wrapMode="word" flexGrow={1} minWidth={0}>
-                  {resolvedCoverage().visited} of {resolvedCoverage().total} nodes visited
-                </text>
-              </box>
-            )}
-          </Show>
-        </box>
-      )}
-    </Show>
+          </box>
+        )}
+      </Show>
+    </box>
   );
 }

@@ -121,8 +121,7 @@ async function beforeEndWrite(): Promise<void> {
 }
 
 // Only `ui.router.current()` and `data` are ever read; the non-session
-// route binds no supervisor session, so `supervisorViewFor` degrades before
-// touching `data`.
+// route binds no session to newly-seen runs.
 const context = {
   ui: { router: { current: () => ({ type: "home" }) } },
   data: {},

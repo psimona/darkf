@@ -6,7 +6,7 @@ import { ToggleTab } from "./toggle-tab.tsx";
 
 function runIdForSession(store: LiveStore, sessionID: string): string | undefined {
   for (const runId of store.views().keys()) {
-    if (store.bindingFor(runId)?.supervisorSessionID === sessionID) return runId;
+    if (store.bindingFor(runId)?.sessionID === sessionID) return runId;
   }
   return undefined;
 }

@@ -16,7 +16,6 @@ import {
   runTitle,
   taskListPathFor,
 } from "./locate.ts";
-import { supervisorViewFor } from "./supervisor.ts";
 
 const POLL_MS = 1000;
 
@@ -206,10 +205,9 @@ export function startStore(context: Plugin.Context, directory: () => string): Li
     const nextTasks = new Map<string, TaskListView>();
     for (const state of states) {
       const entry = state.entry;
-      // Live runs rebuild every tick (their journal is moving, and a
-      // binding/supervisor may have appeared mid-run); past runs take the
-      // memo unless the journal mtime moved, which for a finished run it
-      // never does.
+      // Live runs rebuild every tick (their journal is moving); past runs
+      // take the memo unless the journal mtime moved, which for a finished
+      // run it never does.
       const journalMtime = mtimeOf(journalPathFor(entry));
       const cachedView = viewCache.get(entry.runId);
       const view =
@@ -218,7 +216,6 @@ export function startStore(context: Plugin.Context, directory: () => string): Li
               entry.runId,
               await loadWorkflowCached(entry.workflowDir),
               state.journalText,
-              supervisorViewFor(context.data, bindingFor(entry.runId)?.supervisorSessionID),
               runTitle(entry),
             )
           : cachedView.view;

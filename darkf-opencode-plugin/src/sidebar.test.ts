@@ -51,7 +51,7 @@ function picker(runId: string, startedAt: number, active: boolean): PickerEntry 
 }
 
 function binding(runId: string, sessionID: string): RunBinding {
-  return { runId, rootDir: "/p", supervisorSessionID: sessionID };
+  return { runId, rootDir: "/p", sessionID };
 }
 
 describe("sidebarRunForSession — decision 12's sidebar/tile suppression", () => {

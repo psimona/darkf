@@ -172,12 +172,21 @@ export function workflowCoverage(view: PlanView): WorkflowCoverage | undefined {
   return total > 0 ? { total, visited } : undefined;
 }
 
-export function progressBar(done: number, total: number, width = 10): string {
+export function progressMeter(
+  done: number,
+  total: number,
+  width = 10,
+): { filled: string; empty: string } {
   const size = Math.max(1, Math.floor(width));
-  if (total <= 0) return "░".repeat(size);
+  if (total <= 0) return { filled: "", empty: "░".repeat(size) };
   const ratio = Math.min(1, Math.max(0, done / total));
   const filled = Math.round(ratio * size);
-  return `${"█".repeat(filled)}${"░".repeat(size - filled)}`;
+  return { filled: "█".repeat(filled), empty: "░".repeat(size - filled) };
+}
+
+export function progressBar(done: number, total: number, width = 10): string {
+  const meter = progressMeter(done, total, width);
+  return `${meter.filled}${meter.empty}`;
 }
 
 export function compactInsight(
