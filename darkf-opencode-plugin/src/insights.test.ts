@@ -86,6 +86,23 @@ describe("insights", () => {
   test("current node and activity summarize where the run is", () => {
     expect(currentNodeLabel(view())).toBe("Implement");
     expect(currentActivityLabel(view())).toBe("step 7");
+    expect(
+      currentActivityLabel(
+        view({
+          current: {
+            state: "Implement",
+            phase: "running",
+            startedAt: 1000,
+            limitBackoff: {
+              probe: 2,
+              nextAttemptAt: Date.now() + 22 * 60_000,
+              waitedMs: 90 * 60_000,
+            },
+          },
+          limit: "usage limit — probe 2/48, next attempt in 22m",
+        }),
+      ),
+    ).toBe("usage limit — probe 2/48, next attempt in 22m");
   });
 
   test("taskCounts preserves strict done/total and status breakdown", () => {

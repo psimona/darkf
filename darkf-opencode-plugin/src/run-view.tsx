@@ -33,6 +33,7 @@ function renderNode(
   isLast: boolean,
   accent: RGBA,
   errorColor: RGBA,
+  limit: string | null,
   isOpen: (path: string) => boolean,
   toggleOpen: (path: string) => void,
 ): JSX.Element {
@@ -40,25 +41,33 @@ function renderNode(
   const branch = prefix + (isLast ? "└─ " : "├─ ");
   const dot = node.active ? "●" : "○";
   const visits = node.visits > 0 ? ` ×${node.visits}` : "";
+  const wait = node.isCurrentLeaf && limit !== null ? limit : undefined;
 
   if (node.kind !== "composite") {
     return (
-      <box flexDirection="row">
-        {/* The connectors are structure, not content — dim, so the state id
-            carries the row's weight and the eye follows the names, not the
-            branches. The dot stays with the id: it is the live marker and
-            rides the id's color (accent while active). */}
-        <text attributes={DIM} wrapMode="none">
-          {branch}
-        </text>
-        <text fg={color} attributes={node.active ? BOLD : undefined} wrapMode="word">
-          {dot} {node.id}
-        </text>
-        <text attributes={DIM} wrapMode="none">
-          {" · "}
-          {TYPE_LABEL[node.kind]}
-          {visits}
-        </text>
+      <box flexDirection="column">
+        <box flexDirection="row">
+          {/* The connectors are structure, not content — dim, so the state id
+              carries the row's weight and the eye follows the names, not the
+              branches. The dot stays with the id: it is the live marker and
+              rides the id's color (accent while active). */}
+          <text attributes={DIM} wrapMode="none">
+            {branch}
+          </text>
+          <text fg={color} attributes={node.active ? BOLD : undefined} wrapMode="word">
+            {dot} {node.id}
+          </text>
+          <text attributes={DIM} wrapMode="none">
+            {" · "}
+            {TYPE_LABEL[node.kind]}
+            {visits}
+          </text>
+        </box>
+        <Show when={wait}>
+          <text fg={accent} wrapMode="word">
+            {"     "}⏳ {wait}
+          </text>
+        </Show>
       </box>
     );
   }
@@ -91,6 +100,7 @@ function renderNode(
               i() === children.length - 1,
               accent,
               errorColor,
+              limit,
               isOpen,
               toggleOpen,
             )
@@ -129,11 +139,17 @@ export function PlanGraph(props: {
             i() === props.view.root.length - 1,
             props.accent,
             props.errorColor,
+            props.view.limit,
             props.isOpen,
             props.toggleOpen,
           )
         }
       </For>
+      <Show when={props.view.limit && props.view.root.length === 0}>
+        <text fg={props.accent} wrapMode="word">
+          ⏳ {props.view.limit}
+        </text>
+      </Show>
       <Show when={props.view.current?.state === EXIT}>
         <text attributes={DIM}>✓ finished</text>
       </Show>

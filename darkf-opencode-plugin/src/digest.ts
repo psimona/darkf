@@ -1,4 +1,10 @@
-import { foldJournal, foldTaskList, type JournalDigest, stallWarning } from "@psimona/darkf";
+import {
+  foldJournal,
+  foldTaskList,
+  type JournalDigest,
+  limitWarning,
+  stallWarning,
+} from "@psimona/darkf";
 import {
   buildRegistry,
   EXIT,
@@ -28,6 +34,8 @@ export interface PlanView {
   current: JournalDigest["current"];
   crash: JournalDigest["crash"];
   stall: string | null;
+  /** Usage-limit backoff note while the engine waits to re-probe. */
+  limit: string | null;
   /**
    * How the journal's `run-end` record graded the run — `succeeded`,
    * `failed` or `crashed`; absent while the run is live or its journal
@@ -133,6 +141,7 @@ export function buildPlanView(
     crash: digest.crash,
     endOutcome: digest.outcome,
     stall: stallWarning(digest),
+    limit: limitWarning(digest),
     title,
     hasBegin: digest.hasBegin,
     hasEnd: digest.hasEnd,
@@ -159,6 +168,7 @@ export function buildPlanView(
     crash: digest.crash,
     endOutcome: digest.outcome,
     stall: stallWarning(digest),
+    limit: limitWarning(digest),
     title,
     hasBegin: digest.hasBegin,
     hasEnd: digest.hasEnd,

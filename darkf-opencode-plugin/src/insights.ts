@@ -138,7 +138,7 @@ export function currentActivityLabel(view: PlanView): string | undefined {
   const parts: string[] = [];
   if (current.agentStepCount !== undefined) parts.push(`step ${current.agentStepCount}`);
   if (current.nudgeAttempt !== undefined) parts.push(`nudge ${current.nudgeAttempt}/3`);
-  if (current.limitBackoff) parts.push(`backoff #${current.limitBackoff.probe}`);
+  if (current.limitBackoff) parts.push(view.limit ?? `backoff #${current.limitBackoff.probe}`);
   if (current.agentIdleMs !== undefined) parts.push(`idle ${formatDuration(current.agentIdleMs)}`);
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
