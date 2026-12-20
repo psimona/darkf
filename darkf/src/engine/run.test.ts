@@ -3033,6 +3033,48 @@ test("three agent attempts leave three agent-usage records, and a fold sums the 
   });
 });
 
+test("usage from inline nudges in one accepted attempt sums into one record", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Agentic",
+    states: {
+      Agentic: {
+        type: "agent",
+        outputType: okOutputType,
+        agent: { model: "test-model" },
+        prompt: "do it",
+        on: { ok: EXIT },
+      },
+    },
+  };
+  let calls = 0;
+  const agentRunner: AgentRunner = {
+    run: async () => {
+      calls++;
+      return calls === 1
+        ? {
+            event: "wrong",
+            agentSessionId: "sess-nudge",
+            usage: { inputTokens: 100, outputTokens: 10, reasoningTokens: 30, cachedInputTokens: 40 },
+          }
+        : {
+            event: "ok",
+            agentSessionId: "sess-nudge",
+            usage: { inputTokens: 50, outputTokens: 5, reasoningTokens: 20, cachedInputTokens: 10 },
+          };
+    },
+  };
+  const result = await run({ workflow, agentRunner, scriptRunner: noopScript });
+  expect(result.node.phase).toBe("succeeded");
+  const usageRecords = readJournal(result.runId).filter((r) => r.type === "agent-usage");
+  expect(usageRecords).toHaveLength(1);
+  expect((usageRecords[0] as { body?: AgentUsageBody } | undefined)?.body).toEqual({
+    inputTokens: 150,
+    outputTokens: 15,
+    reasoningTokens: 50,
+    cachedInputTokens: 50,
+  });
+});
+
 test("the agent-usage record carries the accepted attempt; an attempt the engine discarded rides no record", async () => {
   const workflow: WorkflowDef = {
     initial: "Flaky",

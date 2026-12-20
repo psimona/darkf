@@ -5,6 +5,7 @@ import {
   type AgentRunner,
   type AgentRunnerKind,
   type AgentStateDef,
+  type AgentUsageBody,
   buildRegistry,
   type CrashReason,
   type DispatchInfo,
@@ -42,6 +43,27 @@ import { createHandoffWriter } from "./handoff-writer.ts";
 import { createJournalWriter } from "./journal-writer.ts";
 import { createNodeRecorder } from "./node-recorder.ts";
 import { createUsageReader } from "./usage-reader.ts";
+
+function mergeUsage(
+  total: AgentUsageBody | undefined,
+  step: AgentUsageBody | undefined,
+): AgentUsageBody | undefined {
+  if (step === undefined) return total;
+  if (total === undefined) return step;
+  return {
+    inputTokens: total.inputTokens + step.inputTokens,
+    outputTokens: total.outputTokens + step.outputTokens,
+    ...(total.reasoningTokens !== undefined || step.reasoningTokens !== undefined
+      ? { reasoningTokens: (total.reasoningTokens ?? 0) + (step.reasoningTokens ?? 0) }
+      : {}),
+    ...(total.cachedInputTokens !== undefined || step.cachedInputTokens !== undefined
+      ? { cachedInputTokens: (total.cachedInputTokens ?? 0) + (step.cachedInputTokens ?? 0) }
+      : {}),
+    ...(total.costUsd !== undefined || step.costUsd !== undefined
+      ? { costUsd: (total.costUsd ?? 0) + (step.costUsd ?? 0) }
+      : {}),
+  };
+}
 
 const DEFAULT_HEARTBEAT_MS = 30_000;
 const DEFAULT_TIMEOUT_MS = 60 * 60 * 1000; // 1h — high default ceiling, not a tuning knob
@@ -452,6 +474,10 @@ export async function run(opts: RunOptions): Promise<RunResult> {
         log: (body) => emitRecord({ type: RecordType.Log, tick: visitTick(Date.now()), body }),
       });
 
+      // A nudge is another dispatch inside the same accepted attempt. Sum
+      // the usage it already spent so the attempt's record covers the whole
+      // session turn, not only the final continuation.
+      let attemptUsage: AgentUsageBody | undefined;
       for (;;) {
         const info: DispatchInfo = {
           runId,
@@ -550,6 +576,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
           if (typeResult && !typeResult.success) {
             reason = { kind: "validation-failed", message: typeResult.message };
             if (agentSessionId && nudgeAttempt < NUDGE_LIMIT) {
+              attemptUsage = mergeUsage(attemptUsage, result_.usage);
               nudgeAttempt++;
               continue;
             }
@@ -566,6 +593,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
             // (docs/specs/_built/output-validation/spec.md, "Where this plugs
             // into the dispatch loop").
             if (agentSessionId && nudgeAttempt < NUDGE_LIMIT) {
+              attemptUsage = mergeUsage(attemptUsage, result_.usage);
               nudgeAttempt++;
               continue;
             }
@@ -575,13 +603,14 @@ export async function run(opts: RunOptions): Promise<RunResult> {
           if (resolved === undefined) {
             reason = { kind: "no-transition", state: current, event: raw.event };
             if (agentSessionId && nudgeAttempt < NUDGE_LIMIT) {
+              attemptUsage = mergeUsage(attemptUsage, result_.usage);
               nudgeAttempt++;
               continue;
             }
             continue attemptLoop;
           }
 
-          result = result_;
+          result = attemptUsage ? { ...result_, usage: mergeUsage(attemptUsage, result_.usage) } : result_;
           target = resolved;
           reason = undefined;
           break attemptLoop;
