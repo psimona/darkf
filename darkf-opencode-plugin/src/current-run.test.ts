@@ -5,7 +5,9 @@ import {
   formatPlanCount,
   planBarWidth,
   planListModel,
+  promptPreview,
   runCardRows,
+  scriptFileLabel,
   selectCurrentRunId,
   workflowFileLabel,
 } from "./current-run.tsx";
@@ -96,6 +98,19 @@ describe("workflowFileLabel", () => {
   });
 });
 
+describe("scriptFileLabel and promptPreview", () => {
+  test("script paths resolve under the workflow scripts folder, relative to the root", () => {
+    expect(scriptFileLabel(runEntry(), "verify.ts")).toBe("darkf/workflows/demo/scripts/verify.ts");
+    expect(scriptFileLabel(undefined, "verify.ts")).toBe("verify.ts");
+  });
+
+  test("promptPreview keeps the first two lines and drops blank prompts", () => {
+    expect(promptPreview("  one\n  two\nthree")).toBe("one\ntwo");
+    expect(promptPreview("\n\n  ")).toBeUndefined();
+    expect(promptPreview(undefined)).toBeUndefined();
+  });
+});
+
 describe("runCardRows", () => {
   test("live run: ordered metadata rows, empty end cells, computed elapsed", () => {
     const startedAt = new Date(2026, 10, 18, 14, 30, 5).getTime();
@@ -112,14 +127,13 @@ describe("runCardRows", () => {
     expect(rows).toEqual([
       { label: "workflow", value: "darkf/workflows/demo/workflow.ts" },
       { label: "title", value: "Demo run" },
-      { label: "started", value: "2026-11-18 14:30" },
-      { label: "elapsed", value: "5m" },
+      { label: "started", value: "2026-11-18 14:30 · 5m" },
       { label: "ended", value: "" },
       { label: "input", value: "input text" },
     ]);
   });
 
-  test("ended run: frozen elapsed, ended timestamp, and time since ended in one row", () => {
+  test("ended run: elapsed on the started row, ended timestamp and time since ended in one row", () => {
     const endedAt = new Date(2026, 10, 18, 14, 32, 5).getTime();
     const now = new Date(2026, 10, 18, 14, 35, 5).getTime();
     const rows = runCardRows({
@@ -127,13 +141,13 @@ describe("runCardRows", () => {
       view: planView({ hasEnd: true, runtimeMs: 120_000, title: "Demo run" }),
       now,
     });
-    expect(rows[3]).toEqual({ label: "elapsed", value: "2m" });
-    expect(rows[4]).toEqual({ label: "ended", value: "2026-11-18 14:32 · 3m ago" });
-    expect(rows).toHaveLength(6);
+    expect(rows[2]).toEqual({ label: "started", value: "2026-11-18 14:30 · 2m" });
+    expect(rows[3]).toEqual({ label: "ended", value: "2026-11-18 14:32 · 3m ago" });
+    expect(rows).toHaveLength(5);
   });
 
   test("no active run: same rows with empty values", () => {
-    expect(runCardRows({}).map((row) => row.value)).toEqual(["", "", "", "", "", ""]);
+    expect(runCardRows({}).map((row) => row.value)).toEqual(["", "", "", "", ""]);
   });
 });
 
@@ -181,7 +195,7 @@ describe("planListModel", () => {
     );
     expect(model).toEqual({
       doneCount: 2,
-      toGo: 7,
+      toGo: 2,
       rows: [
         { number: "03", id: "T-3", title: "current task", status: "in-progress" },
         { number: "04", id: "T-4", title: "failed task", status: "failed" },
@@ -190,6 +204,21 @@ describe("planListModel", () => {
         { number: "07", id: "T-7", title: "next three", status: "pending" },
       ],
     });
+  });
+
+  test("toGo counts only unfinished tasks beyond the shown rows", () => {
+    const model = planListModel(
+      taskViewWith([
+        { id: "T-1", title: "done", status: "done" },
+        { id: "T-2", title: "a", status: "pending" },
+        { id: "T-3", title: "b", status: "pending" },
+        { id: "T-4", title: "c", status: "pending" },
+        { id: "T-5", title: "d", status: "pending" },
+        { id: "T-6", title: "e", status: "pending" },
+      ]),
+    );
+    expect(model?.rows).toHaveLength(5);
+    expect(model?.toGo).toBe(0);
   });
 
   test("absent and invalid task lists produce no plan model", () => {

@@ -118,6 +118,37 @@ describe("buildPlanView", () => {
     expect(fix.kind).toBe("composite");
   });
 
+  test("nodes carry title, script file and agent prompt from the definition", () => {
+    const workflow: WorkflowDef = {
+      initial: "Implement",
+      states: {
+        Implement: {
+          type: "agent",
+          title: "Write the code",
+          prompt: "first line\nsecond line\nthird line",
+          on: { done: "Verify" },
+        },
+        Verify: {
+          type: "script",
+          title: "Run checks",
+          file: "verify.ts",
+          on: { green: EXIT },
+        },
+      },
+    };
+    const view = buildPlanView(R, workflow, "");
+    expect(view.root[0]).toMatchObject({
+      id: "Implement",
+      title: "Write the code",
+      prompt: "first line\nsecond line\nthird line",
+    });
+    expect(view.root[1]).toMatchObject({
+      id: "Verify",
+      title: "Run checks",
+      file: "verify.ts",
+    });
+  });
+
   test("mid-run on a leaf inside a composite: leaf and its composite ancestor are both active", () => {
     const text = journalText([start(), opened("Implement", ["Fix"], 1500)]);
     const view = buildPlanView(R, WORKFLOW, text);

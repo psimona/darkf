@@ -18,7 +18,13 @@ import {
 
 export interface PlanNode {
   id: string;
+  /** Display title from the workflow definition, when it set one. */
+  title?: string;
   kind: "agent" | "script" | "composite";
+  /** Script path, relative to the workflow's `scripts/` folder. */
+  file?: string;
+  /** Agent prompt text from the workflow definition. */
+  prompt?: string;
   children?: PlanNode[];
   active: boolean;
   isCurrentLeaf: boolean;
@@ -77,9 +83,11 @@ function walk(
   active: Set<string>,
 ): PlanNode[] {
   return Object.entries(states).map(([id, def]) => {
+    const title = def.title !== undefined ? { title: def.title } : {};
     if (isComposite(def)) {
       return {
         id,
+        ...title,
         kind: "composite",
         children: walk(def.states, visits, active),
         active: active.has(id),
@@ -95,7 +103,9 @@ function walk(
     // ancestor of it."
     return {
       id,
+      ...title,
       kind: def.type,
+      ...(def.type === "script" ? { file: def.file } : { prompt: def.prompt }),
       active: active.has(id),
       isCurrentLeaf: active.has(id),
       visits: visits[id] ?? 0,

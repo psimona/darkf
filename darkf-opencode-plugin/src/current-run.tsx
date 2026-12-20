@@ -55,18 +55,40 @@ export function formatRunTimestamp(at: number): string {
   );
 }
 
-/** The workflow's `workflow.ts`, relative to the run's project (git) root.
- *  Workflows outside that root have no meaningful root-relative path; they
- *  use `~` for a home path and the absolute path otherwise. */
-export function workflowFileLabel(entry: PickerEntry["entry"] | undefined): string {
-  if (entry === undefined || !entry.workflowDir) return "";
-  const file = join(entry.workflowDir, "workflow.ts");
+function pathLabel(entry: PickerEntry["entry"], file: string): string {
   const rel = relative(entry.rootDir, file);
   if (!rel.startsWith("..")) return rel;
   const home = homedir();
   if (file === home) return "~";
   if (file.startsWith(home + sep)) return `~${file.slice(home.length)}`;
   return file;
+}
+
+/** The workflow's `workflow.ts`, relative to the run's project (git) root.
+ *  Workflows outside that root have no meaningful root-relative path; they
+ *  use `~` for a home path and the absolute path otherwise. */
+export function workflowFileLabel(entry: PickerEntry["entry"] | undefined): string {
+  if (entry === undefined || !entry.workflowDir) return "";
+  return pathLabel(entry, join(entry.workflowDir, "workflow.ts"));
+}
+
+/** A script node's file, resolved under the workflow's `scripts/` folder and
+ *  shown relative to the run's project root when possible. */
+export function scriptFileLabel(entry: PickerEntry["entry"] | undefined, file: string): string {
+  if (entry?.workflowDir === undefined) return file;
+  return pathLabel(entry, join(entry.workflowDir, "scripts", file));
+}
+
+/** First two lines of an agent prompt, trimmed; undefined when blank. */
+export function promptPreview(prompt: string | undefined): string | undefined {
+  if (prompt === undefined) return undefined;
+  const trimmed = prompt.trim();
+  if (trimmed === "") return undefined;
+  return trimmed
+    .split(/\r?\n/)
+    .slice(0, 2)
+    .map((line) => line.trim())
+    .join("\n");
 }
 
 function findNode(nodes: PlanNode[], id: string): PlanNode | undefined {
@@ -143,11 +165,13 @@ export function runCardRows(input: {
     view?.title ?? (entry !== undefined ? runTitle(entry) : runId !== undefined ? runId : "");
   const elapsed = view !== undefined ? elapsedFor(view, now) : undefined;
   const sinceEnded = endedAt !== undefined ? formatDuration(Math.max(0, now - endedAt)) : undefined;
+  const started = [startedAt !== undefined ? formatRunTimestamp(startedAt) : undefined, elapsed]
+    .filter((part): part is string => part !== undefined && part.length > 0)
+    .join(" · ");
   return [
     { label: "workflow", value: workflowFileLabel(entry) },
     { label: "title", value: title },
-    { label: "started", value: startedAt !== undefined ? formatRunTimestamp(startedAt) : "" },
-    { label: "elapsed", value: elapsed ?? "" },
+    { label: "started", value: started },
     {
       label: "ended",
       value:
@@ -172,8 +196,6 @@ function Section(props: {
       title={props.title.toUpperCase()}
       titleColor={props.color}
       backgroundColor={props.surfaceColor}
-      paddingX={1}
-      paddingY={1}
       flexDirection="column"
       flexShrink={0}
     >
@@ -216,7 +238,8 @@ export function planListModel(taskView: TaskListView | undefined): PlanListModel
     title: task.title,
     status: task.status,
   }));
-  return { doneCount, toGo: remaining.length, rows };
+  const toGo = Math.max(0, remaining.length - rows.length);
+  return { doneCount, toGo, rows };
 }
 
 /** Bar cells left after the box chrome and the left `done/total` column. */
@@ -307,30 +330,43 @@ export function CurrentRunView(props: {
     const resolved = taskView();
     return resolved?.state === "valid" ? resolved.stall : null;
   };
-  const nodeLine = () => {
+  const currentNode = () => {
     const resolved = view();
     if (!resolved?.current) return undefined;
-    const node = findNode(resolved.root, resolved.current.state);
+    return findNode(resolved.root, resolved.current.state);
+  };
+  const nodeLine = () => {
+    const node = currentNode();
     if (node === undefined) return undefined;
     const visits = node.visits > 0 ? ` · visit ${node.visits}` : "";
-    return `${node.kind}${visits}`;
+    return `${node.title ?? node.id} · ${node.kind}${visits}`;
+  };
+  const nodeScript = () => {
+    const node = currentNode();
+    if (node?.kind !== "script" || node.file === undefined) return undefined;
+    return scriptFileLabel(entry(), node.file);
+  };
+  const nodePrompt = () => {
+    const node = currentNode();
+    if (node?.kind !== "agent") return undefined;
+    return promptPreview(node.prompt);
   };
   const activity = () => {
     const resolved = view();
     return resolved ? currentActivityLabel(resolved) : undefined;
   };
-  const hasNow = () => nodeLine() !== undefined || activity() !== undefined;
+  const hasNow = () =>
+    nodeLine() !== undefined ||
+    nodeScript() !== undefined ||
+    nodePrompt() !== undefined ||
+    activity() !== undefined;
 
   return (
     <box flexDirection="column">
       <box
         border
         borderColor={statusColor()}
-        title={`WORKFLOW · ${status().glyph} ${status().label.toUpperCase()}`}
-        titleColor={statusColor()}
         backgroundColor={props.surfaceColor}
-        paddingX={1}
-        paddingY={1}
         flexDirection="column"
         flexShrink={0}
       >
@@ -385,6 +421,22 @@ export function CurrentRunView(props: {
                     <text attributes={DIM}>node</text>
                     <text wrapMode="word" flexGrow={1} minWidth={0}>
                       {nodeLine()}
+                    </text>
+                  </box>
+                </Show>
+                <Show when={nodeScript()}>
+                  <box flexDirection="row" gap={1}>
+                    <text attributes={DIM}>script</text>
+                    <text wrapMode="word" flexGrow={1} minWidth={0}>
+                      {nodeScript()}
+                    </text>
+                  </box>
+                </Show>
+                <Show when={nodePrompt()}>
+                  <box flexDirection="row" gap={1}>
+                    <text attributes={DIM}>prompt</text>
+                    <text wrapMode="word" flexGrow={1} minWidth={0}>
+                      {nodePrompt()}
                     </text>
                   </box>
                 </Show>
@@ -451,7 +503,9 @@ export function CurrentRunView(props: {
                         />
                       )}
                     </For>
-                    <text attributes={DIM}>... {formatPlanCount(resolvedPlan().toGo)} to go</text>
+                    <Show when={resolvedPlan().toGo > 0}>
+                      <text attributes={DIM}>... {formatPlanCount(resolvedPlan().toGo)} to go</text>
+                    </Show>
                   </box>
                 )}
               </Show>
