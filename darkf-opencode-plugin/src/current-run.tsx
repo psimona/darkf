@@ -366,6 +366,8 @@ export function CurrentRunView(props: {
       <box
         border
         borderColor={statusColor()}
+        title={`WORKFLOW · ${status().glyph} ${status().label.toUpperCase()}`}
+        titleColor={statusColor()}
         backgroundColor={props.surfaceColor}
         flexDirection="column"
         flexShrink={0}

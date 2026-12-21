@@ -71,16 +71,15 @@ export function pickerOrder(entries: PickerEntry[]): PickerEntry[] {
   );
 }
 
-/** The run's display title (r12): the free-text `message` passed at
- *  `darkf run <dir> [message]` time when set, else the workflow directory's
- *  basename, else the bare `runId`. Every entry has a title, just not
- *  always a human one. A blank `message`/`workflowDir` counts as unset (an
- *  empty string is no title), so each step falls through to the next.
+/** The run's display title: the workflow directory's basename — the folder
+ *  that holds `workflow.ts` — else the bare `runId`. The start message is
+ *  input, not identity, so it never becomes the title. Every entry has a
+ *  title, just not always a human one. A blank `workflowDir` counts as
+ *  unset (an empty string is no title), so it falls through to the `runId`.
  *  Lives here, not in the runs tab, because the store threads it into every
  *  `PlanView` (digest.ts) and summary.ts's end line reads it there — a
  *  plain module must not import the tab's JSX runtime to name a run. */
 export function runTitle(entry: RunEntry): string {
-  if (entry.message) return entry.message;
   if (entry.workflowDir) return basename(entry.workflowDir);
   return entry.runId;
 }

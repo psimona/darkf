@@ -24,27 +24,20 @@ function mk(
   };
 }
 
-describe("runTitle — r12: message, then workflowDir basename, then runId", () => {
-  test("the message wins when set", () => {
-    expect(runTitle(mk("r1", 0, true, { message: "Fix the login flow" }).entry)).toBe(
-      "Fix the login flow",
-    );
-  });
-
-  test("otherwise the workflowDir's basename", () => {
-    expect(runTitle(mk("r1", 0, true, { workflowDir: "/home/x/proj/darkf/my-flow" }).entry)).toBe(
-      "my-flow",
-    );
+describe("runTitle — workflowDir basename, then runId (message is input, not title)", () => {
+  test("the workflowDir's basename, ignoring the start message", () => {
+    expect(
+      runTitle(
+        mk("r1", 0, true, {
+          message: "Fix the login flow",
+          workflowDir: "/home/x/proj/darkf/my-flow",
+        }).entry,
+      ),
+    ).toBe("my-flow");
   });
 
   test("otherwise the bare runId", () => {
-    expect(runTitle(mk("r1", 0, true).entry)).toBe("r1");
-  });
-
-  test("a blank message counts as unset and falls through", () => {
-    expect(runTitle(mk("r1", 0, true, { message: "", workflowDir: "/p/darkf/wf" }).entry)).toBe(
-      "wf",
-    );
+    expect(runTitle(mk("r1", 0, true, { message: "Fix the login flow" }).entry)).toBe("r1");
   });
 
   test("a blank workflowDir counts as unset and falls through to the runId", () => {
@@ -66,14 +59,15 @@ describe("formatDate — r5: date + title, fixed local-time shape", () => {
 describe("runMatches — r13: the displayed title, plus always the runId", () => {
   const entry = mk("2026-11-18T10-00-00-demo", 0, true, {
     message: "Fix the login flow",
+    workflowDir: "/p/darkf/login-flow",
   });
 
   test("matches the displayed title, case-insensitively", () => {
-    expect(runMatches(entry, "LOGIN")).toBe(true);
-    expect(runMatches(entry, "login flo")).toBe(true);
+    expect(runMatches(entry, "LOGIN-FLOW")).toBe(true);
+    expect(runMatches(entry, "login-flo")).toBe(true);
   });
 
-  test("matches the runId even though a message is displayed instead", () => {
+  test("matches the runId even though a workflow title is displayed instead", () => {
     expect(runMatches(entry, "10-00-00-demo")).toBe(true);
     expect(runMatches(entry, "DEMO")).toBe(true);
   });
