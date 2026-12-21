@@ -3,8 +3,13 @@ import { type Plugin, usePlugin } from "@opencode/plugin/tui";
 import type { KeymapCommand, PanelInput } from "@opencode/plugin/tui/context";
 import { createTextAttributes, type ScrollBoxRenderable } from "@opentui/core";
 import type { JSX } from "@opentui/solid/jsx-runtime";
-import { type Accessor, Show } from "solid-js";
-import { CurrentRunView, selectCurrentRunId } from "./current-run.tsx";
+import { type Accessor, createSignal, For, Show } from "solid-js";
+import {
+  type CurrentRunPanel,
+  CurrentRunView,
+  panelCrumbs,
+  selectCurrentRunId,
+} from "./current-run.tsx";
 import type { LiveStore } from "./store.ts";
 import { bandStatus } from "./summary.ts";
 import { setPanelOpen } from "./tiles.ts";
@@ -135,6 +140,7 @@ function OverlayContent(props: {
   const surfaceColor = context.theme.background.raised.base;
 
   let body: ScrollBoxRenderable | undefined;
+  const [panel, setPanel] = createSignal<CurrentRunPanel | undefined>(undefined);
 
   const runId = () => selectCurrentRunId(props.store, props.panel.sessionID, props.runId);
   const canResetStatus = () => bandStatus(props.store)?.dismissable === true;
@@ -156,19 +162,48 @@ function OverlayContent(props: {
         bind: "down",
         run: () => body?.scrollBy({ x: 0, y: 1 }),
       },
+      {
+        id: "darkf.panel.back",
+        title: "Back to current run",
+        group: "darkf",
+        bind: "backspace",
+        run: () => setPanel(undefined),
+      },
       panelCloseCommand(() => props.panel.close()),
     ],
-    bindings: ["darkf.panel.scroll.up", "darkf.panel.scroll.down", "darkf.panel.close"],
+    bindings: [
+      "darkf.panel.scroll.up",
+      "darkf.panel.scroll.down",
+      "darkf.panel.back",
+      "darkf.panel.close",
+    ],
   }));
 
   return (
     <box flexDirection="column" height="100%" padding={1} focusable={true}>
       <box flexDirection="row" gap={1} flexShrink={0}>
-        <text fg={accent} attributes={BOLD}>
-          darkf
-        </text>
+        <box onMouseDown={() => setPanel(undefined)}>
+          <text fg={accent} attributes={BOLD}>
+            darkf
+          </text>
+        </box>
         <Show when={runId() !== undefined}>
-          <text attributes={DIM}>· current run</text>
+          <For each={panelCrumbs(panel())}>
+            {(crumb, i) => (
+              <box flexDirection="row" gap={1}>
+                <text attributes={DIM}>›</text>
+                <box
+                  onMouseDown={() => {
+                    if (i() < panelCrumbs(panel()).length - 1) setPanel(undefined);
+                  }}
+                >
+                  <text attributes={i() === panelCrumbs(panel()).length - 1 ? undefined : DIM}>
+                    {crumb}
+                  </text>
+                </box>
+              </box>
+            )}
+          </For>
         </Show>
       </box>
       <scrollbox
@@ -184,6 +219,8 @@ function OverlayContent(props: {
           store={props.store}
           runId={runId()}
           width={props.panel.width}
+          panel={panel()}
+          onOpenPanel={setPanel}
           accent={accent}
           successColor={successColor}
           warningColor={warningColor}
@@ -192,7 +229,10 @@ function OverlayContent(props: {
         />
       </scrollbox>
       <box flexDirection="row" justifyContent="space-between" flexShrink={0}>
-        <text attributes={DIM}>↑↓ scroll</text>
+        <text attributes={DIM}>
+          ↑↓ scroll
+          {panel() === undefined ? "" : " · ⌫ back"}
+        </text>
         <box flexDirection="row" gap={2} alignItems="center">
           <Show when={canResetStatus()}>
             <box onMouseDown={() => props.store.dismissEnded()} flexShrink={0}>
