@@ -5,7 +5,7 @@ import { join, relative, sep } from "node:path";
 import { createTextAttributes, type RGBA } from "@opentui/core";
 import type { JSX } from "@opentui/solid/jsx-runtime";
 import { EXIT, type Task } from "@psimona/darkf/src/core/index.ts";
-import { For, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import type { PlanNode, PlanView, TaskListView } from "./digest.ts";
 import {
   currentActivityLabel,
@@ -19,10 +19,29 @@ import {
   taskCounts,
 } from "./insights.ts";
 import { type PickerEntry, pickerOrder, runTitle } from "./locate.ts";
+import { flipInSet } from "./path-toggle.ts";
+import { PlanGraph, TaskPane } from "./run-view.tsx";
 import type { LiveStore } from "./store.ts";
 
 const BOLD = createTextAttributes({ bold: true });
 const DIM = createTextAttributes({ dim: true });
+
+/** The panels a run overview can open into a detail view. */
+export type CurrentRunPanel = "workflow" | "node" | "plan";
+
+/** Display label for one panel — shared by section titles and the
+ *  breadcrumb trail so both name it the same way. */
+export function panelLabel(panel: CurrentRunPanel): string {
+  if (panel === "workflow") return "workflow";
+  if (panel === "node") return "current node";
+  return "plan";
+}
+
+/** Breadcrumb trail under `darkf`: `current run`, plus the open panel when
+ *  drilled into one. Every entry before the last navigates back. */
+export function panelCrumbs(panel: CurrentRunPanel | undefined): string[] {
+  return panel === undefined ? ["current run"] : ["current run", panelLabel(panel)];
+}
 
 /** Picks the run the single-run overlay shows: the requested live run, then
  *  the run bound to this panel's session, then the newest active run, then
@@ -79,16 +98,18 @@ export function scriptFileLabel(entry: PickerEntry["entry"] | undefined, file: s
   return pathLabel(entry, join(entry.workflowDir, "scripts", file));
 }
 
-/** First two lines of an agent prompt, trimmed; undefined when blank. */
+/** Up to two non-blank prompt lines joined into one flowing line. Hard
+ *  wraps in the prompt source are not kept, so the panel's own width
+ *  decides where the preview wraps. Undefined when blank. */
 export function promptPreview(prompt: string | undefined): string | undefined {
   if (prompt === undefined) return undefined;
-  const trimmed = prompt.trim();
-  if (trimmed === "") return undefined;
-  return trimmed
+  const lines = prompt
     .split(/\r?\n/)
-    .slice(0, 2)
-    .map((line) => line.trim())
-    .join("\n");
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter((line) => line.length > 0)
+    .slice(0, 2);
+  if (lines.length === 0) return undefined;
+  return lines.join(" ");
 }
 
 function findNode(nodes: PlanNode[], id: string): PlanNode | undefined {
@@ -187,6 +208,7 @@ function Section(props: {
   title: string;
   color: RGBA;
   surfaceColor: RGBA;
+  onMouseDown?: () => void;
   children: JSX.Element;
 }): JSX.Element {
   return (
@@ -196,6 +218,7 @@ function Section(props: {
       title={props.title.toUpperCase()}
       titleColor={props.color}
       backgroundColor={props.surfaceColor}
+      onMouseDown={props.onMouseDown}
       flexDirection="column"
       flexShrink={0}
     >
@@ -282,13 +305,52 @@ function PlanListTaskRow(props: { row: PlanListRow; accent: RGBA; errorColor: RG
   );
 }
 
-/** One run's full detail, in one scrollable column. The panel answers three
- *  questions in order: what is this run, is anything wrong, and what is it
- *  doing now and what remains. */
+function WorkflowCard(props: {
+  rows: RunCardRow[];
+  status: { glyph: string; label: string; color: StatusColorKey };
+  borderColor?: RGBA;
+  surfaceColor: RGBA;
+  onMouseDown?: () => void;
+}): JSX.Element {
+  const suffix = props.onMouseDown === undefined ? "" : " ›";
+  return (
+    <box
+      border
+      borderColor={props.borderColor}
+      title={`WORKFLOW · ${props.status.glyph} ${props.status.label.toUpperCase()}${suffix}`}
+      titleColor={props.borderColor}
+      backgroundColor={props.surfaceColor}
+      onMouseDown={props.onMouseDown}
+      flexDirection="column"
+      flexShrink={0}
+    >
+      <For each={props.rows}>
+        {(row) => (
+          <box flexDirection="row">
+            <box width={RUN_CARD_LABEL_WIDTH} flexShrink={0}>
+              <text attributes={DIM} wrapMode="none">
+                {row.label}
+              </text>
+            </box>
+            <text wrapMode="word" flexGrow={1} minWidth={0}>
+              {row.value}
+            </text>
+          </box>
+        )}
+      </For>
+    </box>
+  );
+}
+
+/** One run's full detail, in one scrollable column. The panel shows either
+ *  the overview of the run's panels or one panel's detail view, picked by
+ *  `panel`; the overlay keeps the breadcrumb trail above it. */
 export function CurrentRunView(props: {
   store: LiveStore;
   runId?: string;
   width?: number;
+  panel?: CurrentRunPanel;
+  onOpenPanel?: (panel: CurrentRunPanel) => void;
   accent: RGBA;
   successColor: RGBA;
   warningColor: RGBA;
@@ -351,6 +413,12 @@ export function CurrentRunView(props: {
     if (node?.kind !== "agent") return undefined;
     return promptPreview(node.prompt);
   };
+  const nodeFullPrompt = () => {
+    const node = currentNode();
+    if (node?.kind !== "agent" || node.prompt === undefined) return undefined;
+    const trimmed = node.prompt.trim();
+    return trimmed === "" ? undefined : trimmed;
+  };
   const activity = () => {
     const resolved = view();
     return resolved ? currentActivityLabel(resolved) : undefined;
@@ -360,165 +428,274 @@ export function CurrentRunView(props: {
     nodeScript() !== undefined ||
     nodePrompt() !== undefined ||
     activity() !== undefined;
+  const [openNodes, setOpenNodes] = createSignal<ReadonlySet<string>>(new Set());
+  const toggleNode = (path: string): void => setOpenNodes((prev) => flipInSet(prev, path));
+  const openPanel = (panel: CurrentRunPanel) => () => props.onOpenPanel?.(panel);
 
   return (
     <box flexDirection="column">
-      <box
-        border
-        borderColor={statusColor()}
-        title={`WORKFLOW · ${status().glyph} ${status().label.toUpperCase()}`}
-        titleColor={statusColor()}
-        backgroundColor={props.surfaceColor}
-        flexDirection="column"
-        flexShrink={0}
-      >
-        <For each={rows()}>
-          {(row) => (
-            <box flexDirection="row">
-              <box width={RUN_CARD_LABEL_WIDTH} flexShrink={0}>
-                <text attributes={DIM} wrapMode="none">
-                  {row.label}
-                </text>
-              </box>
-              <text wrapMode="word" flexGrow={1} minWidth={0}>
-                {row.value}
-              </text>
-            </box>
-          )}
-        </For>
-      </box>
+      <Show when={props.panel === undefined}>
+        <box flexDirection="column">
+          <WorkflowCard
+            rows={rows()}
+            status={status()}
+            borderColor={statusColor()}
+            surfaceColor={props.surfaceColor}
+            onMouseDown={props.onOpenPanel ? openPanel("workflow") : undefined}
+          />
 
-      <Show when={view()}>
-        {(resolved: () => PlanView) => (
-          <box flexDirection="column">
-            <Show when={hasProblem(resolved())}>
-              <Section
-                title="✗ needs attention"
-                color={props.errorColor}
-                surfaceColor={props.surfaceColor}
-              >
-                <Show when={resolved().workflowError}>
-                  <text fg={props.errorColor} wrapMode="word">
-                    workflow error: {resolved().workflowError}
-                  </text>
+          <Show when={view()}>
+            {(resolved: () => PlanView) => (
+              <box flexDirection="column">
+                <Show when={hasProblem(resolved())}>
+                  <Section
+                    title="✗ needs attention"
+                    color={props.errorColor}
+                    surfaceColor={props.surfaceColor}
+                  >
+                    <Show when={resolved().workflowError}>
+                      <text fg={props.errorColor} wrapMode="word">
+                        workflow error: {resolved().workflowError}
+                      </text>
+                    </Show>
+                    <Show when={resolved().crash}>
+                      <text fg={props.errorColor} wrapMode="word">
+                        crashed: {JSON.stringify(resolved().crash!.reason)} (attempt{" "}
+                        {resolved().crash!.attempt})
+                      </text>
+                    </Show>
+                    <Show when={resolved().stall}>
+                      <text fg={props.errorColor} wrapMode="word">
+                        {resolved().stall}
+                      </text>
+                    </Show>
+                  </Section>
                 </Show>
-                <Show when={resolved().crash}>
-                  <text fg={props.errorColor} wrapMode="word">
-                    crashed: {JSON.stringify(resolved().crash!.reason)} (attempt{" "}
-                    {resolved().crash!.attempt})
-                  </text>
-                </Show>
-                <Show when={resolved().stall}>
-                  <text fg={props.errorColor} wrapMode="word">
-                    {resolved().stall}
-                  </text>
-                </Show>
-              </Section>
-            </Show>
 
-            <Show when={hasNow()}>
-              <Section title="current node" color={props.accent} surfaceColor={props.surfaceColor}>
-                <Show when={nodeLine()}>
-                  <box flexDirection="row" gap={1}>
-                    <text attributes={DIM}>node</text>
-                    <text wrapMode="word" flexGrow={1} minWidth={0}>
-                      {nodeLine()}
-                    </text>
-                  </box>
-                </Show>
-                <Show when={nodeScript()}>
-                  <box flexDirection="row" gap={1}>
-                    <text attributes={DIM}>script</text>
-                    <text wrapMode="word" flexGrow={1} minWidth={0}>
-                      {nodeScript()}
-                    </text>
-                  </box>
-                </Show>
-                <Show when={nodePrompt()}>
-                  <box flexDirection="row" gap={1}>
-                    <text attributes={DIM}>prompt</text>
-                    <text wrapMode="word" flexGrow={1} minWidth={0}>
-                      {nodePrompt()}
-                    </text>
-                  </box>
-                </Show>
-                <Show when={activity()}>
-                  <box flexDirection="row" gap={1}>
-                    <text attributes={DIM}>activity</text>
-                    <text wrapMode="word" flexGrow={1} minWidth={0}>
-                      {activity()}
-                    </text>
-                  </box>
-                </Show>
-              </Section>
-            </Show>
-
-            <Section title="plan" color={props.accent} surfaceColor={props.surfaceColor}>
-              <Show when={counts()}>
-                {(resolvedCounts: () => TaskCounts) => {
-                  const meter = () =>
-                    progressMeter(
-                      resolvedCounts().done,
-                      resolvedCounts().total,
-                      planBarWidth(props.width ?? 90),
-                    );
-                  return (
-                    <box flexDirection="column">
-                      <box flexDirection="row">
-                        <box width={PLAN_COUNT_WIDTH} flexShrink={0}>
-                          <text wrapMode="none">
-                            {resolvedCounts().done}/{resolvedCounts().total}
-                          </text>
-                        </box>
-                        <text fg={props.accent} wrapMode="none">
-                          {meter().filled}
-                        </text>
-                        <text attributes={DIM} wrapMode="none">
-                          {meter().empty}
+                <Show when={hasNow()}>
+                  <Section
+                    title={`current node${props.onOpenPanel ? " ›" : ""}`}
+                    color={props.accent}
+                    surfaceColor={props.surfaceColor}
+                    onMouseDown={props.onOpenPanel ? openPanel("node") : undefined}
+                  >
+                    <Show when={nodeLine()}>
+                      <box flexDirection="row" gap={1}>
+                        <text attributes={DIM}>node</text>
+                        <text wrapMode="word" flexGrow={1} minWidth={0}>
+                          {nodeLine()}
                         </text>
                       </box>
-                    </box>
-                  );
-                }}
-              </Show>
-
-              <Show when={noTasks()}>
-                <text attributes={DIM}>no tasks recorded</text>
-              </Show>
-              <Show when={invalidError()}>
-                <text fg={props.errorColor} wrapMode="word">
-                  tasks.json is invalid: {invalidError()}
-                </text>
-              </Show>
-              <Show when={plan()}>
-                {(resolvedPlan: () => PlanListModel) => (
-                  <box flexDirection="column">
-                    <text attributes={DIM}>
-                      ... {formatPlanCount(resolvedPlan().doneCount)} done
-                    </text>
-                    <For each={resolvedPlan().rows}>
-                      {(row) => (
-                        <PlanListTaskRow
-                          row={row}
-                          accent={props.accent}
-                          errorColor={props.errorColor}
-                        />
-                      )}
-                    </For>
-                    <Show when={resolvedPlan().toGo > 0}>
-                      <text attributes={DIM}>... {formatPlanCount(resolvedPlan().toGo)} to go</text>
                     </Show>
-                  </box>
-                )}
-              </Show>
-              <Show when={planStall()}>
-                <text fg={props.errorColor} wrapMode="word">
-                  {planStall()}
+                    <Show when={nodeScript()}>
+                      <box flexDirection="row" gap={1}>
+                        <text attributes={DIM}>script</text>
+                        <text wrapMode="word" flexGrow={1} minWidth={0}>
+                          {nodeScript()}
+                        </text>
+                      </box>
+                    </Show>
+                    <Show when={nodePrompt()}>
+                      <box flexDirection="row" gap={1}>
+                        <text attributes={DIM}>prompt</text>
+                        <text wrapMode="word" flexGrow={1} minWidth={0}>
+                          {nodePrompt()}
+                        </text>
+                      </box>
+                    </Show>
+                    <Show when={activity()}>
+                      <box flexDirection="row" gap={1}>
+                        <text attributes={DIM}>activity</text>
+                        <text wrapMode="word" flexGrow={1} minWidth={0}>
+                          {activity()}
+                        </text>
+                      </box>
+                    </Show>
+                  </Section>
+                </Show>
+
+                <Section
+                  title={`plan${props.onOpenPanel ? " ›" : ""}`}
+                  color={props.accent}
+                  surfaceColor={props.surfaceColor}
+                  onMouseDown={props.onOpenPanel ? openPanel("plan") : undefined}
+                >
+                  <Show when={counts()}>
+                    {(resolvedCounts: () => TaskCounts) => {
+                      const meter = () =>
+                        progressMeter(
+                          resolvedCounts().done,
+                          resolvedCounts().total,
+                          planBarWidth(props.width ?? 90),
+                        );
+                      return (
+                        <box flexDirection="column">
+                          <box flexDirection="row">
+                            <box width={PLAN_COUNT_WIDTH} flexShrink={0}>
+                              <text wrapMode="none">
+                                {resolvedCounts().done}/{resolvedCounts().total}
+                              </text>
+                            </box>
+                            <text fg={props.accent} wrapMode="none">
+                              {meter().filled}
+                            </text>
+                            <text attributes={DIM} wrapMode="none">
+                              {meter().empty}
+                            </text>
+                          </box>
+                        </box>
+                      );
+                    }}
+                  </Show>
+
+                  <Show when={noTasks()}>
+                    <text attributes={DIM}>no tasks recorded</text>
+                  </Show>
+                  <Show when={invalidError()}>
+                    <text fg={props.errorColor} wrapMode="word">
+                      tasks.json is invalid: {invalidError()}
+                    </text>
+                  </Show>
+                  <Show when={plan()}>
+                    {(resolvedPlan: () => PlanListModel) => (
+                      <box flexDirection="column">
+                        <text attributes={DIM}>
+                          ... {formatPlanCount(resolvedPlan().doneCount)} done
+                        </text>
+                        <For each={resolvedPlan().rows}>
+                          {(row) => (
+                            <PlanListTaskRow
+                              row={row}
+                              accent={props.accent}
+                              errorColor={props.errorColor}
+                            />
+                          )}
+                        </For>
+                        <Show when={resolvedPlan().toGo > 0}>
+                          <text attributes={DIM}>
+                            ... {formatPlanCount(resolvedPlan().toGo)} to go
+                          </text>
+                        </Show>
+                      </box>
+                    )}
+                  </Show>
+                  <Show when={planStall()}>
+                    <text fg={props.errorColor} wrapMode="word">
+                      {planStall()}
+                    </text>
+                  </Show>
+                </Section>
+              </box>
+            )}
+          </Show>
+        </box>
+      </Show>
+
+      <Show when={props.panel === "workflow"}>
+        <box flexDirection="column">
+          <WorkflowCard
+            rows={rows()}
+            status={status()}
+            borderColor={statusColor()}
+            surfaceColor={props.surfaceColor}
+          />
+          <Show when={view()} fallback={<text attributes={DIM}>loading run…</text>}>
+            {(resolved: () => PlanView) => (
+              <Section title="workflow tree" color={props.accent} surfaceColor={props.surfaceColor}>
+                <PlanGraph
+                  view={resolved()}
+                  accent={props.accent}
+                  errorColor={props.errorColor}
+                  isOpen={(path) => openNodes().has(path)}
+                  toggleOpen={toggleNode}
+                />
+              </Section>
+            )}
+          </Show>
+        </box>
+      </Show>
+
+      <Show when={props.panel === "node"}>
+        <Section title="current node" color={props.accent} surfaceColor={props.surfaceColor}>
+          <Show
+            when={currentNode() !== undefined}
+            fallback={<text attributes={DIM}>no active node</text>}
+          >
+            <Show when={nodeLine()}>
+              <box flexDirection="row" gap={1}>
+                <text attributes={DIM}>node</text>
+                <text wrapMode="word" flexGrow={1} minWidth={0}>
+                  {nodeLine()}
                 </text>
-              </Show>
-            </Section>
-          </box>
-        )}
+              </box>
+            </Show>
+            <Show when={nodeScript()}>
+              <box flexDirection="row" gap={1}>
+                <text attributes={DIM}>script</text>
+                <text wrapMode="word" flexGrow={1} minWidth={0}>
+                  {nodeScript()}
+                </text>
+              </box>
+            </Show>
+            <Show when={nodeFullPrompt()}>
+              <box flexDirection="row" gap={1}>
+                <text attributes={DIM}>prompt</text>
+                <text wrapMode="word" flexGrow={1} minWidth={0}>
+                  {nodeFullPrompt()}
+                </text>
+              </box>
+            </Show>
+            <Show when={activity()}>
+              <box flexDirection="row" gap={1}>
+                <text attributes={DIM}>activity</text>
+                <text wrapMode="word" flexGrow={1} minWidth={0}>
+                  {activity()}
+                </text>
+              </box>
+            </Show>
+          </Show>
+        </Section>
+      </Show>
+
+      <Show when={props.panel === "plan"}>
+        <Section title="plan" color={props.accent} surfaceColor={props.surfaceColor}>
+          <Show when={counts()}>
+            {(resolvedCounts: () => TaskCounts) => {
+              const meter = () =>
+                progressMeter(
+                  resolvedCounts().done,
+                  resolvedCounts().total,
+                  planBarWidth(props.width ?? 90),
+                );
+              return (
+                <box flexDirection="row">
+                  <box width={PLAN_COUNT_WIDTH} flexShrink={0}>
+                    <text wrapMode="none">
+                      {resolvedCounts().done}/{resolvedCounts().total}
+                    </text>
+                  </box>
+                  <text fg={props.accent} wrapMode="none">
+                    {meter().filled}
+                  </text>
+                  <text attributes={DIM} wrapMode="none">
+                    {meter().empty}
+                  </text>
+                </box>
+              );
+            }}
+          </Show>
+          <Show when={noTasks()}>
+            <text attributes={DIM}>no tasks recorded</text>
+          </Show>
+          <Show when={invalidError()}>
+            <text fg={props.errorColor} wrapMode="word">
+              tasks.json is invalid: {invalidError()}
+            </text>
+          </Show>
+          <Show when={taskView()?.state === "valid"}>
+            <TaskPane view={taskView()} accent={props.accent} errorColor={props.errorColor} />
+          </Show>
+        </Section>
       </Show>
     </box>
   );

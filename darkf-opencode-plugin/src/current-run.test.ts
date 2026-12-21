@@ -3,6 +3,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   formatPlanCount,
+  panelCrumbs,
+  panelLabel,
   planBarWidth,
   planListModel,
   promptPreview,
@@ -104,10 +106,23 @@ describe("scriptFileLabel and promptPreview", () => {
     expect(scriptFileLabel(undefined, "verify.ts")).toBe("verify.ts");
   });
 
-  test("promptPreview keeps the first two lines and drops blank prompts", () => {
-    expect(promptPreview("  one\n  two\nthree")).toBe("one\ntwo");
+  test("promptPreview joins the first two non-blank lines into one line", () => {
+    expect(promptPreview("  one\n  two\nthree")).toBe("one two");
+    expect(promptPreview("You are a gate. There is no browser or\ndev server.\n\nMore")).toBe(
+      "You are a gate. There is no browser or dev server.",
+    );
     expect(promptPreview("\n\n  ")).toBeUndefined();
     expect(promptPreview(undefined)).toBeUndefined();
+  });
+});
+
+describe("panel labels and breadcrumb trail", () => {
+  test("overview trail is current run, and a detail adds the panel label", () => {
+    expect(panelCrumbs(undefined)).toEqual(["current run"]);
+    expect(panelCrumbs("workflow")).toEqual(["current run", "workflow"]);
+    expect(panelCrumbs("node")).toEqual(["current run", "current node"]);
+    expect(panelCrumbs("plan")).toEqual(["current run", "plan"]);
+    expect(panelLabel("node")).toBe("current node");
   });
 });
 
