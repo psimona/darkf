@@ -25,6 +25,7 @@ import type { LiveStore } from "./store.ts";
 
 const BOLD = createTextAttributes({ bold: true });
 const DIM = createTextAttributes({ dim: true });
+const PROMPT_PREVIEW_MAX = 160;
 
 /** The panels a run overview can open into a detail view. */
 export type CurrentRunPanel = "workflow" | "node" | "plan";
@@ -98,18 +99,86 @@ export function scriptFileLabel(entry: PickerEntry["entry"] | undefined, file: s
   return pathLabel(entry, join(entry.workflowDir, "scripts", file));
 }
 
-/** Up to two non-blank prompt lines joined into one flowing line. Hard
- *  wraps in the prompt source are not kept, so the panel's own width
- *  decides where the preview wraps. Undefined when blank. */
+const LIST_ITEM = /^(?:[-*+]|\d+[.)])\s+/;
+const HEADING = /^#{1,6}\s/;
+const FENCE = /^(```|~~~)/;
+
+/** Reflow a prompt's source text so hard wraps at the file's own line width
+ *  disappear: prose paragraphs and list-item continuations join into single
+ *  lines, while blank lines, headings, separate list items, tables and
+ *  fenced code blocks keep their structure. The panel's own width then
+ *  decides where the text wraps. */
+export function reflowPrompt(prompt: string): string {
+  const lines = prompt.replace(/\r\n?/g, "\n").split("\n");
+  const out: string[] = [];
+  let fence: string | undefined;
+  const startsBlock = (trimmed: string): boolean =>
+    trimmed === "" ||
+    HEADING.test(trimmed) ||
+    LIST_ITEM.test(trimmed) ||
+    /^\|/.test(trimmed) ||
+    FENCE.test(trimmed);
+
+  for (let i = 0; i < lines.length; ) {
+    const line = lines[i]!;
+    const trimmed = line.trim();
+
+    if (fence !== undefined) {
+      out.push(line.replace(/\s+$/, ""));
+      if (trimmed.startsWith(fence)) fence = undefined;
+      i++;
+      continue;
+    }
+    if (trimmed === "") {
+      out.push("");
+      i++;
+      continue;
+    }
+    const fenceMatch = FENCE.exec(trimmed);
+    if (fenceMatch) {
+      fence = fenceMatch[1]!;
+      out.push(trimmed);
+      i++;
+      continue;
+    }
+    if (HEADING.test(trimmed) || /^\|/.test(trimmed)) {
+      out.push(trimmed);
+      i++;
+      continue;
+    }
+
+    const listItem = LIST_ITEM.test(trimmed);
+    let joined = trimmed.replace(/\s+/g, " ");
+    i++;
+    while (i < lines.length) {
+      const next = lines[i]!;
+      const nt = next.trim();
+      if (startsBlock(nt) || (LIST_ITEM.test(nt) && !listItem)) break;
+      if (listItem && LIST_ITEM.test(nt)) break;
+      joined += ` ${nt.replace(/\s+/g, " ")}`;
+      i++;
+    }
+    out.push(joined);
+  }
+
+  return out
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** Compact one-line prompt preview: the reflowed text flattened to one
+ *  flowing line and cut at a word boundary with a trailing `...` when more
+ *  text remains. Undefined when blank. */
 export function promptPreview(prompt: string | undefined): string | undefined {
   if (prompt === undefined) return undefined;
-  const lines = prompt
-    .split(/\r?\n/)
-    .map((line) => line.replace(/\s+/g, " ").trim())
-    .filter((line) => line.length > 0)
-    .slice(0, 2);
-  if (lines.length === 0) return undefined;
-  return lines.join(" ");
+  const flat = reflowPrompt(prompt).replace(/\s+/g, " ").trim();
+  if (flat === "") return undefined;
+  if (flat.length <= PROMPT_PREVIEW_MAX) return flat;
+  const cut = flat.slice(0, PROMPT_PREVIEW_MAX);
+  const lastSpace = cut.lastIndexOf(" ");
+  const trimmed = (lastSpace > PROMPT_PREVIEW_MAX * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd();
+  return `${trimmed}...`;
 }
 
 function findNode(nodes: PlanNode[], id: string): PlanNode | undefined {
@@ -342,6 +411,23 @@ function WorkflowCard(props: {
   );
 }
 
+/** One labelled detail field: every label shares the workflow card's
+ *  fixed label column, so values align across all panels. */
+function FieldRow(props: { label: string; value: string | undefined }): JSX.Element {
+  return (
+    <box flexDirection="row">
+      <box width={RUN_CARD_LABEL_WIDTH} flexShrink={0}>
+        <text attributes={DIM} wrapMode="none">
+          {props.label}
+        </text>
+      </box>
+      <text wrapMode="word" flexGrow={1} minWidth={0}>
+        {props.value ?? ""}
+      </text>
+    </box>
+  );
+}
+
 /** One run's full detail, in one scrollable column. The panel shows either
  *  the overview of the run's panels or one panel's detail view, picked by
  *  `panel`; the overlay keeps the breadcrumb trail above it. */
@@ -416,8 +502,8 @@ export function CurrentRunView(props: {
   const nodeFullPrompt = () => {
     const node = currentNode();
     if (node?.kind !== "agent" || node.prompt === undefined) return undefined;
-    const trimmed = node.prompt.trim();
-    return trimmed === "" ? undefined : trimmed;
+    const reflowed = reflowPrompt(node.prompt);
+    return reflowed === "" ? undefined : reflowed;
   };
   const activity = () => {
     const resolved = view();
@@ -480,36 +566,16 @@ export function CurrentRunView(props: {
                     onMouseDown={props.onOpenPanel ? openPanel("node") : undefined}
                   >
                     <Show when={nodeLine()}>
-                      <box flexDirection="row" gap={1}>
-                        <text attributes={DIM}>node</text>
-                        <text wrapMode="word" flexGrow={1} minWidth={0}>
-                          {nodeLine()}
-                        </text>
-                      </box>
+                      <FieldRow label="node" value={nodeLine()} />
                     </Show>
                     <Show when={nodeScript()}>
-                      <box flexDirection="row" gap={1}>
-                        <text attributes={DIM}>script</text>
-                        <text wrapMode="word" flexGrow={1} minWidth={0}>
-                          {nodeScript()}
-                        </text>
-                      </box>
+                      <FieldRow label="script" value={nodeScript()} />
                     </Show>
                     <Show when={nodePrompt()}>
-                      <box flexDirection="row" gap={1}>
-                        <text attributes={DIM}>prompt</text>
-                        <text wrapMode="word" flexGrow={1} minWidth={0}>
-                          {nodePrompt()}
-                        </text>
-                      </box>
+                      <FieldRow label="prompt" value={nodePrompt()} />
                     </Show>
                     <Show when={activity()}>
-                      <box flexDirection="row" gap={1}>
-                        <text attributes={DIM}>activity</text>
-                        <text wrapMode="word" flexGrow={1} minWidth={0}>
-                          {activity()}
-                        </text>
-                      </box>
+                      <FieldRow label="activity" value={activity()} />
                     </Show>
                   </Section>
                 </Show>
@@ -622,36 +688,16 @@ export function CurrentRunView(props: {
             fallback={<text attributes={DIM}>no active node</text>}
           >
             <Show when={nodeLine()}>
-              <box flexDirection="row" gap={1}>
-                <text attributes={DIM}>node</text>
-                <text wrapMode="word" flexGrow={1} minWidth={0}>
-                  {nodeLine()}
-                </text>
-              </box>
+              <FieldRow label="node" value={nodeLine()} />
             </Show>
             <Show when={nodeScript()}>
-              <box flexDirection="row" gap={1}>
-                <text attributes={DIM}>script</text>
-                <text wrapMode="word" flexGrow={1} minWidth={0}>
-                  {nodeScript()}
-                </text>
-              </box>
+              <FieldRow label="script" value={nodeScript()} />
             </Show>
             <Show when={nodeFullPrompt()}>
-              <box flexDirection="row" gap={1}>
-                <text attributes={DIM}>prompt</text>
-                <text wrapMode="word" flexGrow={1} minWidth={0}>
-                  {nodeFullPrompt()}
-                </text>
-              </box>
+              <FieldRow label="prompt" value={nodeFullPrompt()} />
             </Show>
             <Show when={activity()}>
-              <box flexDirection="row" gap={1}>
-                <text attributes={DIM}>activity</text>
-                <text wrapMode="word" flexGrow={1} minWidth={0}>
-                  {activity()}
-                </text>
-              </box>
+              <FieldRow label="activity" value={activity()} />
             </Show>
           </Show>
         </Section>
