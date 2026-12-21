@@ -3,13 +3,15 @@ import { type Plugin, usePlugin } from "@opencode/plugin/tui";
 import type { KeymapCommand, PanelInput } from "@opencode/plugin/tui/context";
 import { createTextAttributes, type ScrollBoxRenderable } from "@opentui/core";
 import type { JSX } from "@opentui/solid/jsx-runtime";
-import { type Accessor, createSignal, For, Show } from "solid-js";
+import { type Accessor, createEffect, createSignal, For, Show } from "solid-js";
 import {
   type CurrentRunPanel,
   CurrentRunView,
   panelCrumbs,
   selectCurrentRunId,
 } from "./current-run.tsx";
+import { overviewPanels, RunOverview } from "./run-overview.tsx";
+import { clampIndex } from "./runs-tab.tsx";
 import type { LiveStore } from "./store.ts";
 import { bandStatus } from "./summary.ts";
 import { setPanelOpen } from "./tiles.ts";
@@ -46,6 +48,13 @@ export function initOverlay(context: Plugin.Context, store: LiveStore): void {
  *  must select for the claim below to render. Plugin-prefixed, mirroring the
  *  existing `darkf.open` command id. */
 export const PANEL_NAME = "darkf.panel";
+
+/** Navigation requests made while the panel is already open: the sidebar
+ *  click and the footer toggle can target another run without remounting. */
+const [navigationRequest, setNavigationRequest] = createSignal<{
+  runId?: string;
+  seq: number;
+}>({ seq: 0 });
 
 /** Registers the overlay's home: one `session.panel` slot claim, added once
  *  from `tui.tsx`'s `setup`. The host owns the panel's layout and input scope,
@@ -92,6 +101,7 @@ export function openOverlay(runId?: string): void {
   const host = registered;
   if (!host) return;
   host.requestedRunId = runId;
+  setNavigationRequest((previous) => ({ runId, seq: previous.seq + 1 }));
   if (host.context.ui.panel.current()?.name === PANEL_NAME) {
     host.panel?.focus();
     return;
@@ -123,10 +133,9 @@ export function panelCloseCommand(close: () => void): KeymapCommand {
   };
 }
 
-/** The overlay's content: one current-run view inside the panel, with the
- *  panel-wide keymap layer (close on Escape, scroll with up/down) and the
- *  footer controls (reset statusline when an ended line is retained and
- *  close badge). */
+/** The overlay's content: the `darkf` run overview or one run's overview
+ *  and panel details, with the breadcrumb trail on top, the panel-wide
+ *  keymap layer, and the footer controls. */
 function OverlayContent(props: {
   store: LiveStore;
   panel: PanelInput;
@@ -140,69 +149,134 @@ function OverlayContent(props: {
   const surfaceColor = context.theme.background.raised.base;
 
   let body: ScrollBoxRenderable | undefined;
+  const [selectedRunId, setSelectedRunId] = createSignal<string | undefined>(
+    selectCurrentRunId(props.store, props.panel.sessionID, props.runId),
+  );
   const [panel, setPanel] = createSignal<CurrentRunPanel | undefined>(undefined);
+  const [query, setQuery] = createSignal("");
+  const [cursor, setCursor] = createSignal(0);
 
-  const runId = () => selectCurrentRunId(props.store, props.panel.sessionID, props.runId);
+  createEffect(() => {
+    const request = navigationRequest();
+    if (request.seq === 0 || request.runId === undefined) return;
+    setSelectedRunId(request.runId);
+    setPanel(undefined);
+  });
+
+  const rows = () => overviewPanels(props.store.pickerCandidates(), query()).all;
   const canResetStatus = () => bandStatus(props.store)?.dismissable === true;
+
+  const moveCursor = (delta: -1 | 1): void => {
+    const list = rows();
+    if (list.length === 0) return;
+    const index = clampIndex(cursor(), list.length);
+    setCursor(clampIndex(index + delta, list.length));
+  };
+  const openCursor = (): void => {
+    const list = rows();
+    const row = list[clampIndex(cursor(), list.length)];
+    if (row === undefined) return;
+    setSelectedRunId(row.entry.runId);
+    setPanel(undefined);
+  };
+  const openRun = (runId: string): void => {
+    setSelectedRunId(runId);
+    setPanel(undefined);
+  };
+  const goRoot = (): void => {
+    setSelectedRunId(undefined);
+    setPanel(undefined);
+  };
+  const goBack = (): void => {
+    if (panel() !== undefined) {
+      setPanel(undefined);
+      return;
+    }
+    if (selectedRunId() !== undefined) goRoot();
+  };
 
   context.keymap.layer(() => ({
     mode: "global",
     commands: [
       {
-        id: "darkf.panel.scroll.up",
-        title: "Scroll run detail up",
+        id: "darkf.panel.up",
+        title: "Previous run or scroll up",
         group: "darkf",
         bind: "up",
-        run: () => body?.scrollBy({ x: 0, y: -1 }),
+        run: () => {
+          if (selectedRunId() === undefined) moveCursor(-1);
+          else body?.scrollBy({ x: 0, y: -1 });
+        },
       },
       {
-        id: "darkf.panel.scroll.down",
-        title: "Scroll run detail down",
+        id: "darkf.panel.down",
+        title: "Next run or scroll down",
         group: "darkf",
         bind: "down",
-        run: () => body?.scrollBy({ x: 0, y: 1 }),
+        run: () => {
+          if (selectedRunId() === undefined) moveCursor(1);
+          else body?.scrollBy({ x: 0, y: 1 });
+        },
+      },
+      {
+        id: "darkf.panel.open",
+        title: "Open selected run",
+        group: "darkf",
+        bind: "return",
+        run: () => {
+          if (selectedRunId() === undefined) openCursor();
+        },
       },
       {
         id: "darkf.panel.back",
-        title: "Back to current run",
+        title: "Back to previous view",
         group: "darkf",
         bind: "backspace",
-        run: () => setPanel(undefined),
+        run: goBack,
       },
       panelCloseCommand(() => props.panel.close()),
     ],
     bindings: [
-      "darkf.panel.scroll.up",
-      "darkf.panel.scroll.down",
+      "darkf.panel.up",
+      "darkf.panel.down",
+      "darkf.panel.open",
       "darkf.panel.back",
       "darkf.panel.close",
     ],
   }));
 
+  const trail = () => (selectedRunId() === undefined ? [] : panelCrumbs(panel()));
+  const footerHint = (): string => {
+    if (selectedRunId() === undefined) return "↑↓ select · enter open · esc close";
+    if (panel() !== undefined) return "↑↓ scroll · ⌫ back · esc close";
+    return "↑↓ scroll · ⌫ overview · esc close";
+  };
+
   return (
     <box flexDirection="column" height="100%" padding={1} focusable={true}>
       <box flexDirection="row" gap={1} flexShrink={0}>
-        <box onMouseDown={() => setPanel(undefined)}>
+        <box onMouseDown={goRoot}>
           <text fg={accent} attributes={BOLD}>
             darkf
           </text>
         </box>
-        <Show when={runId() !== undefined}>
-          <For each={panelCrumbs(panel())}>
-            {(crumb, i) => (
-              <box flexDirection="row" gap={1}>
-                <text attributes={DIM}>›</text>
-                <box
-                  onMouseDown={() => {
-                    if (i() < panelCrumbs(panel()).length - 1) setPanel(undefined);
-                  }}
-                >
-                  <text attributes={i() === panelCrumbs(panel()).length - 1 ? undefined : DIM}>
-                    {crumb}
-                  </text>
+        <Show when={selectedRunId() !== undefined}>
+          <For each={trail()}>
+            {(crumb, i) => {
+              const last = () => i() === trail().length - 1;
+              return (
+                <box flexDirection="row" gap={1}>
+                  <text attributes={DIM}>›</text>
+                  <box
+                    onMouseDown={() => {
+                      if (!last()) setPanel(undefined);
+                    }}
+                  >
+                    <text attributes={last() ? undefined : DIM}>{crumb}</text>
+                  </box>
                 </box>
-              </box>
-            )}
+              );
+            }}
           </For>
         </Show>
       </box>
@@ -215,24 +289,43 @@ function OverlayContent(props: {
         scrollY
         focusable={false}
       >
-        <CurrentRunView
-          store={props.store}
-          runId={runId()}
-          width={props.panel.width}
-          panel={panel()}
-          onOpenPanel={setPanel}
-          accent={accent}
-          successColor={successColor}
-          warningColor={warningColor}
-          errorColor={errorColor}
-          surfaceColor={surfaceColor}
-        />
+        <Show
+          when={selectedRunId()}
+          fallback={
+            <RunOverview
+              store={props.store}
+              query={query()}
+              onQuery={(next: string) => {
+                setQuery(next);
+                setCursor(0);
+              }}
+              cursor={cursor()}
+              onCursor={setCursor}
+              onOpen={openRun}
+              accent={accent}
+              errorColor={errorColor}
+              surfaceColor={surfaceColor}
+            />
+          }
+        >
+          {(selected: Accessor<string>) => (
+            <CurrentRunView
+              store={props.store}
+              runId={selected()}
+              width={props.panel.width}
+              panel={panel()}
+              onOpenPanel={setPanel}
+              accent={accent}
+              successColor={successColor}
+              warningColor={warningColor}
+              errorColor={errorColor}
+              surfaceColor={surfaceColor}
+            />
+          )}
+        </Show>
       </scrollbox>
       <box flexDirection="row" justifyContent="space-between" flexShrink={0}>
-        <text attributes={DIM}>
-          ↑↓ scroll
-          {panel() === undefined ? "" : " · ⌫ back"}
-        </text>
+        <text attributes={DIM}>{footerHint()}</text>
         <box flexDirection="row" gap={2} alignItems="center">
           <Show when={canResetStatus()}>
             <box onMouseDown={() => props.store.dismissEnded()} flexShrink={0}>

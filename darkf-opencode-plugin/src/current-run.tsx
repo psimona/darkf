@@ -38,10 +38,10 @@ export function panelLabel(panel: CurrentRunPanel): string {
   return "plan";
 }
 
-/** Breadcrumb trail under `darkf`: `current run`, plus the open panel when
- *  drilled into one. Every entry before the last navigates back. */
+/** Breadcrumb trail under `darkf`: the `run` overview, plus the open panel
+ *  when drilled into one. Every entry before the last navigates back. */
 export function panelCrumbs(panel: CurrentRunPanel | undefined): string[] {
-  return panel === undefined ? ["current run"] : ["current run", panelLabel(panel)];
+  return panel === undefined ? ["run"] : ["run", panelLabel(panel)];
 }
 
 /** Picks the run the single-run overlay shows: the requested live run, then
@@ -52,14 +52,21 @@ export function selectCurrentRunId(
   sessionID: string,
   requestedRunId?: string,
 ): string | undefined {
-  const activeIds = pickerOrder(
-    store.pickerCandidates().filter((candidate) => candidate.active),
-  ).map((candidate) => candidate.entry.runId);
+  const candidates = store.pickerCandidates();
+  if (
+    requestedRunId !== undefined &&
+    candidates.some((candidate) => candidate.entry.runId === requestedRunId)
+  ) {
+    return requestedRunId;
+  }
+  const activeIds = pickerOrder(candidates.filter((candidate) => candidate.active)).map(
+    (candidate) => candidate.entry.runId,
+  );
   if (activeIds.length > 0) {
-    if (requestedRunId !== undefined && activeIds.includes(requestedRunId)) return requestedRunId;
     const bound = activeIds.find((runId) => store.bindingFor(runId)?.sessionID === sessionID);
     if (bound !== undefined) return bound;
-    return activeIds[0];
+    if (activeIds.length === 1) return activeIds[0];
+    return undefined;
   }
   const ended = store.lastEnded();
   return ended !== undefined && store.views().has(ended.runId) ? ended.runId : undefined;

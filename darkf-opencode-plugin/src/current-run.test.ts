@@ -158,11 +158,11 @@ describe("scriptFileLabel and promptPreview", () => {
 });
 
 describe("panel labels and breadcrumb trail", () => {
-  test("overview trail is current run, and a detail adds the panel label", () => {
-    expect(panelCrumbs(undefined)).toEqual(["current run"]);
-    expect(panelCrumbs("workflow")).toEqual(["current run", "workflow"]);
-    expect(panelCrumbs("node")).toEqual(["current run", "current node"]);
-    expect(panelCrumbs("plan")).toEqual(["current run", "plan"]);
+  test("run trail is the run overview, and a detail adds the panel label", () => {
+    expect(panelCrumbs(undefined)).toEqual(["run"]);
+    expect(panelCrumbs("workflow")).toEqual(["run", "workflow"]);
+    expect(panelCrumbs("node")).toEqual(["run", "current node"]);
+    expect(panelCrumbs("plan")).toEqual(["run", "plan"]);
     expect(panelLabel("node")).toBe("current node");
   });
 });
@@ -306,6 +306,18 @@ describe("selectCurrentRunId", () => {
       picker: [pick("newer", 20, true), pick("requested", 10, true)],
     });
     expect(selectCurrentRunId(store, "ses-1", "requested")).toBe("requested");
+  });
+
+  test("several live runs with none bound return no direct selection", () => {
+    const store = storeWith({
+      picker: [pick("newer", 20, true), pick("older", 10, true)],
+    });
+    expect(selectCurrentRunId(store, "ses-1")).toBeUndefined();
+  });
+
+  test("one live run opens directly", () => {
+    const store = storeWith({ picker: [pick("only", 10, true)] });
+    expect(selectCurrentRunId(store, "ses-1")).toBe("only");
   });
 
   test("with nothing active, the retained ended run is shown until dismissed", () => {
