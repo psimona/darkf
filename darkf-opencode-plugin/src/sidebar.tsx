@@ -17,6 +17,7 @@ import {
   type WorkflowCoverage,
   workflowCoverage,
 } from "./insights.ts";
+import { openOverlay } from "./overlay.tsx";
 import type { LiveStore } from "./store.ts";
 import { tileRunIds } from "./tiles.ts";
 
@@ -131,7 +132,14 @@ export function registerSidebar(context: Plugin.Context, store: LiveStore): void
 
       return (
         <Show when={view() !== undefined}>
-          <box flexDirection="column" title="darkf">
+          <box
+            flexDirection="column"
+            title="darkf"
+            onMouseDown={() => {
+              const current = view();
+              if (current !== undefined) openOverlay(current.runId);
+            }}
+          >
             <CompactRunView
               view={view()!}
               taskView={store.taskViews().get(view()!.runId)}
