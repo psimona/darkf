@@ -8,6 +8,7 @@ import {
   planBarWidth,
   planListModel,
   promptPreview,
+  reflowPrompt,
   runCardRows,
   scriptFileLabel,
   selectCurrentRunId,
@@ -106,13 +107,53 @@ describe("scriptFileLabel and promptPreview", () => {
     expect(scriptFileLabel(undefined, "verify.ts")).toBe("verify.ts");
   });
 
-  test("promptPreview joins the first two non-blank lines into one line", () => {
-    expect(promptPreview("  one\n  two\nthree")).toBe("one two");
+  test("promptPreview flows the whole prompt onto one line and appends ... when cut", () => {
+    expect(promptPreview("  one\n  two\nthree")).toBe("one two three");
     expect(promptPreview("You are a gate. There is no browser or\ndev server.\n\nMore")).toBe(
-      "You are a gate. There is no browser or dev server.",
+      "You are a gate. There is no browser or dev server. More",
     );
+    const long = `${"word ".repeat(50)}tail`;
+    const preview = promptPreview(long);
+    expect(preview?.endsWith("...")).toBe(true);
+    expect(preview!.length).toBeLessThanOrEqual(163);
+    expect(preview).not.toContain("tail");
     expect(promptPreview("\n\n  ")).toBeUndefined();
     expect(promptPreview(undefined)).toBeUndefined();
+  });
+
+  test("reflowPrompt joins prose wraps and list continuations, keeps blocks and fences", () => {
+    const prompt = [
+      "You are a gate. There is no browser or",
+      "dev server.",
+      "",
+      "Steps:",
+      "1. Read the prd fully. If it does not",
+      "   exist, emit nothing.",
+      "2. Cross-check every paragraph.",
+      "",
+      "Do NOT commit.",
+      "",
+      "```json",
+      '{"a": 1,',
+      ' "b": 2}',
+      "```",
+    ].join("\n");
+    expect(reflowPrompt(prompt)).toBe(
+      [
+        "You are a gate. There is no browser or dev server.",
+        "",
+        "Steps:",
+        "1. Read the prd fully. If it does not exist, emit nothing.",
+        "2. Cross-check every paragraph.",
+        "",
+        "Do NOT commit.",
+        "",
+        "```json",
+        '{"a": 1,',
+        ' "b": 2}',
+        "```",
+      ].join("\n"),
+    );
   });
 });
 
