@@ -41,6 +41,16 @@ FINISHED
     failed exit · cannot_deliver
 ```
 
+## Keyboard navigation
+
+- Up and down move the cursor on the run overview, the run detail
+  overview, and the workflow tree. Inside the plan detail panel they scroll
+  the content.
+- Enter and the right arrow open the selected run or panel. On the workflow
+  tree they expand or collapse the selected composite node.
+- Backspace and the left arrow go back one level.
+- Escape closes the overlay.
+
 ## Decisions
 
 - **D-1**: Three level names: `darkf` is the full run overview, `run` is

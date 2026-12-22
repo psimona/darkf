@@ -4,6 +4,7 @@ import type { JSX } from "@opentui/solid/jsx-runtime";
 import { EXIT, type Task, type TaskStatus } from "@psimona/darkf/src/core/index.ts";
 import { For, Show } from "solid-js";
 import type { PlanNode, PlanView, TaskListView } from "./digest.ts";
+import { BOLD_INVERSE, DIM_INVERSE, INVERSE, rowGutter } from "./row-focus.ts";
 
 const TYPE_LABEL: Record<"agent" | "script", string> = {
   agent: "agent",
@@ -17,6 +18,32 @@ const TASK_GLYPHS: Record<TaskStatus, string> = {
   done: "✓",
   failed: "✗",
 };
+
+export interface VisibleTreeRow {
+  path: string;
+  node: PlanNode;
+}
+
+/** Every visible row of the workflow tree in render order: a composite is
+ *  followed by its children while manually open or active. Keyboard
+ *  navigation and rendering share this expansion rule. */
+export function visibleTreeRows(
+  root: PlanNode[],
+  isOpen: (path: string) => boolean,
+): VisibleTreeRow[] {
+  const rows: VisibleTreeRow[] = [];
+  const visit = (nodes: PlanNode[], parentPath: string | undefined): void => {
+    for (const node of nodes) {
+      const path = parentPath === undefined ? node.id : `${parentPath}/${node.id}`;
+      rows.push({ path, node });
+      if (node.kind === "composite" && (isOpen(path) || node.active)) {
+        visit(node.children ?? [], path);
+      }
+    }
+  };
+  visit(root, undefined);
+  return rows;
+}
 
 /** A composite's expanded state is `isOpen(path) || node.active` — clicking
  *  toggles the manual half, and the active half follows execution on its
@@ -36,28 +63,38 @@ function renderNode(
   limit: string | null,
   isOpen: (path: string) => boolean,
   toggleOpen: (path: string) => void,
+  focusedPath: string | undefined,
+  onSelectPath: ((path: string) => void) | undefined,
 ): JSX.Element {
   const color = node.active ? accent : undefined;
   const branch = prefix + (isLast ? "└─ " : "├─ ");
   const dot = node.active ? "●" : "○";
   const visits = node.visits > 0 ? ` ×${node.visits}` : "";
   const wait = node.isCurrentLeaf && limit !== null ? limit : undefined;
+  const focused = focusedPath === path;
 
   if (node.kind !== "composite") {
     return (
       <box flexDirection="column">
-        <box flexDirection="row">
+        <box flexDirection="row" onMouseDown={onSelectPath ? () => onSelectPath(path) : undefined}>
           {/* The connectors are structure, not content — dim, so the state id
               carries the row's weight and the eye follows the names, not the
               branches. The dot stays with the id: it is the live marker and
               rides the id's color (accent while active). */}
-          <text attributes={DIM} wrapMode="none">
+          <text attributes={focused ? DIM_INVERSE : DIM} wrapMode="none">
+            {rowGutter(focused)}
             {branch}
           </text>
-          <text fg={color} attributes={node.active ? BOLD : undefined} wrapMode="word">
+          <text
+            fg={color}
+            attributes={
+              focused ? (node.active ? BOLD_INVERSE : INVERSE) : node.active ? BOLD : undefined
+            }
+            wrapMode="word"
+          >
             {dot} {node.id}
           </text>
-          <text attributes={DIM} wrapMode="none">
+          <text attributes={focused ? DIM_INVERSE : DIM} wrapMode="none">
             {" · "}
             {TYPE_LABEL[node.kind]}
             {visits}
@@ -77,15 +114,28 @@ function renderNode(
   const children = node.children ?? [];
   return (
     <box flexDirection="column">
-      <box flexDirection="row" onMouseDown={() => toggleOpen(path)}>
-        <text attributes={DIM} wrapMode="none">
+      <box
+        flexDirection="row"
+        onMouseDown={() => {
+          onSelectPath?.(path);
+          toggleOpen(path);
+        }}
+      >
+        <text attributes={focused ? DIM_INVERSE : DIM} wrapMode="none">
+          {rowGutter(focused)}
           {branch}
         </text>
-        <text fg={color} attributes={node.active ? BOLD : undefined} wrapMode="word">
+        <text
+          fg={color}
+          attributes={
+            focused ? (node.active ? BOLD_INVERSE : INVERSE) : node.active ? BOLD : undefined
+          }
+          wrapMode="word"
+        >
           {dot} {expanded() ? "▾" : "▸"} {node.id}
         </text>
         <Show when={visits}>
-          <text attributes={DIM} wrapMode="none">
+          <text attributes={focused ? DIM_INVERSE : DIM} wrapMode="none">
             {visits}
           </text>
         </Show>
@@ -103,6 +153,8 @@ function renderNode(
               limit,
               isOpen,
               toggleOpen,
+              focusedPath,
+              onSelectPath,
             )
           }
         </For>
@@ -121,6 +173,8 @@ export function PlanGraph(props: {
   errorColor: RGBA;
   isOpen: (path: string) => boolean;
   toggleOpen: (path: string) => void;
+  focusedPath?: string;
+  onSelectPath?: (path: string) => void;
 }): JSX.Element {
   return (
     <box flexDirection="column">
@@ -142,6 +196,8 @@ export function PlanGraph(props: {
             props.view.limit,
             props.isOpen,
             props.toggleOpen,
+            props.focusedPath,
+            props.onSelectPath,
           )
         }
       </For>

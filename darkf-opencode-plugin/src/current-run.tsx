@@ -5,7 +5,7 @@ import { join, relative, sep } from "node:path";
 import { createTextAttributes, type RGBA } from "@opentui/core";
 import type { JSX } from "@opentui/solid/jsx-runtime";
 import { EXIT, type Task } from "@psimona/darkf/src/core/index.ts";
-import { createSignal, For, Show } from "solid-js";
+import { For, Show } from "solid-js";
 import type { PlanNode, PlanView, TaskListView } from "./digest.ts";
 import {
   currentActivityLabel,
@@ -19,7 +19,7 @@ import {
   taskCounts,
 } from "./insights.ts";
 import { type PickerEntry, pickerOrder, runTitle } from "./locate.ts";
-import { flipInSet } from "./path-toggle.ts";
+import { CURSOR_GLYPH } from "./row-focus.ts";
 import { PlanGraph, TaskPane } from "./run-view.tsx";
 import type { LiveStore } from "./store.ts";
 
@@ -42,6 +42,23 @@ export function panelLabel(panel: CurrentRunPanel): string {
  *  when drilled into one. Every entry before the last navigates back. */
 export function panelCrumbs(panel: CurrentRunPanel | undefined): string[] {
   return panel === undefined ? ["run"] : ["run", panelLabel(panel)];
+}
+
+/** Whether the run overview shows the current-node panel: a current node
+ *  resolves in the graph, or the journal carries live activity details. */
+export function runHasCurrentNode(view: PlanView): boolean {
+  const current = view.current;
+  const node = current === null ? undefined : findNode(view.root, current.state);
+  return node !== undefined || currentActivityLabel(view) !== undefined;
+}
+
+/** Selectable panels on a run's overview, in cursor order. */
+export function runPanelList(view: PlanView | undefined): CurrentRunPanel[] {
+  if (view === undefined) return ["workflow"];
+  const panels: CurrentRunPanel[] = ["workflow"];
+  if (runHasCurrentNode(view)) panels.push("node");
+  panels.push("plan");
+  return panels;
 }
 
 /** Picks the run the single-run overlay shows: the requested live run, then
@@ -284,14 +301,16 @@ function Section(props: {
   title: string;
   color: RGBA;
   surfaceColor: RGBA;
+  focused?: boolean;
   onMouseDown?: () => void;
   children: JSX.Element;
 }): JSX.Element {
+  const title = () => `${props.focused ? `${CURSOR_GLYPH} ` : ""}${props.title.toUpperCase()}`;
   return (
     <box
       border
       borderColor={props.color}
-      title={props.title.toUpperCase()}
+      title={title()}
       titleColor={props.color}
       backgroundColor={props.surfaceColor}
       onMouseDown={props.onMouseDown}
@@ -386,14 +405,17 @@ function WorkflowCard(props: {
   status: { glyph: string; label: string; color: StatusColorKey };
   borderColor?: RGBA;
   surfaceColor: RGBA;
+  focused?: boolean;
   onMouseDown?: () => void;
 }): JSX.Element {
   const suffix = props.onMouseDown === undefined ? "" : " ›";
+  const title = () =>
+    `${props.focused ? `${CURSOR_GLYPH} ` : ""}WORKFLOW · ${props.status.glyph} ${props.status.label.toUpperCase()}${suffix}`;
   return (
     <box
       border
       borderColor={props.borderColor}
-      title={`WORKFLOW · ${props.status.glyph} ${props.status.label.toUpperCase()}${suffix}`}
+      title={title()}
       titleColor={props.borderColor}
       backgroundColor={props.surfaceColor}
       onMouseDown={props.onMouseDown}
@@ -443,6 +465,11 @@ export function CurrentRunView(props: {
   runId?: string;
   width?: number;
   panel?: CurrentRunPanel;
+  focusedPanel?: CurrentRunPanel;
+  openNodes: ReadonlySet<string>;
+  onToggleNode: (path: string) => void;
+  treeCursorPath?: string;
+  onTreeCursor: (path: string) => void;
   onOpenPanel?: (panel: CurrentRunPanel) => void;
   accent: RGBA;
   successColor: RGBA;
@@ -516,13 +543,10 @@ export function CurrentRunView(props: {
     const resolved = view();
     return resolved ? currentActivityLabel(resolved) : undefined;
   };
-  const hasNow = () =>
-    nodeLine() !== undefined ||
-    nodeScript() !== undefined ||
-    nodePrompt() !== undefined ||
-    activity() !== undefined;
-  const [openNodes, setOpenNodes] = createSignal<ReadonlySet<string>>(new Set());
-  const toggleNode = (path: string): void => setOpenNodes((prev) => flipInSet(prev, path));
+  const hasNow = () => {
+    const resolved = view();
+    return resolved !== undefined && runHasCurrentNode(resolved);
+  };
   const openPanel = (panel: CurrentRunPanel) => () => props.onOpenPanel?.(panel);
 
   return (
@@ -534,6 +558,7 @@ export function CurrentRunView(props: {
             status={status()}
             borderColor={statusColor()}
             surfaceColor={props.surfaceColor}
+            focused={props.focusedPanel === "workflow"}
             onMouseDown={props.onOpenPanel ? openPanel("workflow") : undefined}
           />
 
@@ -570,6 +595,7 @@ export function CurrentRunView(props: {
                     title={`current node${props.onOpenPanel ? " ›" : ""}`}
                     color={props.accent}
                     surfaceColor={props.surfaceColor}
+                    focused={props.focusedPanel === "node"}
                     onMouseDown={props.onOpenPanel ? openPanel("node") : undefined}
                   >
                     <Show when={nodeLine()}>
@@ -591,6 +617,7 @@ export function CurrentRunView(props: {
                   title={`plan${props.onOpenPanel ? " ›" : ""}`}
                   color={props.accent}
                   surfaceColor={props.surfaceColor}
+                  focused={props.focusedPanel === "plan"}
                   onMouseDown={props.onOpenPanel ? openPanel("plan") : undefined}
                 >
                   <Show when={counts()}>
@@ -679,8 +706,10 @@ export function CurrentRunView(props: {
                   view={resolved()}
                   accent={props.accent}
                   errorColor={props.errorColor}
-                  isOpen={(path) => openNodes().has(path)}
-                  toggleOpen={toggleNode}
+                  isOpen={(path) => props.openNodes.has(path)}
+                  toggleOpen={props.onToggleNode}
+                  focusedPath={props.treeCursorPath}
+                  onSelectPath={props.onTreeCursor}
                 />
               </Section>
             )}
