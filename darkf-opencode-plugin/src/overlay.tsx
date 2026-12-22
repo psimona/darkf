@@ -8,9 +8,12 @@ import {
   type CurrentRunPanel,
   CurrentRunView,
   panelCrumbs,
+  runPanelList,
   selectCurrentRunId,
 } from "./current-run.tsx";
+import { flipInSet } from "./path-toggle.ts";
 import { overviewPanels, RunOverview } from "./run-overview.tsx";
+import { visibleTreeRows } from "./run-view.tsx";
 import { clampIndex } from "./runs-tab.tsx";
 import type { LiveStore } from "./store.ts";
 import { bandStatus } from "./summary.ts";
@@ -155,16 +158,42 @@ function OverlayContent(props: {
   const [panel, setPanel] = createSignal<CurrentRunPanel | undefined>(undefined);
   const [query, setQuery] = createSignal("");
   const [cursor, setCursor] = createSignal(0);
+  const [panelCursor, setPanelCursor] = createSignal(0);
+  const [openNodes, setOpenNodes] = createSignal<ReadonlySet<string>>(new Set());
+  const [treeCursor, setTreeCursor] = createSignal<string | undefined>(undefined);
 
   createEffect(() => {
     const request = navigationRequest();
     if (request.seq === 0 || request.runId === undefined) return;
     setSelectedRunId(request.runId);
     setPanel(undefined);
+    setPanelCursor(0);
+    setOpenNodes(new Set<string>());
+    setTreeCursor(undefined);
   });
 
   const rows = () => overviewPanels(props.store.pickerCandidates(), query()).all;
   const canResetStatus = () => bandStatus(props.store)?.dismissable === true;
+  const selectedView = () => {
+    const runId = selectedRunId();
+    return runId === undefined ? undefined : props.store.views().get(runId);
+  };
+  const detailPanels = () => runPanelList(selectedView());
+  const activePanel = (): CurrentRunPanel | undefined => {
+    const list = detailPanels();
+    return list[clampIndex(panelCursor(), list.length)];
+  };
+  const treeRows = () => {
+    if (panel() !== "workflow") return [];
+    const view = selectedView();
+    return view === undefined ? [] : visibleTreeRows(view.root, (path) => openNodes().has(path));
+  };
+  const activeTreeRow = () => {
+    const list = treeRows();
+    if (list.length === 0) return undefined;
+    const current = treeCursor();
+    return list.find((row) => row.path === current) ?? list[0];
+  };
 
   const moveCursor = (delta: -1 | 1): void => {
     const list = rows();
@@ -172,27 +201,90 @@ function OverlayContent(props: {
     const index = clampIndex(cursor(), list.length);
     setCursor(clampIndex(index + delta, list.length));
   };
+  const movePanelCursor = (delta: -1 | 1): void => {
+    const list = detailPanels();
+    if (list.length === 0) return;
+    const index = clampIndex(panelCursor(), list.length);
+    setPanelCursor(clampIndex(index + delta, list.length));
+  };
+  const moveTreeCursor = (delta: -1 | 1): void => {
+    const list = treeRows();
+    if (list.length === 0) return;
+    const current = activeTreeRow();
+    const index = current === undefined ? 0 : list.findIndex((row) => row.path === current.path);
+    const next = list[clampIndex(index === -1 ? 0 : index + delta, list.length)];
+    if (next !== undefined) setTreeCursor(next.path);
+  };
+  const toggleTreeCursor = (): void => {
+    const row = activeTreeRow();
+    if (row === undefined || row.node.kind !== "composite") return;
+    setTreeCursor(row.path);
+    setOpenNodes((previous) => flipInSet(previous, row.path));
+  };
+  const showPanel = (next: CurrentRunPanel | undefined): void => {
+    setPanel(next);
+    setTreeCursor(undefined);
+  };
   const openCursor = (): void => {
     const list = rows();
     const row = list[clampIndex(cursor(), list.length)];
     if (row === undefined) return;
     setSelectedRunId(row.entry.runId);
-    setPanel(undefined);
+    showPanel(undefined);
+    setPanelCursor(0);
+    setOpenNodes(new Set<string>());
+  };
+  const openSelectedPanel = (): void => {
+    const next = activePanel();
+    if (next === undefined) return;
+    showPanel(next);
   };
   const openRun = (runId: string): void => {
     setSelectedRunId(runId);
-    setPanel(undefined);
+    showPanel(undefined);
+    setPanelCursor(0);
+    setOpenNodes(new Set<string>());
   };
   const goRoot = (): void => {
     setSelectedRunId(undefined);
-    setPanel(undefined);
+    showPanel(undefined);
+    setPanelCursor(0);
+    setOpenNodes(new Set<string>());
   };
   const goBack = (): void => {
     if (panel() !== undefined) {
-      setPanel(undefined);
+      showPanel(undefined);
       return;
     }
     if (selectedRunId() !== undefined) goRoot();
+  };
+  const descend = (): void => {
+    if (selectedRunId() === undefined) {
+      openCursor();
+      return;
+    }
+    if (panel() === "workflow") {
+      toggleTreeCursor();
+      return;
+    }
+    if (panel() === undefined) openSelectedPanel();
+  };
+  const moveUp = (): void => {
+    if (selectedRunId() === undefined) moveCursor(-1);
+    else if (panel() === undefined) movePanelCursor(-1);
+    else if (panel() === "workflow" && treeRows().length > 0) moveTreeCursor(-1);
+    else body?.scrollBy({ x: 0, y: -1 });
+  };
+  const moveDown = (): void => {
+    if (selectedRunId() === undefined) moveCursor(1);
+    else if (panel() === undefined) movePanelCursor(1);
+    else if (panel() === "workflow" && treeRows().length > 0) moveTreeCursor(1);
+    else body?.scrollBy({ x: 0, y: 1 });
+  };
+  const openPanel = (next: CurrentRunPanel): void => {
+    const index = detailPanels().indexOf(next);
+    if (index >= 0) setPanelCursor(index);
+    showPanel(next);
   };
 
   context.keymap.layer(() => ({
@@ -200,38 +292,30 @@ function OverlayContent(props: {
     commands: [
       {
         id: "darkf.panel.up",
-        title: "Previous run or scroll up",
+        title: "Previous run, panel, or scroll up",
         group: "darkf",
         bind: "up",
-        run: () => {
-          if (selectedRunId() === undefined) moveCursor(-1);
-          else body?.scrollBy({ x: 0, y: -1 });
-        },
+        run: moveUp,
       },
       {
         id: "darkf.panel.down",
-        title: "Next run or scroll down",
+        title: "Next run, panel, or scroll down",
         group: "darkf",
         bind: "down",
-        run: () => {
-          if (selectedRunId() === undefined) moveCursor(1);
-          else body?.scrollBy({ x: 0, y: 1 });
-        },
+        run: moveDown,
       },
       {
         id: "darkf.panel.open",
-        title: "Open selected run",
+        title: "Open selected run or panel",
         group: "darkf",
-        bind: "return",
-        run: () => {
-          if (selectedRunId() === undefined) openCursor();
-        },
+        bind: "return,right",
+        run: descend,
       },
       {
         id: "darkf.panel.back",
         title: "Back to previous view",
         group: "darkf",
-        bind: "backspace",
+        bind: "backspace,left",
         run: goBack,
       },
       panelCloseCommand(() => props.panel.close()),
@@ -247,9 +331,10 @@ function OverlayContent(props: {
 
   const trail = () => (selectedRunId() === undefined ? [] : panelCrumbs(panel()));
   const footerHint = (): string => {
-    if (selectedRunId() === undefined) return "↑↓ select · enter open · esc close";
-    if (panel() !== undefined) return "↑↓ scroll · ⌫ back · esc close";
-    return "↑↓ scroll · ⌫ overview · esc close";
+    if (selectedRunId() === undefined) return "↑↓ select · enter/→ open · esc close";
+    if (panel() === "workflow") return "↑↓ select · enter/→ toggle · ←/⌫ back · esc close";
+    if (panel() !== undefined) return "↑↓ scroll · ←/⌫ back · esc close";
+    return "↑↓ select · enter/→ open · ←/⌫ back · esc close";
   };
 
   return (
@@ -314,7 +399,12 @@ function OverlayContent(props: {
               runId={selected()}
               width={props.panel.width}
               panel={panel()}
-              onOpenPanel={setPanel}
+              focusedPanel={panel() === undefined ? activePanel() : undefined}
+              openNodes={openNodes()}
+              onToggleNode={(path) => setOpenNodes((previous) => flipInSet(previous, path))}
+              treeCursorPath={panel() === "workflow" ? activeTreeRow()?.path : undefined}
+              onTreeCursor={setTreeCursor}
+              onOpenPanel={openPanel}
               accent={accent}
               successColor={successColor}
               warningColor={warningColor}

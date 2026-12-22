@@ -10,6 +10,7 @@ import {
   promptPreview,
   reflowPrompt,
   runCardRows,
+  runPanelList,
   scriptFileLabel,
   selectCurrentRunId,
   workflowFileLabel,
@@ -164,6 +165,34 @@ describe("panel labels and breadcrumb trail", () => {
     expect(panelCrumbs("node")).toEqual(["run", "current node"]);
     expect(panelCrumbs("plan")).toEqual(["run", "plan"]);
     expect(panelLabel("node")).toBe("current node");
+  });
+});
+
+describe("runPanelList", () => {
+  test("loading a view offers only the workflow panel", () => {
+    expect(runPanelList(undefined)).toEqual(["workflow"]);
+  });
+
+  test("a run with a current node offers workflow, current node, and plan", () => {
+    const view = planView({
+      current: { state: "Plan", phase: "running" } as PlanView["current"],
+      root: [
+        {
+          id: "Plan",
+          kind: "agent",
+          active: true,
+          isCurrentLeaf: true,
+          visits: 1,
+          prompt: "do the work",
+        },
+      ],
+    });
+    expect(runPanelList(view)).toEqual(["workflow", "node", "plan"]);
+  });
+
+  test("a finished run omits the current node panel", () => {
+    const view = planView({ current: null, hasEnd: true });
+    expect(runPanelList(view)).toEqual(["workflow", "plan"]);
   });
 });
 
