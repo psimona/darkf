@@ -216,6 +216,22 @@ describe("bandStatus", () => {
     });
   });
 
+  test("a successful end without a readable run-end still shows ✓, duration, title", () => {
+    const ended = view("done-1", null, {
+      hasBegin: true,
+      hasEnd: false,
+      runtimeMs: 272_000,
+      title: "my-flow",
+    } as Partial<PlanView>);
+    const s = storeWith([ended], [picker("done-1", false)], [], ended);
+    expect(bandStatus(s)).toEqual({
+      glyph: "✓",
+      tone: undefined,
+      fields: ["4m32s", "my-flow"],
+      dismissable: true,
+    });
+  });
+
   test("a graded failed exit keeps the line as ✗ in the error tone, outcome word last", () => {
     const ended = view("done-1", null, {
       hasBegin: true,
