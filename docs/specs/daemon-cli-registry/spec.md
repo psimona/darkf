@@ -38,8 +38,8 @@ package from the backplane.
 
 ### Registry URL
 
-1. For `darkf login <address>`, take the first argument when it does not
-   start with `-` as the backplane address.
+1. For `darkf login <address>`, take the first argument as the backplane
+   address. A leading flag is not an address.
 2. Otherwise take the address from the login source. An environment login
    wins over a stored login, as in `readLoginState`.
 3. Trim surrounding whitespace and trailing slashes, then append `/npm`.
@@ -55,7 +55,7 @@ package from the backplane.
 
 1. Keep the cache read in the command with no network wait.
 2. The detached refresh child fetches `GET <registry-base>/darkf-daemon`.
-3. Pass the resolved URL to the refresh child.
+3. Pass the resolved registry URL to the refresh child.
 4. Keep the existing 2-second fetch timeout. On any failure, keep the earlier
    cache value for the same registry.
 5. Select the newest compatible exact version from the packument. Accept
