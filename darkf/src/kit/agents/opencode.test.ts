@@ -511,7 +511,13 @@ describe("opencodeRunner usage-limit classification + resume", () => {
     expect(result).toEqual({
       event: "ok",
       agentSessionId: "sess-u",
-      usage: { inputTokens: 400, outputTokens: 40, reasoningTokens: 4, cachedInputTokens: 102, costUsd: 0.03 },
+      usage: {
+        inputTokens: 400,
+        outputTokens: 40,
+        reasoningTokens: 4,
+        cachedInputTokens: 102,
+        costUsd: 0.03,
+      },
     });
     // There is no usage file (REQ-16): the run directory holds no `usage/` folder.
     expect(existsSync(join(rootDir, ".darkf", "run", RUN_ID, "usage"))).toBe(false);

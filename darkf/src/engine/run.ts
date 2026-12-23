@@ -615,7 +615,9 @@ export async function run(opts: RunOptions): Promise<RunResult> {
             continue attemptLoop;
           }
 
-          result = attemptUsage ? { ...result_, usage: mergeUsage(attemptUsage, result_.usage) } : result_;
+          result = attemptUsage
+            ? { ...result_, usage: mergeUsage(attemptUsage, result_.usage) }
+            : result_;
           target = resolved;
           reason = undefined;
           break attemptLoop;

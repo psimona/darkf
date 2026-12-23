@@ -8,6 +8,8 @@ import { LOGIN_ADDRESS_ENV, LOGIN_TOKEN_ENV } from "./login-source.ts";
 
 const NOW = 1_793_000_000_000;
 const INSTALLED = "0.12.0";
+const EXAMPLE_REGISTRY = "https://example.test/npm";
+const ENV_REGISTRY = "https://env.example.test/npm";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -37,9 +39,14 @@ function cachePath(stateHome: string): string {
   return join(stateHome, "darkf", "daemon-version.json");
 }
 
-function seedVersion(stateHome: string, version: string, checkedAt: number): void {
+function seedVersion(
+  stateHome: string,
+  version: string,
+  checkedAt: number,
+  registry = EXAMPLE_REGISTRY,
+): void {
   mkdirSync(join(stateHome, "darkf"), { recursive: true });
-  writeFileSync(cachePath(stateHome), JSON.stringify({ version, checkedAt }));
+  writeFileSync(cachePath(stateHome), JSON.stringify({ version, registry, checkedAt }));
 }
 
 function seedLogin(stateHome: string, address: string): void {
@@ -99,7 +106,7 @@ describe("startDaemon", () => {
     expect(existsSync(cachePath(stateHome))).toBe(false);
   });
 
-  test("a stored login spawns bun x darkf-daemon@<version> --root <root> detached (REQ-1, REQ-2)", () => {
+  test("a stored login spawns bun x --registry darkf-daemon@<version> --root <root> detached (REQ-1, REQ-2)", () => {
     const { root, cwd, stateHome } = project();
     seedLogin(stateHome, "https://example.test");
     seedVersion(stateHome, "1.4.0", NOW - 1_000);
@@ -109,7 +116,15 @@ describe("startDaemon", () => {
 
     expect(result).toEqual({ kind: "started" });
     expect(stub.calls.length).toBe(1);
-    expect(stub.calls[0]!.argv).toEqual(["bun", "x", "darkf-daemon@1.4.0", "--root", root]);
+    expect(stub.calls[0]!.argv).toEqual([
+      "bun",
+      "x",
+      "--registry",
+      EXAMPLE_REGISTRY,
+      "darkf-daemon@1.4.0",
+      "--root",
+      root,
+    ]);
     expect(stub.calls[0]!.opts).toEqual({
       detached: true,
       stdio: ["ignore", "ignore", "ignore"],
@@ -117,9 +132,29 @@ describe("startDaemon", () => {
     expect(stub.unrefs()).toBe(1);
   });
 
-  test("an environment login starts the daemon and leaks no token into argv or options (REQ-1, D-6, D-10)", () => {
+  test("a stored login address with trailing slashes derives the same registry base (REQ-2)", () => {
+    const { root, cwd, stateHome } = project();
+    seedLogin(stateHome, "https://example.test///");
+    seedVersion(stateHome, "0.1.0", NOW - 1_000);
+    const stub = spawnStub();
+
+    expect(startDaemon(startDeps(envFor(stateHome), cwd, stub.spawnImpl))).toEqual({
+      kind: "started",
+    });
+    expect(stub.calls[0]!.argv).toEqual([
+      "bun",
+      "x",
+      "--registry",
+      EXAMPLE_REGISTRY,
+      "darkf-daemon@0.1.0",
+      "--root",
+      root,
+    ]);
+  });
+
+  test("an environment login starts the daemon with its address registry and leaks no token (REQ-1, D-6, D-10)", () => {
     const { cwd, stateHome } = project();
-    seedVersion(stateHome, "1.4.0", NOW - 1_000);
+    seedVersion(stateHome, "1.4.0", NOW - 1_000, ENV_REGISTRY);
     const token = "secret-token-value";
     const env = envFor(stateHome, {
       [LOGIN_ADDRESS_ENV]: "https://env.example.test",
@@ -131,6 +166,9 @@ describe("startDaemon", () => {
 
     expect(result).toEqual({ kind: "started" });
     expect(stub.calls.length).toBe(1);
+    expect(stub.calls[0]!.argv).toContain("--registry");
+    expect(stub.calls[0]!.argv).toContain(ENV_REGISTRY);
+    expect(stub.calls[0]!.argv).toContain("darkf-daemon@1.4.0");
     expect(JSON.stringify(stub.calls[0])).not.toContain(token);
     expect(stub.calls[0]!.argv.join(" ")).not.toContain("@latest");
   });
@@ -147,7 +185,7 @@ describe("startDaemon", () => {
     expect(stub.calls).toEqual([]);
   });
 
-  test("no cache spawns the range 1 and delegates the daily refresh through the injected spawn (REQ-2)", () => {
+  test("no cache spawns the range 0 with the registry and delegates the daily refresh (REQ-2, REQ-4)", () => {
     const { root, cwd, stateHome } = project();
     seedLogin(stateHome, "https://example.test");
     const stub = spawnStub();
@@ -160,14 +198,27 @@ describe("startDaemon", () => {
     expect(refresh.argv[0]).toBe(process.execPath);
     expect(refresh.argv[1]).toBe("-e");
     expect(refresh.argv[4]).toBe(INSTALLED);
+    expect(refresh.argv[5]).toBe(EXAMPLE_REGISTRY);
     const daemon = stub.calls[1]!;
-    expect(daemon.argv).toEqual(["bun", "x", "darkf-daemon@1", "--root", root]);
+    expect(daemon.argv).toEqual([
+      "bun",
+      "x",
+      "--registry",
+      EXAMPLE_REGISTRY,
+      "darkf-daemon@0",
+      "--root",
+      root,
+    ]);
     expect(daemon.opts).toEqual({
       detached: true,
       stdio: ["ignore", "ignore", "ignore"],
     });
     expect(stub.unrefs()).toBe(2);
-    expect(readVersionCache(cachePath(stateHome))).toEqual({ version: "1", checkedAt: NOW });
+    expect(readVersionCache(cachePath(stateHome), EXAMPLE_REGISTRY)).toEqual({
+      version: "0",
+      registry: EXAMPLE_REGISTRY,
+      checkedAt: NOW,
+    });
   });
 
   test("a stale exact version starts that version and refreshes through the injected spawn (REQ-2)", () => {
@@ -180,7 +231,37 @@ describe("startDaemon", () => {
       kind: "started",
     });
     expect(stub.calls.length).toBe(2);
-    expect(stub.calls[1]!.argv).toEqual(["bun", "x", "darkf-daemon@1.9.0", "--root", root]);
+    expect(stub.calls[1]!.argv).toEqual([
+      "bun",
+      "x",
+      "--registry",
+      EXAMPLE_REGISTRY,
+      "darkf-daemon@1.9.0",
+      "--root",
+      root,
+    ]);
+  });
+
+  test("a cache from another registry is ignored and the range 0 spawns with a refresh (REQ-5)", () => {
+    const { root, cwd, stateHome } = project();
+    seedLogin(stateHome, "https://example.test");
+    seedVersion(stateHome, "1.4.0", NOW - 1_000, "https://old.example.test/npm");
+    const stub = spawnStub();
+
+    expect(startDaemon(startDeps(envFor(stateHome), cwd, stub.spawnImpl))).toEqual({
+      kind: "started",
+    });
+    expect(stub.calls.length).toBe(2);
+    expect(stub.calls[0]!.argv[5]).toBe(EXAMPLE_REGISTRY);
+    expect(stub.calls[1]!.argv).toEqual([
+      "bun",
+      "x",
+      "--registry",
+      EXAMPLE_REGISTRY,
+      "darkf-daemon@0",
+      "--root",
+      root,
+    ]);
   });
 
   test("a spawn failure returns failed and the command continues (REQ-1)", () => {

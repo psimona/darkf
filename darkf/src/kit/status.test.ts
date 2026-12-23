@@ -584,7 +584,13 @@ describe("foldReport", () => {
     const journal = lines([
       start(0),
       opened("Plan", 100),
-      usage(150, { inputTokens: 10, outputTokens: 4, reasoningTokens: 6, cachedInputTokens: 2, costUsd: 0.5 }),
+      usage(150, {
+        inputTokens: 10,
+        outputTokens: 4,
+        reasoningTokens: 6,
+        cachedInputTokens: 2,
+        costUsd: 0.5,
+      }),
       usage(200, { inputTokens: 1, outputTokens: 1 }),
       usage(250, { inputTokens: 3, outputTokens: 2, reasoningTokens: 4, costUsd: 0.25 }),
     ]);

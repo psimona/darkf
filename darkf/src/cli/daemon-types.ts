@@ -37,9 +37,11 @@ export type StatusReply =
 
 /**
  * Stored version cache (`daemon-version.json`). `version` holds one exact
- * `1.x` version. `checkedAt` holds the time of the last check in milliseconds.
+ * `0.x` or `1.x` version, or the `0` range placeholder. `registry` holds the
+ * registry base URL that produced it. `checkedAt` holds the time of the last
+ * check in milliseconds.
  */
-export type VersionCache = { version: string; checkedAt: number };
+export type VersionCache = { version: string; registry: string; checkedAt: number };
 
 /**
  * Login state. `none` means no login exists. `active` holds the address for

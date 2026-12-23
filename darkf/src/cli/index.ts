@@ -58,7 +58,12 @@ import {
 import { changelogHead } from "./changelog.ts";
 import { type StartDeps, startDaemon } from "./daemon-start.ts";
 import type { StartResult, StatusReply } from "./daemon-types.ts";
-import { DAEMON_PACKAGE, daemonVersionFile, resolveDaemonVersion } from "./daemon-version.ts";
+import {
+  DAEMON_PACKAGE,
+  daemonVersionFile,
+  registryBaseUrl,
+  resolveDaemonVersion,
+} from "./daemon-version.ts";
 import { readWorkflowSourceState } from "./git-source.ts";
 import { resolveHelp } from "./help.ts";
 import { readLoginState } from "./login-source.ts";
@@ -836,14 +841,45 @@ export async function startCmd(
   return 0;
 }
 
+function commandAddress(
+  command: "login" | "logout",
+  args: string[],
+  env: Record<string, string | undefined>,
+): string | undefined {
+  if (command === "login") {
+    const first = args[0];
+    if (first !== undefined && !first.startsWith("-") && registryBaseUrl(first) !== undefined) {
+      return first;
+    }
+  }
+  const login = readLoginState(env);
+  return login.kind === "active" ? login.address : undefined;
+}
+
+function missingLoginResult(command: "login" | "logout"): number {
+  if (command === "login") {
+    console.log("login: none");
+    return 1;
+  }
+  console.log("logout: no login stored");
+  console.log("daemon: not running");
+  console.log("run data: kept");
+  return 0;
+}
+
 async function forwardDaemonCommand(
   command: "login" | "logout",
   args: string[],
   deps: DaemonHookDeps,
 ): Promise<number> {
   const resolved = daemonHookDeps(deps);
+  const env = resolved.env ?? process.env;
+  const address = commandAddress(command, args, env);
+  const registryBase = registryBaseUrl(address);
+  if (registryBase === undefined) return missingLoginResult(command);
   const version = resolveDaemonVersion({
-    cacheFile: daemonVersionFile(resolved.env),
+    cacheFile: daemonVersionFile(env),
+    backplaneAddress: address,
     now: resolved.now,
     fetchImpl: resolved.fetchImpl,
     spawnImpl: resolved.spawnImpl,
@@ -851,7 +887,7 @@ async function forwardDaemonCommand(
   });
   try {
     const child = resolved.spawnImpl(
-      ["bun", "x", `${DAEMON_PACKAGE}@${version}`, command, ...args],
+      ["bun", "x", "--registry", registryBase, `${DAEMON_PACKAGE}@${version}`, command, ...args],
       { stdio: ["inherit", "inherit", "inherit"] },
     );
     return await child.exited;
