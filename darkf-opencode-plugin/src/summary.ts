@@ -47,6 +47,7 @@ export interface BandStatus {
 function isFinalStatus(view: PlanView): boolean {
   return (
     view.hasEnd ||
+    (view.hasBegin && view.current === null) ||
     view.current?.state === EXIT ||
     view.endOutcome !== undefined ||
     view.crash !== undefined ||
@@ -116,12 +117,15 @@ export function bandStatus(store: LiveStore): BandStatus | undefined {
  *  (`lastEnded`) render identically. */
 function nonLiveStatus(view: PlanView): BandStatus {
   const glyph = statusGlyph(view);
-  if (glyph === "✓") {
+  const state = statusLabel(view);
+  if (glyph === "✓" || state === "ended") {
     // The journal's own `run-end` outcome grades the verdict, the same
     // words the herdr end rule sends (herdr-report.ts): a succeeded end
     // (or the mid-write EXIT window, where no outcome exists yet) shows
     // the facts — frozen duration, then the run's title; a graded failure
-    // names the outcome after the facts, in the error tone.
+    // names the outcome after the facts, in the error tone. An ended run
+    // whose journal has no readable `run-end` still gets the success
+    // verdict instead of the bare "ended" word.
     const facts = endFacts(view);
     if (view.endOutcome === "failed" || view.endOutcome === "crashed") {
       return {
@@ -131,12 +135,11 @@ function nonLiveStatus(view: PlanView): BandStatus {
       };
     }
     return {
-      glyph,
+      glyph: "✓",
       tone: statusTone(view),
-      fields: facts.length > 0 ? facts : [statusLabel(view)],
+      fields: facts.length > 0 ? facts : [state],
     };
   }
-  const state = statusLabel(view);
   const details = problemDetails(view);
   return { glyph, tone: statusTone(view), fields: details === "" ? [state] : [state, details] };
 }
