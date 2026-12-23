@@ -169,19 +169,26 @@ export interface DispatchInfo {
   previousFailure?: CrashReason;
   /**
    * The engine's own step counter for this node's current visit — constant
-   * across every retry attempt of that visit. Combined with `rootDir` and
-   * `runId`, this is what a runner needs to compute a deterministic path
+   * across every retry attempt of that visit. Combined with `storageRoot`
+   * and `runId`, this is what a runner needs to compute a deterministic path
    * under `.darkf/run/<runId>/` for its own artifacts (e.g. `darkf-cli`'s
    * agent-handoff file convention), with no in-memory visit map of its own.
    */
   step: number;
   /**
-   * Mirrors `RunOptions.rootDir` — the root a runner should resolve its own
-   * `.darkf/run/<runId>/...` paths against. `ScriptRunner` gets `baseDir` as
-   * a dedicated param for an unrelated reason (locating script files);
-   * `AgentRunner` has no equivalent, so it's carried here instead.
+   * Mirrors `RunOptions.rootDir` — the working directory a runner or script
+   * acts in (the invocation cwd, possibly a linked worktree). Use
+   * `storageRoot` for `.darkf/run/<runId>/...` paths. `ScriptRunner` gets
+   * `baseDir` as a dedicated param for an unrelated reason (locating script
+   * files); `AgentRunner` has no equivalent, so it's carried here instead.
    */
   rootDir: string;
+  /**
+   * Mirrors `RunOptions.storageRoot` — the main repository root that holds
+   * `.darkf/`. It is next to the repository's `.git` directory even when
+   * `rootDir` is a linked worktree.
+   */
+  storageRoot: string;
   /**
    * The run's dispatch folders: this visit's handoff folder (REQ-15), the
    * check-in folder for artifacts (REQ-7) and the workflow's workspace.

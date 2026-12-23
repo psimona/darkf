@@ -147,6 +147,20 @@ test("projectRoot walks up to the nearest ancestor with a .git, else returns cwd
   expect(projectRoot(lone)).toBe(lone);
 });
 
+test("projectRoot resolves a linked worktree to its main repository root", () => {
+  const main = join(tmpRoot, "wt-main");
+  const worktree = join(tmpRoot, "wt-linked");
+  const gitDir = join(main, ".git", "worktrees", "linked");
+  mkdirSync(gitDir, { recursive: true });
+  writeFileSync(join(gitDir, "commondir"), "../..\n");
+  const deep = join(worktree, "a", "b");
+  mkdirSync(deep, { recursive: true });
+  writeFileSync(join(worktree, ".git"), `gitdir: ${gitDir}\n`);
+
+  expect(projectRoot(worktree)).toBe(main);
+  expect(projectRoot(deep)).toBe(main);
+});
+
 test("registry entry round-trips through write/read, listEntries includes it", () => {
   const root = freshRoot();
   const entry = makeEntry("r1", livePid, "/some/root", { message: "hello" });

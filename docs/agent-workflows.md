@@ -22,13 +22,19 @@ Avoid repeated source-tarball installs (`npm pack` + `bun install -g
 accumulates a duplicate dependency key per install until the resolver
 fails with DependencyLoop.
 
-`rootDir` — the run-artifact root AND the agent runner's working directory —
-is the **invocation cwd**, not the workflow dir:
+`rootDir` is the working directory for scripts and agent runners: the
+**invocation cwd**, not the workflow dir. Run storage lives at
+`storageRoot`, the main repository root next to its `.git` directory:
 
 ```bash
 cd /path/to/target-repo
 darkf start my-workflow "initial message"
 ```
+
+When the invocation cwd is a linked worktree, `rootDir` stays the worktree
+the agents edit, while `storageRoot` resolves to the main repository root.
+The run's journal, registry entry and handoff files therefore live at the
+main root and survive deletion of the worktree.
 
 ## Workflow references
 
@@ -46,16 +52,17 @@ what is visible. Ship a reusable workflow with darkf by adding it to
 **`darkf/` vs `.darkf/` — two directories, two different lifetimes.**
 `darkf/<name>/` (no dot) is versioned workflow config: `workflow.ts`,
 `scripts/` — commit it like any other source. `.darkf/` (dot-prefixed) is
-darkf's own runtime/run-storage directory — the journal, handoff files,
-the registry, and the agent's own cwd all land there, under the target
-repo's `.darkf/run/<runId>/` — and is meant to be gitignored wholesale.
-Putting workflow config under `.darkf/workflows/` (the older convention)
-made a clean `.gitignore .darkf/` impossible without also losing the
-workflow source; the two are split apart for exactly that reason.
+darkf's own runtime/run-storage directory — the journal, handoff files and
+the registry all land there, under the main repository root's
+`.darkf/run/<runId>/` — and is meant to be gitignored wholesale. Putting
+workflow config under `.darkf/workflows/` (the older convention) made a
+clean `.gitignore .darkf/` impossible without also losing the workflow
+source; the two are split apart for exactly that reason.
 
-`DispatchInfo.rootDir` mirrors this. Older revisions resolved it to the
-workflow dir; workflows written against that behavior must be re-run from the
-target repo instead of resolving paths themselves.
+`DispatchInfo.rootDir` is the invocation cwd; `DispatchInfo.storageRoot` is
+the root of `.darkf/`. Older revisions resolved `.darkf/` paths against
+`rootDir`; workflows that build run paths should read `info.storageRoot` (or
+`info.dirs`) instead of joining `.darkf` onto `info.rootDir`.
 
 ## Use the built-in runners
 
@@ -88,7 +95,9 @@ Spawn gotchas baked into the runners (reproduce them in any custom runner):
 A `script` node's default export receives `(handoff, info)` and returns a
 `NodeResult`. `info.rootDir` is the invocation cwd — the target repo — so a
 script that must act on it (run `./gradlew check`, read files) uses
-`info.rootDir` and the workflow stays location-independent. Relay any fields a
+`info.rootDir` and the workflow stays location-independent. Scripts that read
+or write run files under `.darkf/` use `info.storageRoot`, which is the main
+repository root even when `rootDir` is a linked worktree. Relay any fields a
 later node needs: nothing carries forward unless each node re-emits it.
 
 ## Wrap review loops in a composite with maxCycles

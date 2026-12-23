@@ -182,9 +182,15 @@ export async function checkInArtifact(
 
   // The copy's home: the visit's check-in folder, from the run paths — the
   // one source of every run path (D-19, D-8).
-  const visitDir = visitArtifactsDirPath(info.rootDir, info.runId, info.step, nodeId, info.attempt);
+  const visitDir = visitArtifactsDirPath(
+    info.storageRoot,
+    info.runId,
+    info.step,
+    nodeId,
+    info.attempt,
+  );
   const destPath = join(visitDir, basename(sourcePath));
-  const refPath = relative(runDirPath(info.rootDir, info.runId), destPath);
+  const refPath = relative(runDirPath(info.storageRoot, info.runId), destPath);
   // A destination that exists — a second check-in of one name, or a link
   // someone seeded there — refuses: copying over it would change a file a
   // handed-out `FileRef` already names, or write through the link (D-17,

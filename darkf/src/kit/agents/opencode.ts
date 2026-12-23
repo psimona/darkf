@@ -206,8 +206,8 @@ const lastFailures = new Map<string, string>();
 // Fresh-session-per-dispatch means every agent re-reads prd/design via tool
 // calls (1–3 min each dispatch); a pre-extracted digest appended to the
 // prompt replaces most of those round-trips. Absent file → empty string.
-function contextBlock(rootDir: string, runId: string): string {
-  const path = join(rootDir, ".darkf", "run", runId, "context.md");
+function contextBlock(storageRoot: string, runId: string): string {
+  const path = join(storageRoot, ".darkf", "run", runId, "context.md");
   if (!existsSync(path)) return "";
   try {
     return readFileSync(path, "utf8");
@@ -340,7 +340,7 @@ export const opencodeRunner: AgentRunner = {
       .map((model) => ({ model, message: `model "${model}" is not in \`opencode models\`` }));
   },
   async run(id, def, handoff, info: DispatchInfo, onProgress?: (p: AgentProgress) => void) {
-    const path = handoffPath(info.rootDir, info.runId, info.step, id, info.attempt);
+    const path = handoffPath(info.storageRoot, info.runId, info.step, id, info.attempt);
     await mkdir(dirname(path), { recursive: true });
 
     const agentConfig = def.agent ?? {};
@@ -402,7 +402,7 @@ export const opencodeRunner: AgentRunner = {
         lastFailures.delete(dispatchKey);
       }
 
-      const digest = contextBlock(info.rootDir, info.runId);
+      const digest = contextBlock(info.storageRoot, info.runId);
       if (digest) {
         promptParts.push(
           `Run context digest (pre-extracted from the spec documents — use it to orient; consult the full docs only for depth):\n\n${digest}`,

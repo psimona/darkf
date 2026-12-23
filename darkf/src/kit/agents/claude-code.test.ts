@@ -99,6 +99,7 @@ describe("claudeCodeRunner", () => {
         step: 1,
         // Never created: the rejection comes before any file or process.
         rootDir: "/nonexistent",
+        storageRoot: "/nonexistent",
         dirs: {
           handoff: "/nonexistent/.darkf/run/r/record/handoff",
           artifacts: "/nonexistent/.darkf/run/r/record/artifacts",
@@ -145,6 +146,7 @@ describe("claudeCodeRunner success path", () => {
       attempt: 1,
       step: 1,
       rootDir,
+      storageRoot: rootDir,
       dirs: {
         handoff: join(rootDir, ".darkf", "run", RUN_ID, "record", "handoff"),
         artifacts: join(rootDir, ".darkf", "run", RUN_ID, "record", "artifacts"),

@@ -112,7 +112,7 @@ export const claudeCodeRunner: AgentRunner = {
       );
     }
 
-    const path = handoffPath(info.rootDir, info.runId, info.step, id, info.attempt);
+    const path = handoffPath(info.storageRoot, info.runId, info.step, id, info.attempt);
     await mkdir(dirname(path), { recursive: true });
 
     const permissionMode =

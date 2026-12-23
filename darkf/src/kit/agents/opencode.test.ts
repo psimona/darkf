@@ -292,6 +292,7 @@ describe("opencodeRunner usage-limit classification + resume", () => {
       attempt: 1,
       step: 1,
       rootDir,
+      storageRoot: rootDir,
       dirs: {
         handoff: join(rootDir, ".darkf", "run", RUN_ID, "record", "handoff"),
         artifacts: join(rootDir, ".darkf", "run", RUN_ID, "record", "artifacts"),

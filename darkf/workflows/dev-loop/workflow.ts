@@ -53,7 +53,7 @@ import {
 //   (docs/specs/_built/task-list-json/spec.md) rather than a one-off
 //   shape. ValidatePlan (a script) runs parseTaskList on it and, once
 //   valid, persists it at the canonical .darkf/run/<runId>/tasks.json — a
-//   script gets info.rootDir/info.runId to compute that path; a static
+//   script gets info.storageRoot/info.runId to compute that path; a static
 //   agent prompt cannot interpolate a per-dispatch runId. An invalid
 //   candidate loops back to Plan; budget is a small, fixed number of
 //   retry rounds.
@@ -117,8 +117,9 @@ import {
 // PHILOSOPHY.md: nothing rides along for free. A node several hops past
 // whoever produced something it needs (Review past Dispatch; Document past
 // everything) rediscovers it from disk — "the task with status
-// in-progress," "the directory under .darkf/run/ with the latest mtime" —
-// never by a value hand-threaded through every intervening node's output.
+// in-progress," "the directory under the main repository's .darkf/run/
+// with the latest mtime" — never by a value hand-threaded through every
+// intervening node's output.
 // See darkf-writing-workflows's "Keep prompts feature-agnostic". The same
 // tasks.json also feeds the OpenCode plugin's live "tasks nn/mm" tab for
 // free, since MarkDone flips a task's status the moment its claim is
@@ -132,6 +133,8 @@ const MODEL = "zai-coding-plan/glm-5.3-flash";
 // from the run's start message). Prompts below never hard-code it: they
 // re-derive it as the branch name minus its feature/ prefix.
 const SLUG_RULE = `The feature slug is the current git branch name minus its \`feature/\` prefix, and the contract lives at docs/specs/<slug>/ — run \`git branch --show-current\` if the slug is not obvious from context.`;
+
+const RUN_STORAGE_RULE = `Run files live under the main repository root's \`.darkf/run/\`, next to its \`.git\` directory. If you are in a linked worktree, find that root with \`dirname "$(git rev-parse --git-common-dir)"\`.`;
 
 export const workflow: WorkflowDef = {
   initial: "Begin",
@@ -239,7 +242,7 @@ Finish with event "fixed". If the failure exposes a spec defect you cannot resol
           retries: 1,
           prompt: `You are an independent reviewer. Do not modify any files.
 
-Find the run directory under .darkf/run/ with the latest mtime and read its tasks.json. Find the one task whose status is "in-progress" — that is the task just implemented and tested. A task reaching you is a claim to verify, not a fact to trust:
+${RUN_STORAGE_RULE} Find the run directory under .darkf/run/ with the latest mtime and read its tasks.json. Find the one task whose status is "in-progress" — that is the task just implemented and tested. A task reaching you is a claim to verify, not a fact to trust:
 
 - inspect git status --porcelain in addition to git diff — agent-authored new files are invisible to git diff alone
 - read docs/specs/<slug>/'s contract — the slug is the current branch name minus its \`feature/\` prefix (spec.md if present, otherwise prd.md + design.md) — for what each id in the task's "satisfies" list actually requires, and confirm the working tree genuinely satisfies every one of them
@@ -324,7 +327,7 @@ Finish with event "repaired" and output { "repaired": true, "summary": "<what yo
       retries: 1,
       prompt: `Write the run retrospective for this dev-loop run, in the style of a post-run feedback note. ${SLUG_RULE}
 
-Read this run's journal by id, not by date: the input from the previous step carries the runId and the journal path under .darkf/run/<runId>/journal.jsonl (one JSON event per line). If the input carries no runId, fall back to the run directory under .darkf/run/ with the latest mtime. Also run git log -3 --oneline to confirm the merge. The input may instead say the landing failed (event unrepaired): the branch holds finished, reviewed work that master never received — say so plainly in Final outcome and Scopes (what shipped, what did not, and the refusal reason), and write the same sections from the journal.
+Read this run's journal by id, not by date: the input from the previous step carries the runId and the journal path under .darkf/run/<runId>/journal.jsonl (one JSON event per line). If the input carries no runId, fall back to the run directory under .darkf/run/ with the latest mtime. ${RUN_STORAGE_RULE} Also run git log -3 --oneline to confirm the merge. The input may instead say the landing failed (event unrepaired): the branch holds finished, reviewed work that master never received — say so plainly in Final outcome and Scopes (what shipped, what did not, and the refusal reason), and write the same sections from the journal.
 
 Write darkf/feedback/<date>-<slug>.md — <date> is today's date in YYYY-MM-DD (run \`date +%F\`) and <slug> is the feature slug — with exactly this shape:
 - a "# Run feedback — <title>" heading

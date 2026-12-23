@@ -618,24 +618,24 @@ export async function runCmd(
   deps: DaemonHookDeps = {},
 ): Promise<void> {
   const rootDir = deps.cwd ?? process.cwd();
-  const root = projectRoot(rootDir);
+  const storageRoot = projectRoot(rootDir);
   const runId = randomUUID();
 
   // The process log tees from before the workflow module loads, so even a
   // crash at load time is on record (D-6); the pid file waits for the load
   // (D-6) and doubles as the run's own process record (REQ-5).
-  teeProcessLog(rootDir, runId);
+  teeProcessLog(storageRoot, runId);
   let loaded: WorkflowModule;
   try {
     loaded = await loadWorkflow(dir);
   } catch (err) {
     // Bun prints the uncaught error straight to the fd, past the tee —
     // hand it a tagged line so the log self-documents the failure.
-    logProcessLine(rootDir, runId, "stderr", String(err));
+    logProcessLine(storageRoot, runId, "stderr", String(err));
     throw err;
   }
   const { workflow, input, agentRunner, agentRunners, scriptRunner } = loaded;
-  writePidFile(rootDir, runId);
+  writePidFile(storageRoot, runId);
 
   // Pre-generated (rather than left to `run()`'s own default) and written to
   // the registry *before* dispatch starts, mirroring `startCmd`'s own
@@ -643,11 +643,11 @@ export async function runCmd(
   // run's worker entry, so a live run started via `darkf run` is just as
   // discoverable (e.g. by a visualizer) as one started via `darkf start`,
   // not only visible after the fact via the final `journal:` line below.
-  writeEntry(root, {
+  writeEntry(storageRoot, {
     schemaVersion: SCHEMA_VERSION,
     runId,
     pid: process.pid,
-    rootDir,
+    rootDir: storageRoot,
     workflowDir: dir,
     startedAt: Date.now(),
     message: message !== undefined ? truncateMessage(message) : undefined,
@@ -680,6 +680,7 @@ export async function runCmd(
     // default), NOT the workflow dir — repo-targeting workflows are invoked
     // from their target repo, and agent runners use rootDir as their cwd.
     rootDir,
+    storageRoot,
     runId,
     repositoryRemote: sourceState.repositoryRemote,
     source: { commit: sourceState.commit, dirty: sourceState.dirty },
@@ -692,8 +693,8 @@ export async function runCmd(
         ? "failed"
         : "crashed";
   try {
-    const entry = readEntry(root, runId);
-    if (entry) writeEntry(root, { ...entry, status: finalStatus, finishedAt: Date.now() });
+    const entry = readEntry(storageRoot, runId);
+    if (entry) writeEntry(storageRoot, { ...entry, status: finalStatus, finishedAt: Date.now() });
   } catch {
     // best-effort, same as workerCmd — the journal already records the outcome
   }
@@ -710,7 +711,7 @@ export async function runCmd(
   if (result.node.phase === "succeeded" || result.node.phase === "failed") {
     console.log("output:", result.node.result.output);
   }
-  console.log(`journal: ${journalFilePath(rootDir, result.runId)}`);
+  console.log(`journal: ${journalFilePath(storageRoot, result.runId)}`);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -728,7 +729,7 @@ export async function startCmd(
   deps: DaemonHookDeps = {},
 ): Promise<number> {
   const rootDir = deps.cwd ?? process.cwd();
-  const root = projectRoot(rootDir);
+  const storageRoot = projectRoot(rootDir);
 
   if (!allowDirtyWorkflow) {
     const dirty = dirtyWorkflowConfigFiles(rootDir);
@@ -765,7 +766,7 @@ export async function startCmd(
   const deadline = Date.now() + READY_TIMEOUT_MS;
   let ready = false;
   for (;;) {
-    if (existsSync(pidFilePath(rootDir, runId))) {
+    if (existsSync(pidFilePath(storageRoot, runId))) {
       ready = true;
       break;
     }
@@ -777,15 +778,15 @@ export async function startCmd(
   if (!ready && !isPidAlive(pid)) {
     // Confirmed dead before ever loading the workflow module — the one
     // case `failed-start` exists for. No fake "running" identity printed.
-    const tail = processLogTail(rootDir, runId, PROCESS_LOG_TAIL_CHARS);
+    const tail = processLogTail(storageRoot, runId, PROCESS_LOG_TAIL_CHARS);
     console.error(
       `darkf start: worker (pid ${pid}) exited during startup, before loading the workflow:\n${tail}`,
     );
-    writeEntry(root, {
+    writeEntry(storageRoot, {
       schemaVersion: SCHEMA_VERSION,
       runId,
       pid,
-      rootDir,
+      rootDir: storageRoot,
       workflowDir: dir,
       startedAt,
       message: message !== undefined ? truncateMessage(message) : undefined,
@@ -812,11 +813,11 @@ export async function startCmd(
   // `agentRunnerKind` isn't known here — this process never loads the
   // workflow module, only spawns the worker that does — so `workerCmd`
   // merges it in once it has (see there).
-  writeEntry(root, {
+  writeEntry(storageRoot, {
     schemaVersion: SCHEMA_VERSION,
     runId,
     pid,
-    rootDir,
+    rootDir: storageRoot,
     workflowDir: dir,
     startedAt,
     message: message !== undefined ? truncateMessage(message) : undefined,
@@ -880,18 +881,19 @@ export async function logoutCmd(args: string[] = [], deps: DaemonHookDeps = {}):
 // one durable record — so a registry-update failure is swallowed, not fatal.
 async function workerCmd(dir: string, runId: string, message?: string): Promise<void> {
   const rootDir = process.cwd();
+  const storageRoot = projectRoot(rootDir);
 
   // The process log tees from the worker's first output, so a crash before
   // or during the module load is on record for `startCmd`'s failed-start
   // report (D-6).
-  teeProcessLog(rootDir, runId);
+  teeProcessLog(storageRoot, runId);
   let loaded: WorkflowModule;
   try {
     loaded = await loadWorkflow(dir);
   } catch (err) {
     // Bun prints the uncaught error straight to the fd, past the tee —
     // hand it a tagged line so the log self-documents the failure.
-    logProcessLine(rootDir, runId, "stderr", String(err));
+    logProcessLine(storageRoot, runId, "stderr", String(err));
     throw err;
   }
   const { workflow, input, agentRunner, agentRunners, scriptRunner } = loaded;
@@ -900,15 +902,15 @@ async function workerCmd(dir: string, runId: string, message?: string): Promise<
   // module has actually loaded (D-6) — if `loadWorkflow` above throws, this
   // line never runs, and `startCmd` reports `failed-start` instead of a
   // fake `running`.
-  writePidFile(rootDir, runId);
+  writePidFile(storageRoot, runId);
 
   // `startCmd` wrote the entry before this worker loaded the workflow module,
   // so it couldn't know the runner's `kind` yet — merge it in now, best-effort
   // like every other registry update here (the journal stays authoritative).
   if (agentRunner?.kind !== undefined) {
     try {
-      const entry = readEntry(projectRoot(), runId);
-      if (entry) writeEntry(projectRoot(), { ...entry, agentRunnerKind: agentRunner.kind });
+      const entry = readEntry(storageRoot, runId);
+      if (entry) writeEntry(storageRoot, { ...entry, agentRunnerKind: agentRunner.kind });
     } catch {
       // best-effort, same as the final status update below
     }
@@ -930,6 +932,7 @@ async function workerCmd(dir: string, runId: string, message?: string): Promise<
     scriptRunner,
     baseDir: resolve(dir, "scripts"),
     rootDir,
+    storageRoot,
     runId,
     repositoryRemote: sourceState.repositoryRemote,
     source: { commit: sourceState.commit, dirty: sourceState.dirty },
@@ -942,8 +945,8 @@ async function workerCmd(dir: string, runId: string, message?: string): Promise<
         ? "failed"
         : "crashed";
   try {
-    const entry = readEntry(projectRoot(), runId);
-    if (entry) writeEntry(projectRoot(), { ...entry, status, finishedAt: Date.now() });
+    const entry = readEntry(storageRoot, runId);
+    if (entry) writeEntry(storageRoot, { ...entry, status, finishedAt: Date.now() });
   } catch {
     // best-effort: the journal already records the outcome; never fatal here
   }

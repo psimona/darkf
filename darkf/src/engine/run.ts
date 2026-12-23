@@ -119,7 +119,8 @@ const defaultScriptRunner: ScriptRunner = {
     const url = pathToFileURL(`${baseDir}/${def.file}`).href;
     const mod = await import(url);
     // Scripts get the DispatchInfo too — rootDir lets a script act on the
-    // target repo (spawn builds, read files) without hardcoding its location.
+    // target repo (spawn builds, read files) without hardcoding its location,
+    // and storageRoot locates `.darkf/` run files even from a linked worktree.
     const fn = mod.default as (
       handoff: NodeResult,
       info: DispatchInfo,
@@ -188,8 +189,10 @@ export interface RunOptions {
    * engine used to hand out — see docs/specs/_built/journal/design.md, "onEvent".
    */
   onEvent?: (record: KnownJournalRecord) => void;
-  /** Root for run artifacts. Default: cwd. Every run always journals to `<rootDir>/.darkf/run/<runId>/record/journal.jsonl` — not optional. */
+  /** Working directory for scripts and agent runners. Default: cwd. */
   rootDir?: string;
+  /** Root for `.darkf/` run storage. Default: `rootDir`. Every run always journals to `<storageRoot>/.darkf/run/<runId>/record/journal.jsonl` — not optional. */
+  storageRoot?: string;
   /** Run identifier. A UUID when omitted. Honored by callers that must key external state (e.g. `darkf-cli`'s registry entry) to the run's own journal directory. */
   runId?: string;
   /**
@@ -223,17 +226,18 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   const scriptRunner = opts.scriptRunner ?? defaultScriptRunner;
   const baseDir = opts.baseDir ?? process.cwd();
   const rootDir = opts.rootDir ?? process.cwd();
+  const storageRoot = opts.storageRoot ?? rootDir;
 
   // Every run path comes from the run paths module — the one source (D-19,
   // docs/specs/_built/journal/design.md, "Run paths (core)").
-  const runDir = runDirPath(rootDir, runId);
+  const runDir = runDirPath(storageRoot, runId);
   // The journal writer: the engine's one append point (D-14, NFR-1). The
   // Node recorder builds the dispatch loop's lifecycle records (REQ-3) and
   // hands each one to `emitRecord`, which queues it on the writer and fires
   // the live `onEvent` observer — the journal file and the stream carry the
   // same records. A workflow never sees either, so it cannot write a
   // journal line (REQ-1).
-  const writer = createJournalWriter(journalFilePath(rootDir, runId));
+  const writer = createJournalWriter(journalFilePath(storageRoot, runId));
   const emitRecord = (record: KnownJournalRecord): void => {
     writer.append(record);
     opts.onEvent?.(record);
@@ -243,7 +247,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   // where REQ-15 stores it and journals the `handoff` record with its
   // `FileRef` (design.md, "Ending a leaf visit (engine)", step 2). Its
   // records ride the same emit point, its markers the same reject point.
-  const handoffs = createHandoffWriter(rootDir, runId, {
+  const handoffs = createHandoffWriter(storageRoot, runId, {
     emit: emitRecord,
     reject: (reason, ref) => writer.reject(reason, ref),
   });
@@ -253,7 +257,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   // `file-missing` for a checked-in file that is gone by visit end
   // (REQ-17). Its records ride the same emit point, its markers the same
   // reject point as the handoff writer's.
-  const artifacts = createArtifactsWriter(rootDir, runId, {
+  const artifacts = createArtifactsWriter(storageRoot, runId, {
     emit: emitRecord,
     reject: (reason, ref) => writer.reject(reason, ref),
   });
@@ -262,13 +266,13 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   // runner reported in `NodeResult.usage` (REQ-16, design.md "Agent usage
   // (kit runners and engine)"). Its records ride the same emit point.
   const usageReader = createUsageReader({ emit: emitRecord });
-  const dispatchDirs = dispatchDirsFor(rootDir, runId);
+  const dispatchDirs = dispatchDirsFor(storageRoot, runId);
   // The run lays its own tree out at start (REQ-5): every folder of the run
   // directory exists from the first journal line on, and each writer owns
   // files, not folders. The pid and the process log wait for their writer.
   for (const dir of [
     runDir,
-    processDirPath(rootDir, runId),
+    processDirPath(storageRoot, runId),
     dispatchDirs.handoff,
     dispatchDirs.artifacts,
     dispatchDirs.workspace,
@@ -488,6 +492,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
           previousFailure: reason,
           step: visitStep,
           rootDir,
+          storageRoot,
           dirs: dispatchDirs,
         };
         const startedAt = Date.now();

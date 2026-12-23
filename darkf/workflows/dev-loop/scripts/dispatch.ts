@@ -4,6 +4,7 @@ import {
   type DispatchInfo,
   type NodeResult,
   parseTaskList,
+  runDirPath,
 } from "@psimona/darkf/src/core/index.ts";
 
 // The node that walks the plan — the item-loop shape, hand-rolled here
@@ -19,7 +20,7 @@ export default async function dispatch(
   _handoff: NodeResult,
   info: DispatchInfo,
 ): Promise<NodeResult> {
-  const path = join(info.rootDir, ".darkf", "run", info.runId, "tasks.json");
+  const path = join(runDirPath(info.storageRoot, info.runId), "tasks.json");
   const parsed = parseTaskList(JSON.parse(await readFile(path, "utf8")));
   if ("error" in parsed) {
     return { event: "blocked", output: { reason: `tasks.json is invalid: ${parsed.error}` } };

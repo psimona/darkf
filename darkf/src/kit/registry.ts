@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import {
   foldRun,
   journalFilePath,
@@ -54,10 +54,42 @@ export interface RegistryEntry {
   engineVersion?: string;
 }
 
+// The repository root for run storage. A linked worktree has a `.git` file
+// that points at `<main>/.git/worktrees/<name>`; its `commondir` file
+// resolves to the main repository's `.git` directory. Use that directory's
+// parent so runs stay next to the main `.git` and survive worktree deletion.
+function rootForGitEntry(dir: string, dotGit: string): string {
+  let isDir: boolean;
+  try {
+    isDir = statSync(dotGit).isDirectory();
+  } catch {
+    return dir;
+  }
+  if (isDir) return dir;
+  let text: string;
+  try {
+    text = readFileSync(dotGit, "utf8");
+  } catch {
+    return dir;
+  }
+  const match = /^gitdir:\s*(.+)$/m.exec(text);
+  if (!match) return dir;
+  const gitDir = resolve(dir, match[1]!.trim());
+  let common: string;
+  try {
+    common = readFileSync(join(gitDir, "commondir"), "utf8").trim();
+  } catch {
+    return dir;
+  }
+  if (common === "") return dir;
+  return dirname(resolve(gitDir, common));
+}
+
 export function projectRoot(cwd: string = process.cwd()): string {
   let dir = cwd;
   for (;;) {
-    if (existsSync(join(dir, ".git"))) return dir;
+    const dotGit = join(dir, ".git");
+    if (existsSync(dotGit)) return rootForGitEntry(dir, dotGit);
     const parent = dirname(dir);
     if (parent === dir) return cwd;
     dir = parent;
@@ -76,6 +108,7 @@ export function entryPath(root: string, runId: string): string {
 }
 
 export function journalPathFor(entry: RegistryEntry): string {
+  // `entry.rootDir` is the run's storage root (the main repository root).
   return journalFilePath(entry.rootDir, entry.runId);
 }
 

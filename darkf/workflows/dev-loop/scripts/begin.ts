@@ -17,8 +17,12 @@ function sh(cwd: string, ...args: string[]): [string, number] {
 // The engine records it verbatim in the journal's first line (the
 // workflow-start record), so this reads the slug back from disk instead of
 // a compile-time constant.
-function featureSlug(rootDir: string, runId: string): { slug?: string; reason?: string } {
-  const [out, rc] = sh(rootDir, "head", "-1", `.darkf/run/${runId}/record/journal.jsonl`);
+function featureSlug(
+  rootDir: string,
+  storageRoot: string,
+  runId: string,
+): { slug?: string; reason?: string } {
+  const [out, rc] = sh(storageRoot, "head", "-1", `.darkf/run/${runId}/record/journal.jsonl`);
   if (rc !== 0) {
     return {
       reason: `cannot read the run journal .darkf/run/${runId}/record/journal.jsonl: ${out.slice(-500)}`,
@@ -48,7 +52,7 @@ function featureSlug(rootDir: string, runId: string): { slug?: string; reason?: 
 }
 
 export default function begin(_handoff: unknown, info: DispatchInfo) {
-  const { slug, reason } = featureSlug(info.rootDir, info.runId);
+  const { slug, reason } = featureSlug(info.rootDir, info.storageRoot, info.runId);
   if (!slug) {
     return { event: "branch_failed", output: { reason } };
   }

@@ -797,6 +797,35 @@ test("the detached worker records the git source too", async () => {
   expect(journalWorkflowStart(root, runId).source).toEqual({ commit: head, dirty: false });
 });
 
+// --- linked worktree storage ---
+
+test("a run launched from a linked worktree stores its journal at the main repository root", async () => {
+  const main = makeRealGitRoot();
+  writeFileSync(join(main, ".gitignore"), ".darkf/\nnode_modules/\n");
+  writeFixture(main, "darkf/succeed", SUCCEED);
+  git(["add", "-A"], main);
+  git(["commit", "-q", "-m", "init"], main);
+
+  const wtParent = mkdtempSync(join(tmpdir(), "darkf-cli-worktree-"));
+  roots.push(wtParent);
+  const worktree = join(wtParent, "wt");
+  git(["worktree", "add", "-q", "-b", "feature/worktree-storage", worktree], main);
+  mkdirSync(join(worktree, "node_modules", "@psimona"), { recursive: true });
+  symlinkSync(join(repoRoot, "darkf"), join(worktree, "node_modules", "@psimona", "darkf"));
+
+  const res = await runCli(["run", "darkf/succeed"], worktree);
+  expect(res.code).toBe(0);
+  expect(res.stdout).toContain("status: succeeded");
+
+  const entries = listEntries(main);
+  expect(entries).toHaveLength(1);
+  const entry = entries[0]!;
+  expect(entry.rootDir).toBe(main);
+  expect(existsSync(journalPathFor(entry))).toBe(true);
+  expect(existsSync(join(worktree, ".darkf"))).toBe(false);
+  expect(res.stdout).toContain(join(main, ".darkf", "run", entry.runId));
+});
+
 // --- detached survival ---
 
 test("the detached worker keeps running (and the journal grows) after the launcher exits", async () => {

@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
@@ -884,6 +884,41 @@ test("threads step and rootDir into DispatchInfo, step constant across retries o
   expect(result.node.phase).toBe("succeeded");
   expect(infos.map((i) => i.step)).toEqual([1, 1, 2]);
   expect(infos.every((i) => i.rootDir === testRootDir)).toBe(true);
+  expect(infos.every((i) => i.storageRoot === testRootDir)).toBe(true);
+});
+
+test("storageRoot separates run storage from the worktree rootDir", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Solo",
+    states: { Solo: { type: "script", file: "solo.ts", on: { ok: EXIT } } },
+  };
+  const workDir = mkdtempSync(join(tmpdir(), "darkf-engine-work-"));
+  const storageDir = mkdtempSync(join(tmpdir(), "darkf-engine-store-"));
+  const infos: DispatchInfo[] = [];
+  const scriptRunner: ScriptRunner = {
+    run: async (_id, _def, _handoff, _baseDir, info) => {
+      infos.push(info);
+      return { event: "ok" };
+    },
+  };
+
+  const result = await engineRun({
+    workflow,
+    agentRunner: noopAgent,
+    scriptRunner,
+    rootDir: workDir,
+    storageRoot: storageDir,
+    runId: "split-root",
+  });
+
+  expect(result.node.phase).toBe("succeeded");
+  expect(infos[0]).toMatchObject({ rootDir: workDir, storageRoot: storageDir });
+  expect(
+    existsSync(join(storageDir, ".darkf", "run", "split-root", "record", "journal.jsonl")),
+  ).toBe(true);
+  expect(existsSync(join(workDir, ".darkf"))).toBe(false);
+  rmSync(workDir, { recursive: true, force: true });
+  rmSync(storageDir, { recursive: true, force: true });
 });
 
 test("the journal file carries the same records the engine fires through onEvent, in run order", async () => {
@@ -2722,7 +2757,7 @@ test("an agent visit's handoff record hashes the file the agent wrote", async ()
       // the run-paths path the engine hashes at visit end (REQ-15, D-22).
       // This is what the real runners write once the agent-runners task
       // moves them onto the run paths.
-      const file = handoffFilePath(info.rootDir, info.runId, info.step, id, info.attempt);
+      const file = handoffFilePath(info.storageRoot, info.runId, info.step, id, info.attempt);
       await writeFile(file, JSON.stringify({ event: "ok", output: "done" }), "utf8");
       return { event: "ok", output: "done" };
     },
@@ -2805,12 +2840,12 @@ async function checkInFile(
   name: string,
   content: string,
 ): Promise<FileRef> {
-  const dir = visitArtifactsDirPath(info.rootDir, info.runId, info.step, nodeId, info.attempt);
+  const dir = visitArtifactsDirPath(info.storageRoot, info.runId, info.step, nodeId, info.attempt);
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, name), content, "utf8");
   const bytes = Buffer.from(content, "utf8");
   const ref: FileRef = {
-    path: relative(runDirPath(info.rootDir, info.runId), join(dir, name)),
+    path: relative(runDirPath(info.storageRoot, info.runId), join(dir, name)),
     sha256: createHash("sha256").update(bytes).digest("hex"),
     bytes: bytes.byteLength,
     mediaType: "text/plain",

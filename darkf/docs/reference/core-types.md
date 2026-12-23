@@ -72,7 +72,8 @@ export interface DispatchInfo {
   agentSessionId?: string;
   previousFailure?: CrashReason;
   step: number;
-  rootDir: string;
+  rootDir: string; // working directory for agents and scripts (the invocation cwd)
+  storageRoot: string; // main repository root holding .darkf/, even from a linked worktree
   dirs: DispatchDirs; // the run's handoff, artifacts and workspace folders (D-19)
 }
 

@@ -11,7 +11,7 @@ darkf runs a TypeScript workflow graph. It dispatches AI agents (Claude Code or 
 
 ## The cwd rule
 
-`rootDir` is the run-artifact root and the agent working directory. It is the invocation cwd. Start every run from the repo the agents will edit. `darkf validate <ref>` fails when run inside the darkf checkout. It catches the wrong-directory mistake before you waste a run.
+`rootDir` is the agent working directory. It is the invocation cwd. Start every run from the repo the agents will edit. Run storage sits at the main repository root next to its `.git` directory even when the invocation cwd is a linked worktree, so the journal survives worktree deletion. `darkf validate <ref>` fails when run inside the darkf checkout. It catches the wrong-directory mistake before you waste a run.
 
 ## Quick reference
 
@@ -51,7 +51,7 @@ A wrong `--run <id>` also exits 4. Multiple cached `running` entries make `statu
 
 ## Run artifacts
 
-Everything lands under the target repo:
+Everything lands under the main repository root, next to its `.git` directory (also when you invoke darkf from a linked worktree):
 
 - `.darkf/run/<runId>/journal.jsonl` is the event log. The journal is authoritative. The registry is only a pointer.
 - `.darkf/run/<runId>/usage/` holds per-dispatch cost and token sidecars.

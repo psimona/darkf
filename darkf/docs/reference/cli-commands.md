@@ -9,7 +9,8 @@ filesystem path, or a bare name resolved against
 
 `darkf/` (no dot) is where your own workflow config lives — commit it.
 `.darkf/` (dot-prefixed) is a different directory entirely: darkf's own
-runtime/run-storage, gitignore it wholesale.
+runtime/run-storage, gitignore it wholesale. It sits at the main repository
+root next to `.git`, even when darkf runs from a linked worktree.
 
 `darkf run` is the only way to run a workflow. A word that is not a command,
 as in `darkf my-workflow`, prints an error that names `darkf run my-workflow`
@@ -132,8 +133,8 @@ like `status`, needs `--run <runId>` once that run is no longer cached as
 Environment checks, no target argument: the `claude`/`opencode` binaries
 are on `PATH`, the current working directory isn't inside the darkf
 checkout itself, and it's inside a git repo (every run's artifacts live
-under `.darkf/` in whatever directory you invoke from — this catches
-running from somewhere that isn't actually a project). Also reports the
+under `.darkf/` at the main repository root — this catches running from
+somewhere that isn't actually a project). Also reports the
 state of the bundled `darkf-*` skills for every known harness (claude,
 opencode, codex, gemini, cursor): `ok`, `missing`, or `differs` for a
 present harness, `harness not present` for an absent one. Writes

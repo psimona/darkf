@@ -1,6 +1,11 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { DispatchInfo, NodeResult, TaskList } from "@psimona/darkf/src/core/index.ts";
+import {
+  type DispatchInfo,
+  type NodeResult,
+  runDirPath,
+  type TaskList,
+} from "@psimona/darkf/src/core/index.ts";
 
 // The deterministic half of Review's approval: Review judges whether the
 // in-progress task's claim actually holds (it never touches files to do
@@ -13,7 +18,7 @@ export default async function markDone(
   _handoff: NodeResult,
   info: DispatchInfo,
 ): Promise<NodeResult> {
-  const path = join(info.rootDir, ".darkf", "run", info.runId, "tasks.json");
+  const path = join(runDirPath(info.storageRoot, info.runId), "tasks.json");
   const list = JSON.parse(await readFile(path, "utf8")) as TaskList;
   const current = list.tasks.find((t) => t.status === "in-progress");
   if (current) current.status = "done";

@@ -1,4 +1,8 @@
-import type { DispatchInfo, NodeResult } from "@psimona/darkf/src/core/index.ts";
+import {
+  type DispatchInfo,
+  journalFilePath,
+  type NodeResult,
+} from "@psimona/darkf/src/core/index.ts";
 
 // Ported from a sibling project's build-backend finish_branch (node 4): commit the
 // loop's work on the feature branch, squash-merge onto master as one commit
@@ -129,7 +133,7 @@ export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): 
         merged: true,
         note,
         runId: info.runId,
-        journal: `.darkf/run/${info.runId}/journal.jsonl`,
+        journal: journalFilePath(info.storageRoot, info.runId),
       },
     };
   }
@@ -163,7 +167,7 @@ export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): 
       merged: true,
       note,
       runId: info.runId,
-      journal: `.darkf/run/${info.runId}/journal.jsonl`,
+      journal: journalFilePath(info.storageRoot, info.runId),
     },
   };
 }

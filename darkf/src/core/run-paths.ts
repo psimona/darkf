@@ -17,7 +17,10 @@
 import { join } from "node:path";
 import type { DispatchDirs } from "./types.ts";
 
-/** `.darkf/` — darkf's own run-storage directory under a root dir (REQ-5). */
+/**
+ * `.darkf/` — darkf's own run-storage directory under a storage root
+ * (usually the main repository root, next to its `.git` directory; REQ-5).
+ */
 function darkfDir(rootDir: string): string {
   return join(rootDir, ".darkf");
 }

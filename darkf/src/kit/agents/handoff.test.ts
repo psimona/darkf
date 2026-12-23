@@ -82,6 +82,7 @@ function baseInfo(overrides: Partial<DispatchInfo> = {}): DispatchInfo {
     attempt: 1,
     step: 1,
     rootDir: "/root",
+    storageRoot: "/root",
     dirs: {
       handoff: "/root/.darkf/run/run-1/record/handoff",
       artifacts: "/root/.darkf/run/run-1/record/artifacts",

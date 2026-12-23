@@ -48,6 +48,7 @@ export interface DispatchInfo {
   previousFailure?: CrashReason;
   step: number;
   rootDir: string;
+  storageRoot: string;
   dirs: DispatchDirs;
 }
 
@@ -67,7 +68,8 @@ export interface DispatchDirs {
 | `agentSessionId` | No | Only present once a prior attempt's own `NodeResult` returned one. |
 | `previousFailure` | No | Only present on a retry — the [`CrashReason`](../failure-modes/) that rejected the attempt before this one. |
 | `step` | Yes | The engine's own step counter for this node's current visit, constant across every retry attempt of that visit. |
-| `rootDir` | Yes | The run's root directory — the base a runner resolves its own `.darkf/run/<runId>/...` paths against. |
+| `rootDir` | Yes | The working directory for scripts and agent runners — the invocation cwd, possibly a linked worktree. |
+| `storageRoot` | Yes | The main repository root that holds `.darkf/`. Use it for `.darkf/run/<runId>/...` paths. |
 | `dirs` | Yes | The three folders of the run directory this visit may write into, as absolute paths. |
 
 `dirs` is the run's own record folders, one source of truth for every
@@ -105,5 +107,6 @@ happened.
 
 The gap in between is deliberate. Anything durable for the whole run
 has no handoff-shaped answer, on purpose. That's what the file-on-disk
-escape hatch above is for — and why `DispatchInfo.rootDir` is handed to
-every node, not just the ones that look like they'll need it.
+escape hatch above is for — and why `DispatchInfo.rootDir` and
+`DispatchInfo.storageRoot` are handed to every node, not just the ones that
+look like they'll need them.
