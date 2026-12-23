@@ -1,25 +1,26 @@
 // Daemon version cache and detached daily registry refresh
-// (docs/specs/daemon-hook/design.md, "Version rule"). The command reads only
-// the cache and never waits on the network (REQ-2, NFR-1). A detached child
-// refreshes the cache at most once a day with the newest compatible 1.x
-// daemon version.
+// (docs/specs/daemon-cli-registry/spec.md, and the version rule of
+// docs/specs/daemon-hook/design.md). The command reads only the cache and
+// never waits on the network (REQ-2, NFR-1). A detached child refreshes the
+// cache at most once a day with the newest compatible 0.x or 1.x daemon
+// version from the backplane registry.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { VersionCache } from "./daemon-types.ts";
 import { writeJsonState } from "./state-file.ts";
 
 export const DAEMON_PACKAGE = "darkf-daemon";
-export const DAEMON_FALLBACK_RANGE = "1";
-export const REGISTRY_URL = `https://registry.npmjs.org/${DAEMON_PACKAGE}`;
+export const DAEMON_FALLBACK_RANGE = "0";
 export const REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const REFRESH_FETCH_TIMEOUT_MS = 2_000;
 
-// Trust boundary: the registry answer is untrusted input. Only an exact 1.x
-// semver version may reach a spawn argument (REQ-2).
-const DAEMON_VERSION_RE = /^1\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+// Trust boundary: the registry answer is untrusted input. Only an exact 0.x
+// or 1.x semver version may reach a spawn argument (REQ-3).
+const DAEMON_VERSION_RE = /^[01]\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
 export interface VersionDeps {
   cacheFile: string;
+  backplaneAddress?: string;
   now(): number;
   fetchImpl: typeof fetch;
   spawnImpl?: typeof Bun.spawn;
@@ -28,6 +29,7 @@ export interface VersionDeps {
 
 export interface RefreshDeps {
   cacheFile: string;
+  registryBase: string;
   now(): number;
   fetchImpl: typeof fetch;
   installed: string;
@@ -42,27 +44,42 @@ export function daemonVersionFile(env: Record<string, string | undefined> = proc
   return join(base, "darkf", "daemon-version.json");
 }
 
-function isExactOneX(version: string): boolean {
+/** Derive the registry base URL from the backplane address: trim whitespace
+ *  and trailing slashes, then append `/npm`. A blank address returns
+ *  undefined (REQ-2). */
+export function registryBaseUrl(address: string | undefined): string | undefined {
+  const trimmed = (address ?? "").trim().replace(/\/+$/, "");
+  if (trimmed === "") return undefined;
+  return `${trimmed}/npm`;
+}
+
+function isExactVersion(version: string): boolean {
   return DAEMON_VERSION_RE.test(version);
 }
 
-/** `"1"` is the stored range placeholder while the first refresh is pending,
+/** `"0"` is the stored range placeholder while the first refresh is pending,
  *  so `checkedAt` still limits the refresh to once a day. */
 function isCacheVersion(version: string): boolean {
-  return version === DAEMON_FALLBACK_RANGE || isExactOneX(version);
+  return version === DAEMON_FALLBACK_RANGE || isExactVersion(version);
 }
 
-/** Read the stored cache. A damaged shape or a version that is not 1.x reads
- *  as no cache (REQ-2). */
-export function readVersionCache(file: string): VersionCache | undefined {
+/** Read the stored cache for `registryBase`. A damaged shape, a missing or
+ *  different registry, a version that is not 0.x or 1.x, or the old `1`
+ *  placeholder reads as no cache (REQ-3, REQ-5). */
+export function readVersionCache(
+  file: string,
+  registryBase: string | undefined,
+): VersionCache | undefined {
+  if (registryBase === undefined) return undefined;
   try {
     const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
     if (typeof parsed !== "object" || parsed === null) return undefined;
     const rec = parsed as Record<string, unknown>;
-    const { version, checkedAt } = rec;
+    const { version, registry, checkedAt } = rec;
     if (typeof version !== "string" || !isCacheVersion(version)) return undefined;
+    if (typeof registry !== "string" || registry !== registryBase) return undefined;
     if (typeof checkedAt !== "number" || !Number.isFinite(checkedAt)) return undefined;
-    return { version, checkedAt };
+    return { version, registry, checkedAt };
   } catch {
     return undefined;
   }
@@ -71,36 +88,43 @@ export function readVersionCache(file: string): VersionCache | undefined {
 type ChildLike = { unref(): void };
 
 /**
- * Return the daemon package range for a spawn: the exact accepted 1.x version,
- * or `"1"` when the cache holds none (REQ-2). A stale cache is stamped with
- * the current check time and refreshed by a detached child; this function
- * never waits on the network (NFR-1).
+ * Return the daemon package range for a spawn: the exact accepted 0.x or 1.x
+ * version, or `"0"` when the cache holds none (REQ-3, REQ-4). A stale cache is
+ * stamped with the current check time and refreshed by a detached child; this
+ * function never waits on the network (NFR-1). With no backplane address it
+ * treats the cache as absent and starts no refresh (REQ-2).
  */
 export function resolveDaemonVersion(deps: VersionDeps): string {
-  const cache = readVersionCache(deps.cacheFile);
-  const accepted = cache !== undefined && isExactOneX(cache.version) ? cache.version : undefined;
+  const registryBase = registryBaseUrl(deps.backplaneAddress);
+  if (registryBase === undefined) return DAEMON_FALLBACK_RANGE;
+  const cache = readVersionCache(deps.cacheFile, registryBase);
+  const accepted = cache !== undefined && isExactVersion(cache.version) ? cache.version : undefined;
   const now = deps.now();
   if (cache !== undefined && now - cache.checkedAt < REFRESH_INTERVAL_MS) {
     return accepted ?? DAEMON_FALLBACK_RANGE;
   }
   writeJsonState(deps.cacheFile, {
     version: accepted ?? DAEMON_FALLBACK_RANGE,
+    registry: registryBase,
     checkedAt: now,
   } satisfies VersionCache);
-  spawnRefresh(deps);
+  spawnRefresh(deps, registryBase);
   return accepted ?? DAEMON_FALLBACK_RANGE;
 }
 
-function spawnRefresh(deps: VersionDeps): void {
+function spawnRefresh(deps: VersionDeps, registryBase: string): void {
   const spawnImpl = deps.spawnImpl ?? Bun.spawn;
   const script =
     `import { refreshVersionCache } from ${JSON.stringify(import.meta.url)};\n` +
-    `await refreshVersionCache({ cacheFile: process.argv[1], installed: process.argv[2], fetchImpl: fetch, now: Date.now });`;
+    `await refreshVersionCache({ cacheFile: process.argv[1], installed: process.argv[2], registryBase: process.argv[3], fetchImpl: fetch, now: Date.now });`;
   try {
-    const child = spawnImpl([process.execPath, "-e", script, deps.cacheFile, deps.installed], {
-      detached: true,
-      stdio: ["ignore", "ignore", "ignore"],
-    }) as unknown as ChildLike;
+    const child = spawnImpl(
+      [process.execPath, "-e", script, deps.cacheFile, deps.installed, registryBase],
+      {
+        detached: true,
+        stdio: ["ignore", "ignore", "ignore"],
+      },
+    ) as unknown as ChildLike;
     child.unref();
   } catch {
     // A failed refresh spawn leaves the earlier cache in place.
@@ -125,8 +149,9 @@ function acceptsDarkf(meta: unknown, installed: string): boolean {
   return Bun.semver.satisfies(installed, range);
 }
 
-/** Choose the newest exact 1.x version whose metadata accepts the running
- *  darkf version. A version with no darkf range accepts every darkf version. */
+/** Choose the newest exact 0.x or 1.x version whose metadata accepts the
+ *  running darkf version. A version with no darkf range accepts every darkf
+ *  version. */
 export function selectNewestDaemonVersion(
   packument: unknown,
   installed: string,
@@ -134,7 +159,7 @@ export function selectNewestDaemonVersion(
   if (!isRecord(packument) || !isRecord(packument.versions)) return undefined;
   let newest: string | undefined;
   for (const [version, meta] of Object.entries(packument.versions)) {
-    if (!isExactOneX(version)) continue;
+    if (!isExactVersion(version)) continue;
     if (!acceptsDarkf(meta, installed)) continue;
     if (newest === undefined || Bun.semver.order(version, newest) > 0) newest = version;
   }
@@ -142,13 +167,13 @@ export function selectNewestDaemonVersion(
 }
 
 /**
- * Ask the registry for the newest compatible 1.x daemon and write the answer
- * with its check time. When the registry does not answer, the cache keeps the
- * earlier version (REQ-2).
+ * Ask the registry for the newest compatible 0.x or 1.x daemon and write the
+ * answer with its registry and check time. When the registry does not answer,
+ * the cache keeps the earlier version (REQ-3, REQ-5).
  */
 export async function refreshVersionCache(deps: RefreshDeps): Promise<void> {
   try {
-    const res = await deps.fetchImpl(REGISTRY_URL, {
+    const res = await deps.fetchImpl(`${deps.registryBase}/${DAEMON_PACKAGE}`, {
       signal: AbortSignal.timeout(REFRESH_FETCH_TIMEOUT_MS),
     });
     if (res.status !== 200) return;
@@ -157,6 +182,7 @@ export async function refreshVersionCache(deps: RefreshDeps): Promise<void> {
     if (newest === undefined) return;
     writeJsonState(deps.cacheFile, {
       version: newest,
+      registry: deps.registryBase,
       checkedAt: deps.now(),
     } satisfies VersionCache);
   } catch {
