@@ -192,7 +192,13 @@ describe("foldRun", () => {
       {
         type: RecordType.AgentUsage,
         tick: tick(1_000, ["a"]),
-        body: { inputTokens: 100, outputTokens: 10, reasoningTokens: 30, cachedInputTokens: 40, costUsd: 0.01 },
+        body: {
+          inputTokens: 100,
+          outputTokens: 10,
+          reasoningTokens: 30,
+          cachedInputTokens: 40,
+          costUsd: 0.01,
+        },
       },
       {
         type: RecordType.AgentUsage,

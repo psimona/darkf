@@ -2992,7 +2992,13 @@ test("three agent attempts leave three agent-usage records, and a fold sums the 
     },
   };
   const reported: AgentUsageBody[] = [
-    { inputTokens: 120, outputTokens: 45, reasoningTokens: 30, cachedInputTokens: 80, costUsd: 0.5 },
+    {
+      inputTokens: 120,
+      outputTokens: 45,
+      reasoningTokens: 30,
+      cachedInputTokens: 80,
+      costUsd: 0.5,
+    },
     { inputTokens: 10, outputTokens: 5 },
     { inputTokens: 1, outputTokens: 2, reasoningTokens: 1, cachedInputTokens: 1, costUsd: 0.25 },
   ];
@@ -3056,7 +3062,12 @@ test("usage from inline nudges in one accepted attempt sums into one record", as
         ? {
             event: "wrong",
             agentSessionId: "sess-nudge",
-            usage: { inputTokens: 100, outputTokens: 10, reasoningTokens: 30, cachedInputTokens: 40 },
+            usage: {
+              inputTokens: 100,
+              outputTokens: 10,
+              reasoningTokens: 30,
+              cachedInputTokens: 40,
+            },
           }
         : {
             event: "ok",
