@@ -80,6 +80,30 @@ describe("readLoginState", () => {
     expect(readLoginState(envFor(stateHome))).toEqual({ kind: "none" });
   });
 
+  test("the stored login address is normalized (REQ-3)", () => {
+    const stateHome = scratch();
+    writeLoginFile(stateHome, { version: 1, address: "  https://stored.example.test///  " });
+
+    expect(readLoginState(envFor(stateHome))).toEqual({
+      kind: "active",
+      address: "https://stored.example.test",
+    });
+  });
+
+  test("a stored login with an invalid address reads none (REQ-4)", () => {
+    for (const address of [
+      "http://remote.example.test",
+      "https://user:pass@example.test",
+      "https://example.test?x=1",
+      "https://example.test#frag",
+      "not-a-url",
+    ]) {
+      const stateHome = scratch();
+      writeLoginFile(stateHome, { version: 1, address });
+      expect(readLoginState(envFor(stateHome))).toEqual({ kind: "none" });
+    }
+  });
+
   test("a damaged stored login file reads none", () => {
     const stateHome = scratch();
     writeLoginFile(stateHome, "{not json");
@@ -120,6 +144,33 @@ describe("readLoginState", () => {
     writeLoginFile(stateHome, "null");
 
     expect(readLoginState(envFor(stateHome))).toEqual({ kind: "none" });
+  });
+
+  test("an environment address with a token is normalized, and loopback HTTP is allowed (REQ-3)", () => {
+    const stateHome = scratch();
+
+    expect(
+      readLoginState(
+        envFor(stateHome, {
+          [LOGIN_ADDRESS_ENV]: " http://localhost:4280/ ",
+          [LOGIN_TOKEN_ENV]: "secret-token",
+        }),
+      ),
+    ).toEqual({ kind: "active", address: "http://localhost:4280" });
+  });
+
+  test("an invalid environment address is ignored and falls back to a stored login (REQ-4)", () => {
+    const stateHome = scratch();
+    writeLoginFile(stateHome, { version: 1, address: "https://stored.test" });
+
+    expect(
+      readLoginState(
+        envFor(stateHome, {
+          [LOGIN_ADDRESS_ENV]: "http://remote.example.test",
+          [LOGIN_TOKEN_ENV]: "secret-token",
+        }),
+      ),
+    ).toEqual({ kind: "active", address: "https://stored.test" });
   });
 
   test("an environment address and token read active at the address (D-6)", () => {

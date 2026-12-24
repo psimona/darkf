@@ -4,7 +4,7 @@
 - Engine/workflow: darkf dev-loop, agents on an OpenCode model via the opencode runner
 - Runs: `ea559989-e8bb-4fe7-8634-408520d1ec18` (the build), preceded by `6f1a11c6` and `6a95875f` (both aborted in `Begin` within seconds), plus the spec runs that produced prd and design
 - Final outcome: succeeded. All 10 plan tasks implemented, Review approved, Document done. Finish could not reach master (checked out in the foreign worktree `/path/to/darkf`); MergeRepair diagnosed it and correctly refused. The human landed the verified fast-forward (`b4aa109` → `1c8b0f7`) after patching dev-loop to do it itself next time.
-- Scopes: The daemon hook shipped — `daemon-start.ts` (detached spawn helper), `daemon-version.ts` (daily version cache), `login-source.ts`, `status-client.ts` (2-second budget), `reporting-block.ts`, `daemon-types.ts`, the offline mock daemon (`darkf/src/test/mock-daemon.ts`, 314 lines), ~2,600 lines of tests across six new files, and the committed spec under `docs/specs/daemon-hook/`.
+- Scopes: The daemon hook shipped — `daemon-start.ts` (detached spawn helper), `daemon-version.ts` (daily version cache), `login-source.ts`, `status-client.ts` (2-second budget), `reporting-block.ts`, `daemon-types.ts`, the offline mock daemon (`darkf/src/test/mock-daemon.ts`, 314 lines), ~2,600 lines of tests across six new files, and the committed spec under `docs/specs/_built/daemon-hook/`.
 
 ## What worked
 
@@ -17,7 +17,7 @@
 ## Failures and root causes
 
 1. Run `6f1a11c6` died in `Begin`: `TS2688: Cannot find type definition file for 'bun-types'`. Root cause: the linked worktree had no `node_modules` — nobody had run `bun install` in it. The gate refused cleanly; no branch was cut.
-2. Run `6a95875f` died in `Begin`: biome rejected the formatting of `docs/specs/daemon-hook/research/concepts.json`, committed unformatted by the spec workflow's handoff lane. Root cause: the handoff commit ran no formatter. `bun.lock` was also dirty from the post-run-1 `bun install`.
+2. Run `6a95875f` died in `Begin`: biome rejected the formatting of `docs/specs/_built/daemon-hook/research/concepts.json`, committed unformatted by the spec workflow's handoff lane. Root cause: the handoff commit ran no formatter. `bun.lock` was also dirty from the post-run-1 `bun install`.
 3. The design lane crashed before any of this: the claude runner exited 1 with an empty error message on two attempts (`128e9322`). Root cause unknown — the engine captured no stderr. Workaround: `SPEC_WORKFLOW_RUNNER=opencode` with an OpenCode model pin.
 4. Landing failed: `git checkout master` was refused because master is checked out in the main worktree. Root cause: dev-loop assumes its run worktree holds master, which is false for every linked worktree. Fixed in-workflow (see actionables).
 5. The Feedback node never ran: Landing ended `unrepaired`, so the workflow wrote no retrospective. This file is the hand-written replacement.

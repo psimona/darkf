@@ -40,8 +40,9 @@ budget runs out.
 ### Reporting
 
 With a saved login, `darkf run`, `darkf start`, `darkf login`, and
-`darkf status` start the reporting daemon in the background. Save or
-remove a login with `darkf login` and `darkf logout`.
+`darkf status` start the reporting daemon in the background. Save a login
+with `darkf login <address>`, where `<address>` is a trusted HTTPS URL
+(HTTP is allowed only for localhost), and remove it with `darkf logout`.
 
 `status` appends a reporting block after the local digest:
 

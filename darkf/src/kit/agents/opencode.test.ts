@@ -312,6 +312,27 @@ describe("opencodeRunner usage-limit classification + resume", () => {
     ].join("\n");
   }
 
+  test("opencode run receives no backplane token", async () => {
+    const tokenFile = (rootDir: string) => join(rootDir, "token.txt");
+    const { rootDir } = install((rootDir, argvFile) =>
+      [
+        `if [ -n "$DARKF_BACKPLANE_TOKEN" ]; then printf '%s' "$DARKF_BACKPLANE_TOKEN" > "${tokenFile(rootDir)}"; else printf 'hidden' > "${tokenFile(rootDir)}"; fi`,
+        successScript(rootDir, argvFile, "sess-env"),
+      ].join("\n"),
+    );
+    const saved = process.env.DARKF_BACKPLANE_TOKEN;
+    process.env.DARKF_BACKPLANE_TOKEN = "opencode-secret-token";
+    try {
+      const result = await opencodeRunner.run("N", def, {}, info(rootDir));
+      expect(result.event).toBe("ok");
+      expect(readFileSync(tokenFile(rootDir), "utf8")).toBe("hidden");
+    } finally {
+      if (saved === undefined) delete process.env.DARKF_BACKPLANE_TOKEN;
+      else process.env.DARKF_BACKPLANE_TOKEN = saved;
+      rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
   test("a non-zero exit with the captured limit message classifies usage-limit, with the evidence-gated session id", async () => {
     const { rootDir } = install((_rootDir, _argvFile) =>
       [

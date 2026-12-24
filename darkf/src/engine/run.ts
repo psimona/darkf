@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { withoutBackplaneTokenInProcess } from "../core/backplane-env.ts";
 import {
   type AgentProgress,
   type AgentRunner,
@@ -117,15 +118,18 @@ function sleep(ms: number): Promise<void> {
 const defaultScriptRunner: ScriptRunner = {
   async run(_id, def, handoff, baseDir, info) {
     const url = pathToFileURL(`${baseDir}/${def.file}`).href;
-    const mod = await import(url);
     // Scripts get the DispatchInfo too — rootDir lets a script act on the
     // target repo (spawn builds, read files) without hardcoding its location,
     // and storageRoot locates `.darkf/` run files even from a linked worktree.
-    const fn = mod.default as (
-      handoff: NodeResult,
-      info: DispatchInfo,
-    ) => NodeResult | Promise<NodeResult>;
-    return await fn(handoff, info);
+    // The backplane token is not in the script's environment.
+    return await withoutBackplaneTokenInProcess(async (): Promise<NodeResult> => {
+      const mod = await import(url);
+      const fn = mod.default as (
+        handoff: NodeResult,
+        info: DispatchInfo,
+      ) => NodeResult | Promise<NodeResult>;
+      return await fn(handoff, info);
+    });
   },
 };
 

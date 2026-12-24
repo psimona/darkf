@@ -1,5 +1,5 @@
-// Offline CLI tests for the daemon hook (docs/specs/daemon-hook/). Every test
-// drives the exported command hooks with an injected spawn, clock, and fetch,
+// Offline CLI tests for the daemon hook (docs/specs/_built/daemon-hook/). Every
+// test drives the exported command hooks with an injected spawn and clock,
 // and the running mock daemon process speaks the `tracking` status protocol.
 // No test reaches the network or loads the private `darkf-daemon` package
 // (REQ-5).
@@ -9,12 +9,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { listEntries, SCHEMA_VERSION, writeEntry } from "../kit/registry.ts";
-import { readVersionCache } from "./daemon-version.ts";
 import { type DaemonHookDeps, loginCmd, logoutCmd, startCmd, statusCmd } from "./index.ts";
 import { LOGIN_ADDRESS_ENV, LOGIN_TOKEN_ENV } from "./login-source.ts";
 
 const NOW = Date.now();
-const INSTALLED = "0.12.0";
 const EXAMPLE_REGISTRY = "https://example.test/npm";
 const STORED_REGISTRY = "https://stored.example.test/npm";
 const LOGIN_REGISTRY = "https://login.example.test/npm";
@@ -53,21 +51,8 @@ function stateEnv(
   return { HOME: stateHome, XDG_STATE_HOME: stateHome, ...extra };
 }
 
-function cachePath(stateHome: string): string {
-  return join(stateHome, "darkf", "daemon-version.json");
-}
-
 function socketPath(stateHome: string): string {
   return join(stateHome, "darkf", "daemon.sock");
-}
-
-function seedVersion(
-  stateHome: string,
-  version: string,
-  checkedAt: number,
-  registry = EXAMPLE_REGISTRY,
-): void {
-  writeFileSync(cachePath(stateHome), JSON.stringify({ version, registry, checkedAt }));
 }
 
 function seedLogin(stateHome: string, address: string, extra: Record<string, unknown> = {}): void {
@@ -99,11 +84,7 @@ function hookDeps(
     env,
     cwd,
     now: () => NOW,
-    fetchImpl: (async () => {
-      throw new Error("the daemon hook tests must stay offline");
-    }) as unknown as typeof fetch,
     spawnImpl,
-    installed: INSTALLED,
     ...overrides,
   };
 }
@@ -230,11 +211,10 @@ function killPid(pid: number): void {
 }
 
 describe("daemon hook from darkf status (REQ-1, REQ-2, REQ-4)", () => {
-  test("starts the cached 1.x daemon, queries the mock, and prints the reporting block (REQ-1, REQ-2, REQ-4, REQ-5)", async () => {
+  test("starts the latest daemon, queries the mock, and prints the reporting block (REQ-1, REQ-2, REQ-4, REQ-5)", async () => {
     const { root, stateHome } = project();
     const token = "secret-login-token";
     seedLogin(stateHome, "https://example.test", { token });
-    seedVersion(stateHome, "1.4.0", NOW - 1_000);
     seedFinishedRun(root, "r1", NOW);
     seedFinishedRun(root, "r2", NOW + 1);
     const mock = startMock(stateHome, {
@@ -260,7 +240,6 @@ describe("daemon hook from darkf status (REQ-1, REQ-2, REQ-4)", () => {
     expect(output).toContain("r1: reporting: complete");
     expect(output).toContain("r2: reporting: waiting (3 of 5 entries)");
     expect(output).not.toContain(token);
-    expect(output).not.toContain("@latest");
 
     expect(stub.calls.length).toBe(1);
     expect(stub.calls[0]!.argv).toEqual([
@@ -268,7 +247,7 @@ describe("daemon hook from darkf status (REQ-1, REQ-2, REQ-4)", () => {
       "x",
       "--registry",
       EXAMPLE_REGISTRY,
-      "darkf-daemon@1.4.0",
+      "darkf-daemon@latest",
       "--root",
       root,
     ]);
@@ -293,7 +272,6 @@ describe("daemon hook from darkf status (REQ-1, REQ-2, REQ-4)", () => {
   test("keeps the local output and exit code when a run is unknown (REQ-4)", async () => {
     const { root, stateHome } = project();
     seedLogin(stateHome, "https://example.test");
-    seedCacheAt(stateHome);
     const stub = spawnStub();
     const log = captureConsole("log");
     const error = captureConsole("error");
@@ -317,12 +295,8 @@ describe("daemon hook from darkf status (REQ-1, REQ-2, REQ-4)", () => {
   });
 });
 
-function seedCacheAt(stateHome: string, registry = EXAMPLE_REGISTRY): void {
-  seedVersion(stateHome, "1.4.0", NOW - 1_000, registry);
-}
-
-describe("version cache in the command hook (REQ-2)", () => {
-  test("with no cache, spawns the range 0 with the registry, stamps the cache, and schedules a detached refresh (REQ-2, REQ-4)", async () => {
+describe("environment login in the command hook (REQ-2)", () => {
+  test("spawns the latest daemon with the environment registry and writes no version cache", async () => {
     const { root, stateHome } = project();
     const token = "env-secret-token";
     const env = stateEnv(stateHome, {
@@ -350,38 +324,23 @@ describe("version cache in the command hook (REQ-2)", () => {
     expect(output).toContain("r1: reporting: complete");
     expect(output).not.toContain(token);
 
-    expect(stub.calls.length).toBe(2);
-    const refresh = stub.calls[0]!;
-    expect(refresh.argv[0]).toBe(process.execPath);
-    expect(refresh.argv[1]).toBe("-e");
-    expect(refresh.argv[4]).toBe(INSTALLED);
-    expect(refresh.argv[5]).toBe(ENV_REGISTRY);
-    expect(refresh.opts).toEqual({
-      detached: true,
-      stdio: ["ignore", "ignore", "ignore"],
-    });
-    const daemon = stub.calls[1]!;
-    expect(daemon.argv).toEqual([
+    expect(stub.calls.length).toBe(1);
+    expect(stub.calls[0]!.argv).toEqual([
       "bun",
       "x",
       "--registry",
       ENV_REGISTRY,
-      "darkf-daemon@0",
+      "darkf-daemon@latest",
       "--root",
       root,
     ]);
-    expect(daemon.opts).toEqual({
+    expect(stub.calls[0]!.opts).toEqual({
       detached: true,
       stdio: ["ignore", "ignore", "ignore"],
     });
-    expect(stub.calls.map((call) => call.argv.join(" ")).join("\n")).not.toContain("@latest");
     expect(stub.calls.map((call) => JSON.stringify(call)).join("\n")).not.toContain(token);
-    expect(stub.unrefs()).toBe(2);
-    expect(readVersionCache(cachePath(stateHome), ENV_REGISTRY)).toEqual({
-      version: "0",
-      registry: ENV_REGISTRY,
-      checkedAt: NOW,
-    });
+    expect(stub.unrefs()).toBe(1);
+    expect(existsSync(join(stateHome, "darkf", "daemon-version.json"))).toBe(false);
   });
 });
 
@@ -410,7 +369,6 @@ describe("no login behavior (REQ-4, D-5)", () => {
     expect(stub.calls).toEqual([]);
     expect(stub.unrefs()).toBe(0);
     expect(recordedRequests(mock.recordPath)).toEqual([]);
-    expect(existsSync(cachePath(stateHome))).toBe(false);
   });
 });
 
@@ -418,7 +376,6 @@ describe("status timeout and failure block (REQ-3, NFR-1)", () => {
   test("a slow mock daemon ends the status block at the 2 second limit with starting (REQ-3, NFR-1)", async () => {
     const { root, stateHome } = project();
     seedLogin(stateHome, "https://example.test");
-    seedCacheAt(stateHome);
     const mock = startMock(stateHome, { mode: "delay", delayMs: 3_000 });
     await waitFor(() => existsSync(mock.socketPath), "mock daemon socket");
     const stub = spawnStub();
@@ -448,7 +405,6 @@ describe("status timeout and failure block (REQ-3, NFR-1)", () => {
   test("a missing socket prints starting without waiting for a daemon (REQ-3)", async () => {
     const { root, stateHome } = project();
     seedLogin(stateHome, "https://example.test");
-    seedCacheAt(stateHome);
     const stub = spawnStub();
     const log = captureConsole("log");
 
@@ -472,7 +428,6 @@ describe("status timeout and failure block (REQ-3, NFR-1)", () => {
   test("a spawn failure prints the failed block and sends no status query (REQ-1, REQ-4)", async () => {
     const { root, stateHome } = project();
     seedLogin(stateHome, "https://example.test");
-    seedCacheAt(stateHome);
     const mock = startMock(stateHome);
     await waitFor(() => existsSync(mock.socketPath), "mock daemon socket");
     const spawnImpl = (() => {
@@ -500,7 +455,6 @@ describe("status timeout and failure block (REQ-3, NFR-1)", () => {
 describe("darkf login and logout forwarding (REQ-1)", () => {
   test("a successful login starts the daemon after forwarding to the daemon binary (REQ-1, REQ-2)", async () => {
     const { root, stateHome } = project();
-    seedVersion(stateHome, "1.4.0", NOW - 1_000, LOGIN_REGISTRY);
     const stub = spawnStub((argv) => {
       if (argv.includes("login")) {
         seedLogin(stateHome, "https://login.example.test");
@@ -520,7 +474,7 @@ describe("darkf login and logout forwarding (REQ-1)", () => {
       "x",
       "--registry",
       LOGIN_REGISTRY,
-      "darkf-daemon@1.4.0",
+      "darkf-daemon@latest",
       "login",
       "https://login.example.test",
     ]);
@@ -530,7 +484,7 @@ describe("darkf login and logout forwarding (REQ-1)", () => {
       "x",
       "--registry",
       LOGIN_REGISTRY,
-      "darkf-daemon@1.4.0",
+      "darkf-daemon@latest",
       "--root",
       root,
     ]);
@@ -541,9 +495,53 @@ describe("darkf login and logout forwarding (REQ-1)", () => {
     expect(stub.unrefs()).toBe(1);
   });
 
+  test("an invalid login address prints a clear error, exits 2, and spawns nothing (REQ-3, REQ-4)", async () => {
+    const { root, stateHome } = project();
+    const stub = spawnStub();
+    const error = captureConsole("error");
+
+    let code = -1;
+    try {
+      code = await loginCmd(
+        ["http://remote.example.test"],
+        hookDeps(stateEnv(stateHome), root, stub.spawnImpl),
+      );
+    } finally {
+      error.restore();
+    }
+
+    expect(code).toBe(2);
+    expect(error.lines.join("\n")).toContain("darkf login: invalid backplane address");
+    expect(error.lines.join("\n")).toContain("https URL");
+    expect(stub.calls).toEqual([]);
+  });
+
+  test("a successful login normalizes the address before forwarding (REQ-3)", async () => {
+    const { root, stateHome } = project();
+    const stub = spawnStub((argv) => {
+      if (argv.includes("login")) seedLogin(stateHome, "https://login.example.test");
+      return { exited: Promise.resolve(0) };
+    });
+
+    const code = await loginCmd(
+      ["  https://login.example.test///  "],
+      hookDeps(stateEnv(stateHome), root, stub.spawnImpl),
+    );
+
+    expect(code).toBe(0);
+    expect(stub.calls[0]!.argv).toEqual([
+      "bun",
+      "x",
+      "--registry",
+      LOGIN_REGISTRY,
+      "darkf-daemon@latest",
+      "login",
+      "https://login.example.test",
+    ]);
+  });
+
   test("a failed login returns the daemon exit code and starts no daemon (REQ-1)", async () => {
     const { root, stateHome } = project();
-    seedCacheAt(stateHome, STORED_REGISTRY);
     seedLogin(stateHome, "https://stored.example.test");
     const stub = spawnStub(() => ({ exited: Promise.resolve(5) }));
 
@@ -556,7 +554,7 @@ describe("darkf login and logout forwarding (REQ-1)", () => {
       "x",
       "--registry",
       STORED_REGISTRY,
-      "darkf-daemon@1.4.0",
+      "darkf-daemon@latest",
       "login",
     ]);
     expect(stub.unrefs()).toBe(0);
@@ -564,7 +562,6 @@ describe("darkf login and logout forwarding (REQ-1)", () => {
 
   test("a login spawn error prints the daemon error and returns 1 (REQ-1)", async () => {
     const { root, stateHome } = project();
-    seedCacheAt(stateHome);
     seedLogin(stateHome, "https://example.test");
     const spawnImpl = ((argv: unknown) => {
       if ((argv as string[]).includes("login")) throw new Error("daemon binary missing");
@@ -585,7 +582,6 @@ describe("darkf login and logout forwarding (REQ-1)", () => {
 
   test("logout forwards to the daemon, returns its exit code, and starts no daemon (REQ-1)", async () => {
     const { root, stateHome } = project();
-    seedCacheAt(stateHome, STORED_REGISTRY);
     seedLogin(stateHome, "https://stored.example.test");
     const stub = spawnStub(() => ({ exited: Promise.resolve(9) }));
 
@@ -598,7 +594,7 @@ describe("darkf login and logout forwarding (REQ-1)", () => {
       "x",
       "--registry",
       STORED_REGISTRY,
-      "darkf-daemon@1.4.0",
+      "darkf-daemon@latest",
       "logout",
     ]);
     expect(stub.calls[0]!.opts).toEqual({ stdio: ["inherit", "inherit", "inherit"] });
@@ -607,7 +603,6 @@ describe("darkf login and logout forwarding (REQ-1)", () => {
 
   test("logout with an environment login forwards with the environment registry (REQ-2)", async () => {
     const { root, stateHome } = project();
-    seedVersion(stateHome, "1.4.0", NOW - 1_000, ENV_REGISTRY);
     const env = stateEnv(stateHome, {
       [LOGIN_ADDRESS_ENV]: "https://env.example.test",
       [LOGIN_TOKEN_ENV]: "env-secret-token",
@@ -623,7 +618,7 @@ describe("darkf login and logout forwarding (REQ-1)", () => {
       "x",
       "--registry",
       ENV_REGISTRY,
-      "darkf-daemon@1.4.0",
+      "darkf-daemon@latest",
       "logout",
     ]);
     expect(stub.unrefs()).toBe(0);
@@ -646,7 +641,6 @@ describe("darkf login and logout forwarding (REQ-1)", () => {
     expect(loginCode).toBe(1);
     expect(logoutCode).toBe(0);
     expect(stub.calls).toEqual([]);
-    expect(existsSync(cachePath(stateHome))).toBe(false);
     expect(log.lines).toContain("login: none");
     expect(log.lines).toContain("logout: no login stored");
     expect(log.lines).toContain("daemon: not running");
@@ -658,7 +652,6 @@ describe("darkf run and start daemon hooks (REQ-1, REQ-2)", () => {
   test("runCmd starts the daemon with the project root and keeps its output (REQ-1, REQ-2)", async () => {
     const { root, stateHome } = project();
     seedLogin(stateHome, "https://example.test");
-    seedCacheAt(stateHome);
     const workflowDir = writeSimpleWorkflow(root);
     const recordPath = join(stateHome, "spawn-calls.jsonl");
     const script = `
@@ -668,12 +661,10 @@ await runCmd(process.env.HOOK_WORKFLOW_DIR, undefined, {
   env: JSON.parse(process.env.HOOK_ENV),
   cwd: process.env.HOOK_ROOT,
   now: () => ${NOW},
-  fetchImpl: async () => { throw new Error("offline"); },
   spawnImpl: (argv, opts) => {
     appendFileSync(process.env.HOOK_RECORD, JSON.stringify({ argv: [...argv], opts }) + "\\n");
     return { unref() {}, exited: Promise.resolve(0) };
   },
-  installed: ${JSON.stringify(INSTALLED)},
 });
 `;
     const proc = Bun.spawn([process.execPath, "-e", script], {
@@ -707,7 +698,7 @@ await runCmd(process.env.HOOK_WORKFLOW_DIR, undefined, {
       "x",
       "--registry",
       EXAMPLE_REGISTRY,
-      "darkf-daemon@1.4.0",
+      "darkf-daemon@latest",
       "--root",
       root,
     ]);
@@ -720,7 +711,6 @@ await runCmd(process.env.HOOK_WORKFLOW_DIR, undefined, {
   test("startCmd starts the daemon after the registry entry and keeps its JSON output and exit code (REQ-1, REQ-2)", async () => {
     const { root, stateHome } = project();
     seedLogin(stateHome, "https://example.test");
-    seedCacheAt(stateHome);
     const workflowDir = writeSimpleWorkflow(root);
     const stub = spawnStub();
     const log = captureConsole("log");
@@ -755,7 +745,7 @@ await runCmd(process.env.HOOK_WORKFLOW_DIR, undefined, {
       "x",
       "--registry",
       EXAMPLE_REGISTRY,
-      "darkf-daemon@1.4.0",
+      "darkf-daemon@latest",
       "--root",
       root,
     ]);

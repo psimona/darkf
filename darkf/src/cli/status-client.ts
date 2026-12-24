@@ -1,4 +1,4 @@
-// Status socket client (docs/specs/daemon-hook/design.md, "Status rule" and
+// Status socket client (docs/specs/_built/daemon-hook/design.md, "Status rule" and
 // "Status client"). It sends one `status` request line on the daemon socket
 // and waits at most 2000 ms for the reply (REQ-3, NFR-1). The reply is
 // untrusted input: every field is checked, and a reply the client cannot read,
