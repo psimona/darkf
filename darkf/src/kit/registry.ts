@@ -20,7 +20,13 @@ export interface RegistryEntry {
   schemaVersion: number;
   runId: string;
   pid: number;
+  /** Working directory the run was launched from — the invocation cwd,
+   *  possibly a linked worktree. This is where scripts and agents act. */
   rootDir: string;
+  /** Main repository root that holds `.darkf/`. Set when the run launched
+   *  from a linked worktree whose storage lives beside the main `.git`.
+   *  Older entries omit it and fall back to `rootDir`. */
+  storageRoot?: string;
   startedAt: number;
   message?: string;
   status: RegistryStatus;
@@ -85,15 +91,23 @@ function rootForGitEntry(dir: string, dotGit: string): string {
   return dirname(resolve(gitDir, common));
 }
 
+/** Nearest ancestor with a `.git` entry — the workspace root. Linked
+ *  worktrees stay separate from the main checkout. */
 export function projectRoot(cwd: string = process.cwd()): string {
   let dir = cwd;
   for (;;) {
-    const dotGit = join(dir, ".git");
-    if (existsSync(dotGit)) return rootForGitEntry(dir, dotGit);
+    if (existsSync(join(dir, ".git"))) return dir;
     const parent = dirname(dir);
     if (parent === dir) return cwd;
     dir = parent;
   }
+}
+
+/** Root that holds `.darkf/` — the main repository root even when `cwd` is
+ *  a linked worktree. */
+export function storageRoot(cwd: string = process.cwd()): string {
+  const root = projectRoot(cwd);
+  return rootForGitEntry(root, join(root, ".git"));
 }
 
 // Every run path below reads the core run paths module — the one source of
@@ -107,9 +121,14 @@ export function entryPath(root: string, runId: string): string {
   return registryEntryPath(root, runId);
 }
 
+/** The root holding a run's `.darkf/` storage: `storageRoot` when recorded,
+ *  else `rootDir` for older entries. */
+export function storageRootOf(entry: RegistryEntry): string {
+  return entry.storageRoot ?? entry.rootDir;
+}
+
 export function journalPathFor(entry: RegistryEntry): string {
-  // `entry.rootDir` is the run's storage root (the main repository root).
-  return journalFilePath(entry.rootDir, entry.runId);
+  return journalFilePath(storageRootOf(entry), entry.runId);
 }
 
 // Takes `(rootDir, runId)` directly, not a `RegistryEntry` — callers need it
@@ -171,7 +190,12 @@ function parseEntry(raw: string): RegistryEntry | null {
     );
     return null;
   }
-  if (typeof e.runId !== "string" || typeof e.pid !== "number" || typeof e.rootDir !== "string") {
+  if (
+    typeof e.runId !== "string" ||
+    typeof e.pid !== "number" ||
+    typeof e.rootDir !== "string" ||
+    (e.storageRoot !== undefined && typeof e.storageRoot !== "string")
+  ) {
     return null;
   }
   return e as unknown as RegistryEntry;
@@ -283,7 +307,7 @@ function reconcileDeadEntry(root: string, entry: RegistryEntry): void {
 }
 
 // The 9-case "which run" resolution shared by `status` and `monitor`. `root` is
-// the project root (see projectRoot), `runId` the `--run` value when given.
+// the storage root (see storageRoot), `runId` the `--run` value when given.
 export function resolveRun(root: string, runId?: string): RunResolution {
   const entries = listEntries(root);
   for (const e of entries) {

@@ -20,6 +20,8 @@ import {
   readEntry,
   resolveRun,
   SCHEMA_VERSION,
+  storageRoot,
+  storageRootOf,
   writeEntry,
 } from "./registry.ts";
 
@@ -147,7 +149,7 @@ test("projectRoot walks up to the nearest ancestor with a .git, else returns cwd
   expect(projectRoot(lone)).toBe(lone);
 });
 
-test("projectRoot resolves a linked worktree to its main repository root", () => {
+test("projectRoot keeps a linked worktree separate from its main repository root", () => {
   const main = join(tmpRoot, "wt-main");
   const worktree = join(tmpRoot, "wt-linked");
   const gitDir = join(main, ".git", "worktrees", "linked");
@@ -157,8 +159,21 @@ test("projectRoot resolves a linked worktree to its main repository root", () =>
   mkdirSync(deep, { recursive: true });
   writeFileSync(join(worktree, ".git"), `gitdir: ${gitDir}\n`);
 
-  expect(projectRoot(worktree)).toBe(main);
-  expect(projectRoot(deep)).toBe(main);
+  expect(projectRoot(worktree)).toBe(worktree);
+  expect(projectRoot(deep)).toBe(worktree);
+  expect(storageRoot(worktree)).toBe(main);
+  expect(storageRoot(deep)).toBe(main);
+  expect(storageRoot(main)).toBe(main);
+});
+
+test("storageRootOf prefers the recorded storageRoot and falls back to rootDir", () => {
+  const legacy = makeEntry("legacy", livePid, "/worktree");
+  expect(storageRootOf(legacy)).toBe("/worktree");
+  const linked = makeEntry("linked", livePid, "/worktree", { storageRoot: "/main" });
+  expect(storageRootOf(linked)).toBe("/main");
+  expect(journalPathFor(linked)).toBe(
+    join("/main", ".darkf", "run", "linked", "record", "journal.jsonl"),
+  );
 });
 
 test("registry entry round-trips through write/read, listEntries includes it", () => {

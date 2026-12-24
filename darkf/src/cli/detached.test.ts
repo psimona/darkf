@@ -870,7 +870,8 @@ test("a run launched from a linked worktree stores its journal at the main repos
   const entries = listEntries(main);
   expect(entries).toHaveLength(1);
   const entry = entries[0]!;
-  expect(entry.rootDir).toBe(main);
+  expect(entry.rootDir).toBe(worktree);
+  expect(entry.storageRoot).toBe(main);
   expect(existsSync(journalPathFor(entry))).toBe(true);
   expect(existsSync(join(worktree, ".darkf"))).toBe(false);
   expect(res.stdout).toContain(join(main, ".darkf", "run", entry.runId));

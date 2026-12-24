@@ -42,6 +42,7 @@ import {
   readJournalText,
   resolveRun,
   SCHEMA_VERSION,
+  storageRoot as storageRootFor,
   writeEntry,
 } from "../kit/registry.ts";
 import { renderShape } from "../kit/render.ts";
@@ -197,7 +198,7 @@ export function listWorkflows(): WorkflowListing[] {
 
 async function reportCmd(args: string[]): Promise<void> {
   const { runId } = parseFlags(args);
-  const res = resolveRun(projectRoot(), runId);
+  const res = resolveRun(storageRootFor(), runId);
   // Report works on ANY resolvable run — finished runs (terminal/orphaned)
   // are the primary subject, not an error.
   const entry = "entry" in res && res.entry ? res.entry : undefined;
@@ -616,7 +617,7 @@ export async function runCmd(
   deps: DaemonHookDeps = {},
 ): Promise<void> {
   const rootDir = deps.cwd ?? process.cwd();
-  const storageRoot = projectRoot(rootDir);
+  const storageRoot = storageRootFor(rootDir);
   const runId = randomUUID();
 
   // The process log tees from before the workflow module loads, so even a
@@ -645,7 +646,8 @@ export async function runCmd(
     schemaVersion: SCHEMA_VERSION,
     runId,
     pid: process.pid,
-    rootDir: storageRoot,
+    rootDir,
+    storageRoot,
     workflowDir: dir,
     startedAt: Date.now(),
     message: message !== undefined ? truncateMessage(message) : undefined,
@@ -729,7 +731,7 @@ export async function startCmd(
   deps: DaemonHookDeps = {},
 ): Promise<number> {
   const rootDir = deps.cwd ?? process.cwd();
-  const storageRoot = projectRoot(rootDir);
+  const storageRoot = storageRootFor(rootDir);
 
   if (!allowDirtyWorkflow) {
     const dirty = dirtyWorkflowConfigFiles(rootDir);
@@ -787,7 +789,8 @@ export async function startCmd(
       schemaVersion: SCHEMA_VERSION,
       runId,
       pid,
-      rootDir: storageRoot,
+      rootDir,
+      storageRoot,
       workflowDir: dir,
       startedAt,
       message: message !== undefined ? truncateMessage(message) : undefined,
@@ -818,7 +821,8 @@ export async function startCmd(
     schemaVersion: SCHEMA_VERSION,
     runId,
     pid,
-    rootDir: storageRoot,
+    rootDir,
+    storageRoot,
     workflowDir: dir,
     startedAt,
     message: message !== undefined ? truncateMessage(message) : undefined,
@@ -910,7 +914,7 @@ export async function logoutCmd(args: string[] = [], deps: DaemonHookDeps = {}):
 // one durable record — so a registry-update failure is swallowed, not fatal.
 async function workerCmd(dir: string, runId: string, message?: string): Promise<void> {
   const rootDir = process.cwd();
-  const storageRoot = projectRoot(rootDir);
+  const storageRoot = storageRootFor(rootDir);
 
   // The process log tees from the worker's first output, so a crash before
   // or during the module load is on record for `startCmd`'s failed-start
@@ -1083,7 +1087,7 @@ function printDigest(entry: RegistryEntry, state: TerminalState, journalText: st
  */
 function printLocalStatus(args: string[], cwd?: string): number {
   const { runId } = parseFlags(args);
-  const res = resolveRun(projectRoot(cwd), runId);
+  const res = resolveRun(storageRootFor(cwd), runId);
 
   switch (res.kind) {
     case "none":
@@ -1137,7 +1141,7 @@ export async function statusCmd(args: string[] = [], deps: DaemonHookDeps = {}):
     if (start.kind === "failed") {
       reply = { kind: "none", reason: "spawn failed" };
     } else {
-      const runIds = listEntries(projectRoot(deps.cwd)).map((entry) => entry.runId);
+      const runIds = listEntries(storageRootFor(deps.cwd)).map((entry) => entry.runId);
       reply = await queryStatus({
         socketPath: daemonSocketFile(env),
         runIds,
@@ -1353,7 +1357,7 @@ async function monitorRun(entry: RegistryEntry, windowSec: number, once: boolean
 async function monitorCmd(args: string[]): Promise<number> {
   const { runId, window, once } = parseFlags(args);
   const windowSec = window ?? DEFAULT_MONITOR_WINDOW_S;
-  const res = resolveRun(projectRoot(), runId);
+  const res = resolveRun(storageRootFor(), runId);
 
   switch (res.kind) {
     case "none":
