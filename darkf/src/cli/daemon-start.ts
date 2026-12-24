@@ -4,7 +4,7 @@
 // version, then spawns the daemon detached so the child survives the command,
 // Ctrl-C, and the terminal closing (REQ-1, REQ-2). It never probes for a
 // running daemon and never compares daemon versions (D-2, D-7, NG-7).
-import { projectRoot } from "../kit/registry.ts";
+import { storageRoot } from "../kit/registry.ts";
 import type { StartResult } from "./daemon-types.ts";
 import {
   DAEMON_PACKAGE,
@@ -37,7 +37,7 @@ export function startDaemon(deps: StartDeps): StartResult {
   const registryBase = registryBaseUrl(login.address);
   if (registryBase === undefined) return { kind: "skipped", reason: "no login" };
 
-  const root = projectRoot(deps.cwd);
+  const root = storageRoot(deps.cwd);
   const version = resolveDaemonVersion({
     cacheFile: daemonVersionFile(env),
     backplaneAddress: login.address,

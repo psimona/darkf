@@ -55,7 +55,7 @@ Everything lands under the main repository root, next to its `.git` directory (a
 
 - `.darkf/run/<runId>/journal.jsonl` is the event log. The journal is authoritative. The registry is only a pointer.
 - `.darkf/run/<runId>/usage/` holds per-dispatch cost and token sidecars.
-- `.darkf/registry/<runId>.json` is a pointer entry (runId, pid, rootDir).
+- `.darkf/registry/<runId>.json` is a pointer entry (`runId`, `pid`, `rootDir`, `storageRoot`). `rootDir` is the invocation cwd (the worktree agents edit); `storageRoot` is the main repository root holding `.darkf/`.
 
 Add `.darkf/` to the target repo `.gitignore`.
 

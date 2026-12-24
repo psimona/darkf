@@ -8,6 +8,8 @@ import {
   type RegistryEntry as RunEntry,
   readJournalText,
   runArtifactsDir,
+  storageRoot as storageRootFor,
+  storageRootOf,
 } from "@psimona/darkf";
 
 /**
@@ -43,15 +45,18 @@ export interface RunEntryState {
  *  running-only, which excluded history from everything downstream of it
  *  (the picker's "search always displays empty"). */
 export function runEntryStates(directory: string): RunEntryState[] {
-  const root = projectRoot(directory);
-  return listEntries(root).map((entry) => {
-    const journalText = readJournalText(journalPathFor(entry));
-    return {
-      entry,
-      active: classifyTerminal(journalText, isPidAlive(entry.pid)) === "running",
-      journalText,
-    };
-  });
+  const storage = storageRootFor(directory);
+  const workspace = projectRoot(directory);
+  return listEntries(storage)
+    .filter((entry) => projectRoot(entry.rootDir) === workspace)
+    .map((entry) => {
+      const journalText = readJournalText(journalPathFor(entry));
+      return {
+        entry,
+        active: classifyTerminal(journalText, isPidAlive(entry.pid)) === "running",
+        journalText,
+      };
+    });
 }
 
 /** Display shape for the picker: what to show and how to mark it, with no
@@ -92,7 +97,7 @@ export function bindingFor(runId: string): RunBinding | undefined {
  *  joined to `tasks.json`, mirroring `journalPathFor`. The run's plan phase
  *  writes it there; nothing copies it. */
 export function taskListPathFor(entry: RunEntry): string {
-  return join(runArtifactsDir(entry.rootDir, entry.runId), "tasks.json");
+  return join(runArtifactsDir(storageRootOf(entry), entry.runId), "tasks.json");
 }
 
 /** Binds a newly-seen run to `currentSessionID` (the session route current
