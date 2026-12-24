@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
+import { withoutBackplaneToken } from "../../core/backplane-env.ts";
 import {
   AgentFailure,
   type AgentRunner,
@@ -133,7 +134,12 @@ export const claudeCodeRunner: AgentRunner = {
     if (info.agentSessionId) args.push("--resume", info.agentSessionId);
     args.push(prompt);
 
-    const proc = Bun.spawn(args, { cwd: info.rootDir, stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn(args, {
+      cwd: info.rootDir,
+      stdout: "pipe",
+      stderr: "pipe",
+      env: withoutBackplaneToken(),
+    });
     const timeoutMs = def.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const killTimer = setTimeout(() => proc.kill(), timeoutMs);
 

@@ -75,11 +75,8 @@ shows no token. A login exists when the stored login file is present or
 when both `DARKF_BACKPLANE_ADDRESS` and `DARKF_BACKPLANE_TOKEN` are set
 in the environment.
 
-The CLI spawns the newest known `1.x` daemon. It reads the cached version
-from `daemon-version.json` in the darkf state folder (`$XDG_STATE_HOME/darkf`,
-or `$HOME/.local/state/darkf`), uses the `1` range when the cache has no
-valid version, and refreshes the cache in a detached process at most
-once a day.
+The CLI runs the latest `darkf-daemon` from the login address's `/npm`
+registry. The daemon owns compatibility checks and reports its own issues.
 
 | Exit code | Meaning |
 |---|---|
@@ -91,12 +88,18 @@ once a day.
 | `5` | ambiguous — multiple runs cached as running; pass `--run` |
 | `7` | nothing to monitor |
 
-### `darkf login`
+### `darkf login <address>`
 
-Saves a backplane login for the daemon. Forwards to `darkf-daemon login`
-using the newest cached `1.x` daemon version. After a successful login,
-starts the daemon in the background. If the daemon call fails, prints
-the daemon's error and returns its exit code.
+Saves a backplane login for the daemon. The address must be a trusted
+HTTPS URL; HTTP is allowed only for localhost. Credentials, query strings,
+and fragments are rejected, and trailing slashes are removed. `darkf login`
+without a stored login needs the address argument. An invalid address
+prints an error and exits `2`.
+
+A valid login forwards to `darkf-daemon@latest` from the address's `/npm`
+registry. After a successful login, it starts the daemon in the background.
+If the daemon call fails, it prints the daemon's error and returns its exit
+code.
 
 ### `darkf logout`
 

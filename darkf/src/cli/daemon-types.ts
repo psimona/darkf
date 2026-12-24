@@ -1,5 +1,5 @@
 // Domain types owned by darkf-cli for the daemon hook
-// (docs/specs/daemon-hook/design.md, "Domain Types"). Only the daemon start
+// (docs/specs/_built/daemon-hook/design.md, "Domain Types"). Only the daemon start
 // helper, the version step, the status client, and the block renderer read
 // them; no other module reads them.
 
@@ -34,14 +34,6 @@ export type RunReporting =
 export type StatusReply =
   | { kind: "reply"; pid: number; runs: RunReporting[] }
   | { kind: "none"; reason: DaemonReason };
-
-/**
- * Stored version cache (`daemon-version.json`). `version` holds one exact
- * `0.x` or `1.x` version, or the `0` range placeholder. `registry` holds the
- * registry base URL that produced it. `checkedAt` holds the time of the last
- * check in milliseconds.
- */
-export type VersionCache = { version: string; registry: string; checkedAt: number };
 
 /**
  * Login state. `none` means no login exists. `active` holds the address for

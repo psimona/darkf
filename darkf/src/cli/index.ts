@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import packageJson from "../../package.json";
+import { withoutBackplaneToken, withoutBackplaneTokenInProcess } from "../core/backplane-env.ts";
 import {
   type AgentRunner,
   buildRegistry,
@@ -55,15 +56,11 @@ import {
   stallWarning,
   type TerminalState,
 } from "../kit/status.ts";
+import { normalizeBackplaneAddress } from "./backplane-address.ts";
 import { changelogHead } from "./changelog.ts";
+import { DAEMON_PACKAGE, registryBaseUrl } from "./daemon-registry.ts";
 import { type StartDeps, startDaemon } from "./daemon-start.ts";
 import type { StartResult, StatusReply } from "./daemon-types.ts";
-import {
-  DAEMON_PACKAGE,
-  daemonVersionFile,
-  registryBaseUrl,
-  resolveDaemonVersion,
-} from "./daemon-version.ts";
 import { readWorkflowSourceState } from "./git-source.ts";
 import { resolveHelp } from "./help.ts";
 import { readLoginState } from "./login-source.ts";
@@ -93,14 +90,13 @@ const PROCESS_LOG_TAIL_CHARS = 2000;
 
 /**
  * Test seam for the daemon hook (design.md "Test seam"): command hooks accept
- * the spawn function, the registry fetch, and the clock, as UpdateDeps does
- * for the update gate. Production code passes no mock switch (D-4, OQ-1).
+ * the spawn function, the environment, the working directory, and the clock,
+ * as UpdateDeps does for the update gate. Production code passes no mock
+ * switch (D-4, OQ-1).
  */
 export interface DaemonHookDeps {
   now?: () => number;
-  fetchImpl?: typeof fetch;
   spawnImpl?: typeof Bun.spawn;
-  installed?: string;
   env?: Record<string, string | undefined>;
   cwd?: string;
 }
@@ -109,10 +105,7 @@ function daemonHookDeps(overrides: DaemonHookDeps = {}): StartDeps {
   return {
     env: overrides.env ?? process.env,
     cwd: overrides.cwd ?? process.cwd(),
-    now: overrides.now ?? (() => Date.now()),
-    fetchImpl: overrides.fetchImpl ?? fetch,
     spawnImpl: overrides.spawnImpl ?? Bun.spawn,
-    installed: overrides.installed ?? packageJson.version,
   };
 }
 
@@ -132,7 +125,7 @@ interface WorkflowModule {
 
 async function loadWorkflow(dir: string): Promise<WorkflowModule> {
   const url = pathToFileURL(resolve(dir, "workflow.ts")).href;
-  const mod = await import(url);
+  const mod = await withoutBackplaneTokenInProcess(() => import(url));
   return mod as WorkflowModule;
 }
 
@@ -672,24 +665,26 @@ export async function runCmd(
   // folder alone then tells which source a run came from (D-15).
   const sourceState = readWorkflowSourceState(dir);
 
-  const result = await run({
-    workflow,
-    input: inputFor(message, input),
-    // The run's own message: the workflow-start body carries it (REQ-2).
-    message,
-    agentRunner,
-    agentRunners,
-    scriptRunner,
-    baseDir: resolve(dir, "scripts"),
-    // Run artifacts live under the invocation cwd (RunOptions' documented
-    // default), NOT the workflow dir — repo-targeting workflows are invoked
-    // from their target repo, and agent runners use rootDir as their cwd.
-    rootDir,
-    storageRoot,
-    runId,
-    repositoryRemote: sourceState.repositoryRemote,
-    source: { commit: sourceState.commit, dirty: sourceState.dirty },
-  });
+  const result = await withoutBackplaneTokenInProcess(() =>
+    run({
+      workflow,
+      input: inputFor(message, input),
+      // The run's own message: the workflow-start body carries it (REQ-2).
+      message,
+      agentRunner,
+      agentRunners,
+      scriptRunner,
+      baseDir: resolve(dir, "scripts"),
+      // Run artifacts live under the invocation cwd (RunOptions' documented
+      // default), NOT the workflow dir — repo-targeting workflows are invoked
+      // from their target repo, and agent runners use rootDir as their cwd.
+      rootDir,
+      storageRoot,
+      runId,
+      repositoryRemote: sourceState.repositoryRemote,
+      source: { commit: sourceState.commit, dirty: sourceState.dirty },
+    }),
+  );
 
   const finalStatus: RegistryStatus =
     result.node.phase === "succeeded"
@@ -759,6 +754,7 @@ export async function startCmd(
   const child = Bun.spawn([process.execPath, ...workerArgs], {
     detached: true,
     stdio: ["ignore", "ignore", "ignore"],
+    env: withoutBackplaneToken(),
   });
   child.unref();
   const pid = child.pid;
@@ -841,21 +837,6 @@ export async function startCmd(
   return 0;
 }
 
-function commandAddress(
-  command: "login" | "logout",
-  args: string[],
-  env: Record<string, string | undefined>,
-): string | undefined {
-  if (command === "login") {
-    const first = args[0];
-    if (first !== undefined && !first.startsWith("-") && registryBaseUrl(first) !== undefined) {
-      return first;
-    }
-  }
-  const login = readLoginState(env);
-  return login.kind === "active" ? login.address : undefined;
-}
-
 function missingLoginResult(command: "login" | "logout"): number {
   if (command === "login") {
     console.log("login: none");
@@ -874,20 +855,32 @@ async function forwardDaemonCommand(
 ): Promise<number> {
   const resolved = daemonHookDeps(deps);
   const env = resolved.env ?? process.env;
-  const address = commandAddress(command, args, env);
+  let address: string | undefined;
+  let forwardArgs = args;
+
+  if (command === "login") {
+    const first = args[0];
+    if (first !== undefined && !first.startsWith("-")) {
+      address = normalizeBackplaneAddress(first);
+      if (address === undefined) {
+        console.error(
+          `darkf login: invalid backplane address '${first}' — use an https URL (http is allowed only for localhost)`,
+        );
+        return 2;
+      }
+      forwardArgs = [address, ...args.slice(1)];
+    }
+  }
+  if (address === undefined) {
+    const login = readLoginState(env);
+    if (login.kind === "active") address = login.address;
+  }
+
   const registryBase = registryBaseUrl(address);
   if (registryBase === undefined) return missingLoginResult(command);
-  const version = resolveDaemonVersion({
-    cacheFile: daemonVersionFile(env),
-    backplaneAddress: address,
-    now: resolved.now,
-    fetchImpl: resolved.fetchImpl,
-    spawnImpl: resolved.spawnImpl,
-    installed: resolved.installed,
-  });
   try {
     const child = resolved.spawnImpl(
-      ["bun", "x", "--registry", registryBase, `${DAEMON_PACKAGE}@${version}`, command, ...args],
+      ["bun", "x", "--registry", registryBase, `${DAEMON_PACKAGE}@latest`, command, ...forwardArgs],
       { stdio: ["inherit", "inherit", "inherit"] },
     );
     return await child.exited;
@@ -958,21 +951,23 @@ async function workerCmd(dir: string, runId: string, message?: string): Promise<
   // `workflow-start` body (D-15).
   const sourceState = readWorkflowSourceState(dir);
 
-  const result = await run({
-    workflow,
-    input: inputFor(message, input),
-    // The run's own message: the workflow-start body carries it (REQ-2).
-    message,
-    agentRunner,
-    agentRunners,
-    scriptRunner,
-    baseDir: resolve(dir, "scripts"),
-    rootDir,
-    storageRoot,
-    runId,
-    repositoryRemote: sourceState.repositoryRemote,
-    source: { commit: sourceState.commit, dirty: sourceState.dirty },
-  });
+  const result = await withoutBackplaneTokenInProcess(() =>
+    run({
+      workflow,
+      input: inputFor(message, input),
+      // The run's own message: the workflow-start body carries it (REQ-2).
+      message,
+      agentRunner,
+      agentRunners,
+      scriptRunner,
+      baseDir: resolve(dir, "scripts"),
+      rootDir,
+      storageRoot,
+      runId,
+      repositoryRemote: sourceState.repositoryRemote,
+      source: { commit: sourceState.commit, dirty: sourceState.dirty },
+    }),
+  );
 
   const status: RegistryStatus =
     result.node.phase === "succeeded"

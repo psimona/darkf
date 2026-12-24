@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentStateDef, DispatchInfo } from "../../core/index.ts";
@@ -154,6 +154,39 @@ describe("claudeCodeRunner success path", () => {
       },
     };
   }
+
+  test("the Claude CLI receives no backplane token", async () => {
+    const rootDir = mkdtempSync(join(tmpdir(), "darkf-claude-run-"));
+    const envelope = {
+      type: "result",
+      total_cost_usd: 0,
+      session_id: "s-env",
+      usage: { input_tokens: 1, output_tokens: 1 },
+    };
+    const handoffFile = handoffPath(rootDir, RUN_ID, 1, "N", 1);
+    const tokenFile = join(rootDir, "token.txt");
+    writeFileSync(
+      join(fakeDir, "claude"),
+      [
+        "#!/bin/sh",
+        `if [ -n "$DARKF_BACKPLANE_TOKEN" ]; then printf '%s' "$DARKF_BACKPLANE_TOKEN" > "${tokenFile}"; else printf 'hidden' > "${tokenFile}"; fi`,
+        `echo '${JSON.stringify(envelope)}'`,
+        `mkdir -p "$(dirname "${handoffFile}")"`,
+        `echo '{"event":"ok"}' > "${handoffFile}"`,
+      ].join("\n"),
+    );
+    chmodSync(join(fakeDir, "claude"), 0o755);
+    const saved = process.env.DARKF_BACKPLANE_TOKEN;
+    process.env.DARKF_BACKPLANE_TOKEN = "claude-secret-token";
+    try {
+      await claudeCodeRunner.run("N", def, {}, info(rootDir));
+      expect(readFileSync(tokenFile, "utf8")).toBe("hidden");
+    } finally {
+      if (saved === undefined) delete process.env.DARKF_BACKPLANE_TOKEN;
+      else process.env.DARKF_BACKPLANE_TOKEN = saved;
+      rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
 
   test("success: the envelope's usage rides the returned NodeResult, no usage file is written (REQ-16)", async () => {
     const rootDir = mkdtempSync(join(tmpdir(), "darkf-claude-run-"));

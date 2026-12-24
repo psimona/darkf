@@ -49,7 +49,13 @@ export const COMMANDS: CommandHelp[] = [
   {
     name: "login",
     summary: "Save a backplane login for the daemon.",
-    usage: "darkf login",
+    usage: "darkf login <address>",
+    details: [
+      [
+        "<address>",
+        "a trusted HTTPS backplane address (HTTP is allowed only for localhost); the CLI runs the latest darkf-daemon from its registry",
+      ],
+    ],
   },
   {
     name: "logout",

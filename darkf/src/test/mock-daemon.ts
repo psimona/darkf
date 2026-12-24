@@ -1,4 +1,4 @@
-// Mock daemon for the offline daemon-hook tests (docs/specs/daemon-hook/
+// Mock daemon for the offline daemon-hook tests (docs/specs/_built/daemon-hook/
 // design.md "Test seam", REQ-5). It replaces the private `darkf-daemon`
 // package in tests: it binds the status socket and answers `status` in the
 // line protocol of `tracking`, and it records each request line in a file so

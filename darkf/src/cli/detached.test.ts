@@ -79,6 +79,7 @@ function writeFixture(root: string, name: string, files: Record<string, string>)
 async function runCli(
   args: string[],
   cwd: string,
+  extraEnv: Record<string, string> = {},
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   const proc = Bun.spawn([process.execPath, indexTs, ...args], {
     cwd,
@@ -86,7 +87,7 @@ async function runCli(
     stderr: "pipe",
     // Self-update gate: real-CLI spawns stay off the network and notice-free
     // (no stdio changes to parse around), per the suite's no-network doctrine.
-    env: { ...process.env, DARKF_NO_UPDATE_CHECK: "1" },
+    env: { ...process.env, DARKF_NO_UPDATE_CHECK: "1", ...extraEnv },
   });
   const [stdout, stderr, code] = await Promise.all([
     new Response(proc.stdout).text(),
@@ -239,6 +240,55 @@ const BROKEN: Record<string, string> = {
 export const workflow = null as never;
 `,
 };
+const ENV_PROBE: Record<string, string> = {
+  "workflow.ts": `import { writeFileSync } from "node:fs";
+import { EXIT, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
+writeFileSync(process.env.PROBE_MODULE_OUT!, process.env.DARKF_BACKPLANE_TOKEN ?? "hidden");
+export const workflow: WorkflowDef = {
+  initial: "Probe",
+  states: { Probe: { type: "script", file: "probe.ts", on: { ok: EXIT } } },
+};
+`,
+  "scripts/probe.ts": `import { writeFileSync } from "node:fs";
+import type { NodeResult } from "@psimona/darkf/src/core/index.ts";
+export default function probe(): NodeResult {
+  writeFileSync(process.env.PROBE_SCRIPT_OUT!, process.env.DARKF_BACKPLANE_TOKEN ?? "hidden");
+  return { event: "ok" };
+}
+`,
+};
+
+// --- backplane token isolation ---
+
+test("run and start hide the backplane token from workflow modules and scripts", async () => {
+  for (const command of ["run", "start"]) {
+    const root = makeProjectRoot();
+    writeFixture(root, "env-probe", ENV_PROBE);
+    const moduleOut = join(root, "module-token.txt");
+    const scriptOut = join(root, "script-token.txt");
+    const res = await runCli([command, "env-probe"], root, {
+      DARKF_BACKPLANE_TOKEN: "env-secret-token",
+      PROBE_MODULE_OUT: moduleOut,
+      PROBE_SCRIPT_OUT: scriptOut,
+      HOME: root,
+      XDG_STATE_HOME: join(root, "state"),
+    });
+    expect(res.code, `${command} should exit 0: ${res.stderr}`).toBe(0);
+    if (command === "start") {
+      const jsonLine = res.stdout
+        .split("\n")
+        .map((line) => line.trim())
+        .find((line) => line.startsWith("{"));
+      expect(jsonLine, `start should print a JSON result: ${res.stdout}`).toBeDefined();
+      const parsed = JSON.parse(jsonLine!) as { runId: string; pid: number };
+      workerPids.push(parsed.pid);
+      await waitFor(() => existsSync(scriptOut), 5000, `script output for ${command}`);
+      await waitForTerminal(root, parsed.runId, 5000);
+    }
+    expect(readFileSync(moduleOut, "utf8")).toBe("hidden");
+    expect(readFileSync(scriptOut, "utf8")).toBe("hidden");
+  }
+});
 
 // --- start ordering ---
 

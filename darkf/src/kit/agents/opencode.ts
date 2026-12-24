@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { withoutBackplaneToken } from "../../core/backplane-env.ts";
 import {
   AgentFailure,
   type AgentProgress,
@@ -318,6 +319,7 @@ async function listModels(rootDir: string): Promise<Set<string>> {
     stdout: "pipe",
     stderr: "pipe",
     timeout: MODEL_LIST_TIMEOUT_MS,
+    env: withoutBackplaneToken(),
   });
   const [stdout, exitCode] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
   const ids = stdout
@@ -450,7 +452,12 @@ export const opencodeRunner: AgentRunner = {
     // the spawned process's actual OS cwd when --dir is omitted — Bun.spawn's
     // own `cwd` option (same mechanism claude-code.ts already uses) is
     // sufficient, no extra flag needed.
-    const proc = Bun.spawn(args, { cwd: info.rootDir, stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn(args, {
+      cwd: info.rootDir,
+      stdout: "pipe",
+      stderr: "pipe",
+      env: withoutBackplaneToken(),
+    });
     const timeoutMs = def.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const killTimer = setTimeout(() => proc.kill(), timeoutMs);
 

@@ -1,4 +1,4 @@
-// Reporting block renderer (docs/specs/daemon-hook/design.md, "Block rule").
+// Reporting block renderer (docs/specs/_built/daemon-hook/design.md, "Block rule").
 // It turns the login state, the start result, and the status reply into the
 // lines that `darkf status` prints. The renderer takes no token and strips
 // control characters from text that comes from outside the CLI (REQ-3, REQ-4,
