@@ -202,19 +202,6 @@ export async function readIncrementally(
 // same-session case, and the two never fire on the same attempt.
 const lastFailures = new Map<string, string>();
 
-import { runDir as runDirPath } from "../../core/run-paths.ts";
-
-// The engine that launched this runner may lag the darkf tree in use: a
-// pre-path-model engine fills `storageRoot` instead of `runDir`. Derive the
-// run folder either way, through the path module (D-19) — no `.darkf` join.
-// Remove the bridge once a released engine fills `runDir`; until then this
-// is the one deliberate old-name read the old-names search finds here.
-function runDirOf(info: DispatchInfo): string {
-  return (
-    info.runDir ?? runDirPath((info as unknown as { storageRoot: string }).storageRoot, info.runId)
-  );
-}
-
 // Run-context digest (P1): the planning phase may publish a digest at
 // `<runDir>/context.md` (the consumer repo's next_task builds it).
 // Fresh-session-per-dispatch means every agent re-reads prd/design via tool
@@ -417,7 +404,7 @@ export const opencodeRunner: AgentRunner = {
         lastFailures.delete(dispatchKey);
       }
 
-      const digest = contextBlock(runDirOf(info));
+      const digest = contextBlock(info.runDir);
       if (digest) {
         promptParts.push(
           `Run context digest (pre-extracted from the spec documents — use it to orient; consult the full docs only for depth):\n\n${digest}`,

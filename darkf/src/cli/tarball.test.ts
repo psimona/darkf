@@ -45,15 +45,16 @@ test("tarball smoke: allowlist ships the runtime dirs and the installed CLI work
       .split("\n")
       .filter((l) => l.startsWith("package/"));
     const top = new Set(entries.map((l) => l.split("/")[1]).filter(Boolean));
-    // Exactly the allowlist plus the auto-included package.json and README.
+    // Exactly the allowlist plus the auto-included package.json, README and LICENSE.
     expect(top).toEqual(
-      new Set(["README.md", "docs", "package.json", "skills", "src", "workflows"]),
+      new Set(["LICENSE", "README.md", "docs", "package.json", "skills", "src", "workflows"]),
     );
     const all = entries.join("\n");
     expect(all).not.toContain("package/examples/");
     expect(all).not.toContain("bunfig.toml");
     expect(all).not.toContain("tsconfig.json");
     expect(all).not.toContain("package/feedback/");
+    expect(all).not.toContain(".darkf/");
 
     // Install into a temp prefix — the offline global-install shape.
     const prefix = join(root, "prefix");

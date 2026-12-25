@@ -129,7 +129,7 @@ has no cap. Put the loop states inside a composite:
 
 ```ts
 Fix: { initial: "Implement", maxCycles: 8, states: { Implement: …, Verify: … } },
-Review: { type: "agent", agent: { model: MODEL }, prompt: REVIEW_PROMPT, on: { done: EXIT, changes_requested: "Implement" } },
+Review: { type: "agent", agent: { model: MODEL }, prompt: REVIEW_PROMPT, on: { done: DONE, changes_requested: "Implement" } },
 ```
 
 `status` flags a visit count ≥ 4 as a possible cycle. Real runs: 6 review
@@ -177,7 +177,7 @@ long-running agent states `retries: 1`.
 
 `validEvents` is injected into the prompt; keep the set small and semantic
 (`implemented` / `blocked`, `green` / `red`, `done` / `changes_requested`).
-Use `EXIT` for terminal human gates (`blocked`) — a crash is not a verdict,
+Use `DONE` for terminal human gates (`blocked`) — a crash is not a verdict,
 and neither is a blocked agent: exit cleanly and let a human re-enter.
 
 ### The `disputed` event — anti-appeasement gate
@@ -187,5 +187,5 @@ will comply if compliance is the only surviving path. Two agents agreeing on
 a wrong idea is the failure mode tests cannot catch. Give the implementer a
 reserved `disputed` event: when a review demand contradicts the spec, it
 objects — demand + spec-grounded rationale in `output` — and the workflow
-routes `disputed` to `EXIT`. The run ends with the disagreement recorded for
+routes `disputed` to `DONE`. The run ends with the disagreement recorded for
 a human, never papered over. Compliance must never be the only path.

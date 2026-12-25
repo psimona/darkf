@@ -9,7 +9,7 @@ states reference.
 
 ```ts
 // darkf/my-workflow/workflow.ts
-import { EXIT, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
+import { DONE, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
 
 export const workflow: WorkflowDef = {
   initial: "Greet",
@@ -17,7 +17,7 @@ export const workflow: WorkflowDef = {
     Greet: {
       type: "script",
       file: "greet.ts",
-      next: EXIT,
+      next: DONE,
     },
   },
 };
@@ -81,7 +81,7 @@ Greet: {
   agent: { model: "claude-haiku-5-5" }, // required: every agent state needs a model
   prompt: "Write a one-sentence greeting.",
   outputType: greetOutput, // required: validateWorkflow rejects an agent leaf without one
-  on: { done: EXIT },
+  on: { done: DONE },
 },
 ```
 

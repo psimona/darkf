@@ -31,5 +31,12 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Install plugin dependencies
+        run: bun install --frozen-lockfile
+        working-directory: darkf-opencode-plugin
+
       - name: Check (secrets, types, lint, arch, tests)
         run: bun run check
+
+      - name: Check OpenCode plugin (types, tests)
+        run: bun run check:plugin

@@ -10,7 +10,7 @@
 // exists (status/monitor call stalls "warn-only — the supervisor decides").
 // It doesn't have to be a script like this one — an agent harness invoking
 // `darkf start` directly is a supervisor too, and darkf detects that case
-// (see SUPERVISOR_ENV_SIGNALS in darkf-cli/src/registry.ts) so a UI like the
+// (see SUPERVISOR_ENV_SIGNALS in darkf/src/kit/registry.ts) so a UI like the
 // OpenCode plugin can show which session is driving a run.
 const WORKFLOW = new URL(".", import.meta.url).pathname;
 const POLL_MS = 5_000;

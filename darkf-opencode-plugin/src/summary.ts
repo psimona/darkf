@@ -1,4 +1,4 @@
-import { EXIT } from "@psimona/darkf/src/core/index.ts";
+import { DONE } from "@psimona/darkf/src/core/index.ts";
 import type { PlanView } from "./digest.ts";
 import { elapsedFor, planStage, statusGlyph, statusLabel, statusTone } from "./insights.ts";
 import { spinnerFrame } from "./spinner.ts";
@@ -41,14 +41,14 @@ export interface BandStatus {
   dismissable?: true;
 }
 
-/** Whether a run reached a final state: a recorded end, an EXIT marker, a
+/** Whether a run reached a final state: a recorded end, an DONE marker, a
  *  graded end outcome, or a terminal problem. A live or merely stalled run
  *  is not dismissable. */
 function isFinalStatus(view: PlanView): boolean {
   return (
     view.hasEnd ||
     (view.hasBegin && view.current === null) ||
-    view.current?.state === EXIT ||
+    view.current?.state === DONE ||
     view.endOutcome !== undefined ||
     view.crash !== undefined ||
     view.workflowError !== undefined
@@ -113,7 +113,7 @@ export function bandStatus(store: LiveStore): BandStatus | undefined {
 
 /** Every non-live status the band can carry — `✓` ended, `✗` problem, `○`
  *  not running — as one function, so the run that is still classified
- *  active at its EXIT window and the run the store kept after its end
+ *  active at its DONE window and the run the store kept after its end
  *  (`lastEnded`) render identically. */
 function nonLiveStatus(view: PlanView): BandStatus {
   const glyph = statusGlyph(view);
@@ -121,7 +121,7 @@ function nonLiveStatus(view: PlanView): BandStatus {
   if (glyph === "✓" || state === "ended") {
     // The journal's own `run-end` outcome grades the verdict, the same
     // words the herdr end rule sends (herdr-report.ts): a succeeded end
-    // (or the mid-write EXIT window, where no outcome exists yet) shows
+    // (or the mid-write DONE window, where no outcome exists yet) shows
     // the facts — frozen duration, then the run's title; a graded failure
     // names the outcome after the facts, in the error tone. An ended run
     // whose journal has no readable `run-end` still gets the success
@@ -193,7 +193,7 @@ export function runLine(view: PlanView): RunLine {
     };
   }
   if (view.current === null) return { signal: "working", text: "darkf: starting…" };
-  if (view.current.state === EXIT) return { signal: "working", text: endLine(view) };
+  if (view.current.state === DONE) return { signal: "working", text: endLine(view) };
   const { state, phase } = view.current;
   const elapsed = elapsedFor(view);
   return {

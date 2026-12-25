@@ -6,6 +6,7 @@ import type { Plugin } from "@opencode/plugin/tui";
 import {
   CrashKind,
   JOURNAL_FORMAT_VERSION,
+  journalFile,
   type KnownJournalRecord,
   RecordType,
   type RegistryEntry,
@@ -13,10 +14,6 @@ import {
   type WorkflowTick,
   writeEntry,
 } from "@psimona/darkf";
-// The journal file of a run: callers compute it from the darkfRoot they
-// already hold (path-model design, "Registry reading") — this test seeds
-// runs under the project root it creates.
-import { journalFile } from "@psimona/darkf/src/core/run-paths.ts";
 import { type LiveStoreHandle, startStore } from "./store.ts";
 
 // The store's `views` map is the herdr reporter's source for the end read

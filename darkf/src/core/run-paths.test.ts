@@ -57,7 +57,7 @@ describe("the five public roots (REQ-1)", () => {
 
 describe("the public-only export surface (REQ-10)", () => {
   test("core/index.ts re-exports exactly the public derived paths", () => {
-    for (const name of ["runDir", "scriptsDir", "dispatchDirs"]) {
+    for (const name of ["runDir", "scriptsDir", "dispatchDirs", "journalFile", "taskListFile"]) {
       expect(name in coreIndex).toBe(true);
     }
   });
@@ -70,13 +70,11 @@ describe("the public-only export surface (REQ-10)", () => {
       "pidFile",
       "logFile",
       "recordDir",
-      "journalFile",
       "handoffDir",
       "handoffFile",
       "artifactsDir",
       "visitArtifactsDir",
       "scratchDir",
-      "taskListFile",
     ]) {
       expect(name in coreIndex).toBe(false);
     }

@@ -31,6 +31,9 @@ You need no sign-off. The MIT license covers a pull request.
   dependency-cruiser (arch direction), tests with coverage thresholds,
   gitleaks. CI runs the same sequence on every push. A green local check
   saves a round trip.
+- For the OpenCode plugin, run `bun install` in
+  `darkf-opencode-plugin/`, then `bun run check:plugin` (its typecheck and
+  tests). CI runs both.
 
 ## What we want now
 

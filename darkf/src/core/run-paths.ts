@@ -10,11 +10,12 @@
 // resolves `workflowDir`. This module derives every other path from those
 // roots and never touches the filesystem itself.
 //
-// Only the public derived paths — `runDir`, `scriptsDir` and `dispatchDirs`
-// — are re-exported through `core/index.ts` and `src/exports.ts` (REQ-10).
-// The private derivations below — the registry, process, record, scratch and
-// task-list paths — are exported for darkf's own internals, which import this
-// file directly; the module does not export them for callers outside `darkf`.
+// Only the public derived paths — `runDir`, `scriptsDir`, `dispatchDirs`,
+// `journalFile` and `taskListFile` — are re-exported through `core/index.ts`
+// and `src/exports.ts` (REQ-10). The private derivations below — the
+// registry, process, record and scratch paths — are exported for darkf's own
+// internals, which import this file directly; the module does not export
+// them for callers outside `darkf`.
 //
 // No file outside this module joins a `.darkf` path by hand (NFR-2): every
 // registry and run path is one function here, of the public roots.
@@ -42,7 +43,7 @@ export type DarkfRoot = string;
  */
 export type RunDir = string;
 
-// --- Public derived paths (REQ-10). The only run paths the public surface
+// --- Public derived paths (REQ-10). The run paths the public surface
 // --- (`core/index.ts`, `src/exports.ts`) carries.
 
 /**
@@ -124,7 +125,11 @@ export function recordDir(darkfRoot: DarkfRoot, runId: string): string {
   return join(runDir(darkfRoot, runId), "record");
 }
 
-/** The journal: `<runDir>/record/journal.jsonl` — the append-only timeline index. */
+/**
+ * The journal: `<runDir>/record/journal.jsonl` — the append-only timeline
+ * index. Public derived path: readers such as the OpenCode plugin locate a
+ * run's journal through this function rather than joining the path themselves.
+ */
 export function journalFile(darkfRoot: DarkfRoot, runId: string): string {
   return join(recordDir(darkfRoot, runId), "journal.jsonl");
 }
@@ -148,7 +153,10 @@ export function scratchDir(darkfRoot: DarkfRoot, runId: string): string {
   return join(runDir(darkfRoot, runId), "scratch");
 }
 
-/** The run's task list: `<runDir>/tasks.json` (docs/specs/_built/task-list-json/spec.md). */
+/**
+ * The run's task list: `<runDir>/tasks.json` (docs/specs/_built/task-list-json/spec.md).
+ * Public derived path: the OpenCode plugin watches and reads this file.
+ */
 export function taskListFile(darkfRoot: DarkfRoot, runId: string): string {
   return join(runDir(darkfRoot, runId), "tasks.json");
 }

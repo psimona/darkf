@@ -10,8 +10,8 @@ import {
 // expands to the full static state graph — every node and its outgoing
 // edges (docs/specs/opencode-overlay-tabs/spec.md). That edge data
 // (`StateDef.on` / `StateDef.next`, `isComposite` / `DONE` / `FAILED`
-// handling) is already walked once, by darkf-core's mermaid renderer
-// (darkf/src/core/mermaid.ts) — but into a Mermaid string, which the TUI
+// handling) is already walked once, by the shape renderer
+// (darkf/src/kit/render.ts) — but into a Mermaid string, which the TUI
 // can't reuse. Same walk pattern, tree output instead. Unlike the
 // run-scoped `PlanGraph`, nothing here reads a run: no journal, no visits,
 // no active highlight — a definition renders the same tree every time.
@@ -24,7 +24,7 @@ import {
  *  against the tree this walk produced. `done` and `failed` are the two
  *  terminal sentinels (`DONE`/`FAILED`) — the whole workflow completed, or
  *  the graph gave up. Neither names a state of its own, so an edge to one
- *  is a dead end in the tree; they are exactly the two cases mermaid.ts's
+ *  is a dead end in the tree; they are exactly the two cases render.ts's
  *  `target()` special-cases (`[*]`, and `[-]`, which mermaid must rename
  *  to render at all). */
 export type WorkflowGraphTarget =
@@ -34,7 +34,7 @@ export type WorkflowGraphTarget =
 
 /** One outgoing edge. `event` is the `on` key that selects the edge;
  *  `undefined` is the `next` fallback — taken when the leaf's result event
- *  matches no `on` key. Edges keep mermaid.ts's order: `on` events in
+ *  matches no `on` key. Edges keep render.ts's order: `on` events in
  *  declaration order, then the fallback. */
 export interface WorkflowGraphEdge {
   event?: string;
@@ -71,7 +71,7 @@ function target(t: string): WorkflowGraphTarget {
   return { kind: "state", id: t };
 }
 
-// Same shape as mermaid.ts's walk and digest.ts's `PlanNode` walk: one
+// Same shape as render.ts's walk and digest.ts's `PlanNode` walk: one
 // recursive pass over `Object.entries(states)`, composites recursing into
 // their own `states`. Declaration order is preserved at every level — that
 // is the order the catalog renders.

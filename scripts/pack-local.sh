@@ -8,7 +8,7 @@
 #
 # Packs from `git archive HEAD`, not the working tree: a pack always
 # reflects the last commit, same as a real release would. The merged
-# package has zero dependencies, so the sibling-tarball rewriting and the
+# package has a single dependency (Zod), so the sibling-tarball rewriting and the
 # Bun diamond/`file:`-directory hazards the pre-merge script had to dodge
 # (see the package-boundaries spec) are gone entirely.
 #

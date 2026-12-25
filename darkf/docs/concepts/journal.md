@@ -94,7 +94,7 @@ darkf writes these to it without being asked:
 The journal is deliberately not a queryable database. Reading it back
 for anything beyond what `status`/`monitor`/`report` already show —
 say, a dashboard of every `Classify` outcome across a run — means
-writing that read yourself. `parseJournal` from `@psimona/darkf/src/core` is the
+writing that read yourself. `parseJournal` from `@psimona/darkf/src/core/index.ts` is the
 function to start from; it's the same one those commands use
 internally. It hands back each line as a typed record, and a line
 whose record type it does not know as a raw envelope (REQ-10 of

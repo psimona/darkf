@@ -77,7 +77,7 @@ round-trip.
 ## The journal is the durable record; nothing else needs to be
 
 Every run writes an unconditional, append-only JSONL journal
-(`.darkf/run/<runId>/journal.jsonl`) recording every transition of every
+(`.darkf/run/<runId>/record/journal.jsonl`) recording every transition of every
 node's execution lifecycle. This is not optional and not a convenience
 add-on. Because there is no separate accumulating context to lose, the
 journal plus the last emitted `NodeResult` is already enough to know where a

@@ -35,7 +35,7 @@ in memory.
 
 ```ts
 // workflow.ts
-import { EXIT, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
+import { DONE, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
 import { claudeCodeRunner } from "../../src/kit/agents/claude-code.ts";
 import { workOutput } from "./output-types.ts";
 
@@ -48,7 +48,7 @@ export const workflow: WorkflowDef = {
     Next: {
       type: "script",
       file: "next.ts",
-      on: { found: "Work", empty: EXIT },
+      on: { found: "Work", empty: DONE },
     },
     Work: {
       type: "agent",
@@ -437,7 +437,7 @@ be an agent harness itself, mid-session, deciding to kick off a workflow
 and check on it between other turns. darkf already distinguishes that
 case: `darkf start`/`run` check `process.env` for a short table of
 "invoked from inside harness X" signals (`SUPERVISOR_ENV_SIGNALS` in
-@psimona/darkf/src/kit/registry.ts` — today just `CLAUDE_CODE_SESSION_ID`) and, if
+`@psimona/darkf` — today just `CLAUDE_CODE_SESSION_ID`) and, if
 one matches, record which session is supervising the run. The experimental
 OpenCode plugin (bundled in this repo, no public release) reads that back to
 show which session owns a run in its sidebar.

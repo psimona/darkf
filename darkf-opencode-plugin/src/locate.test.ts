@@ -2,8 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { registryDir, SCHEMA_VERSION, writeEntry } from "@psimona/darkf";
-import { journalFile, taskListFile } from "@psimona/darkf/src/core/run-paths.ts";
+import { journalFile, registryDir, SCHEMA_VERSION, taskListFile, writeEntry } from "@psimona/darkf";
 import { type PickerEntry, pickerOrder, runEntryStates } from "./locate.ts";
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "darkf-locate-test-"));

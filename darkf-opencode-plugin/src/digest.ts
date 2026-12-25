@@ -7,7 +7,7 @@ import {
 } from "@psimona/darkf";
 import {
   buildRegistry,
-  EXIT,
+  DONE,
   isComposite,
   type RegistryEntry as PlanRegistryEntry,
   parseTaskList,
@@ -116,13 +116,13 @@ function walk(
 /**
  * The current leaf's id, or `undefined` when there's nothing to highlight:
  * no journal events yet (`current === null`), or the run already finished
- * successfully (`current.state === EXIT` — the run's own end marker, not a
- * leaf; see darkf-engine/src/run.ts's EXIT emit). Checked before any
- * registry lookup — `EXIT` has no registry entry.
+ * successfully (`current.state === DONE` — the run's own end marker, not a
+ * leaf; see darkf/src/engine/run.ts's DONE emit). Checked before any
+ * registry lookup — `DONE` has no registry entry.
  */
 function currentLeafId(current: JournalDigest["current"]): string | undefined {
   if (current === null) return undefined;
-  if (current.state === EXIT) return undefined;
+  if (current.state === DONE) return undefined;
   return current.state;
 }
 

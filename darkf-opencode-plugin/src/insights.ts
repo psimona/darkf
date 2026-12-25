@@ -1,4 +1,4 @@
-import { EXIT } from "@psimona/darkf/src/core/index.ts";
+import { DONE } from "@psimona/darkf/src/core/index.ts";
 import type { PlanNode, PlanView, TaskListView } from "./digest.ts";
 
 export interface TaskCounts {
@@ -41,7 +41,7 @@ export function statusTone(view: PlanView): StatusTone {
  *  glyph on the band, in the list, in the grid and in the detail view. */
 export function statusGlyph(view: PlanView): string {
   if (hasProblem(view)) return "✗";
-  if (view.hasEnd || view.current?.state === EXIT) return "✓";
+  if (view.hasEnd || view.current?.state === DONE) return "✓";
   if (view.current === null) return "○";
   return "●";
 }
@@ -110,7 +110,7 @@ export function formatDuration(ms: number): string {
  *  node-less run shows the journal's own span, which is frozen and exact.
  *  Without either anchor — no `workflow-start`, no records — no elapsed. */
 export function elapsedFor(view: PlanView, now: number = Date.now()): string | undefined {
-  if (view.current !== null && view.current.state !== EXIT && view.runStartedAt !== undefined)
+  if (view.current !== null && view.current.state !== DONE && view.runStartedAt !== undefined)
     return formatDuration(now - view.runStartedAt);
   if (view.runtimeMs !== null && view.runtimeMs !== undefined)
     return formatDuration(view.runtimeMs);
@@ -121,20 +121,20 @@ export function statusLabel(view: PlanView): string {
   if (view.workflowError) return "workflow error";
   if (view.crash) return "crashed";
   if (view.stall) return "stalled";
-  if (view.hasEnd || view.current?.state === EXIT) return "finished";
+  if (view.hasEnd || view.current?.state === DONE) return "finished";
   if (view.current === null) return view.hasBegin ? "ended" : "starting";
   return "running";
 }
 
 export function currentNodeLabel(view: PlanView): string {
-  if (view.hasEnd || view.current?.state === EXIT) return "done";
+  if (view.hasEnd || view.current?.state === DONE) return "done";
   if (view.current === null) return view.hasBegin ? "no active node" : "not started";
   return view.current.state;
 }
 
 export function currentActivityLabel(view: PlanView): string | undefined {
   const current = view.current;
-  if (!current || current.state === EXIT) return undefined;
+  if (!current || current.state === DONE) return undefined;
   const parts: string[] = [];
   if (current.agentStepCount !== undefined) parts.push(`step ${current.agentStepCount}`);
   if (current.nudgeAttempt !== undefined) parts.push(`nudge ${current.nudgeAttempt}/3`);

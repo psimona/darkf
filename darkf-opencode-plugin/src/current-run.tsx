@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { createTextAttributes, type RGBA } from "@opentui/core";
 import type { JSX } from "@opentui/solid/jsx-runtime";
-import { EXIT, type Task } from "@psimona/darkf/src/core/index.ts";
+import { DONE, type Task } from "@psimona/darkf/src/core/index.ts";
 import { For, Show } from "solid-js";
 import type { PlanNode, PlanView, TaskListView } from "./digest.ts";
 import {
@@ -235,7 +235,7 @@ function runStatus(view: PlanView): {
   if (view.stall !== null && view.stall !== undefined) {
     return { glyph: "✗", label: statusLabel(view), color: "warning" };
   }
-  if (view.hasEnd || view.current?.state === EXIT) {
+  if (view.hasEnd || view.current?.state === DONE) {
     return { glyph: "✓", label: "finished", color: "success" };
   }
   if (statusLabel(view) === "running") {

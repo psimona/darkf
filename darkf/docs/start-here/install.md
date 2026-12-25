@@ -42,7 +42,7 @@ bun add @psimona/darkf
 Workflow files import the API by deep path:
 
 ```ts
-import { EXIT, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
+import { DONE, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
 import { claudeCodeRunner } from "@psimona/darkf/src/kit/agents/claude-code.ts";
 ```
 

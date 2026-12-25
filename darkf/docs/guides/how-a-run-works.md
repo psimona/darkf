@@ -52,7 +52,7 @@ flowchart LR
 
 ```ts
 // workflow.ts
-import { EXIT, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
+import { DONE, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";
 import { claudeCodeRunner } from "@psimona/darkf/src/kit/agents/claude-code.ts";
 import { writeOutput } from "./output-types.ts";
 
@@ -76,7 +76,7 @@ export const workflow: WorkflowDef = {
     Check: {
       type: "script",
       file: "check.ts",
-      on: { committed: EXIT, missing: "Write" },
+      on: { committed: DONE, missing: "Write" },
     },
   },
 };

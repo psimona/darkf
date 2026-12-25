@@ -1,7 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 import { createTextAttributes, type RGBA } from "@opentui/core";
 import type { JSX } from "@opentui/solid/jsx-runtime";
-import { EXIT, type Task, type TaskStatus } from "@psimona/darkf/src/core/index.ts";
+import { DONE, type Task, type TaskStatus } from "@psimona/darkf/src/core/index.ts";
 import { For, Show } from "solid-js";
 import type { PlanNode, PlanView, TaskListView } from "./digest.ts";
 import { BOLD_INVERSE, DIM_INVERSE, INVERSE, rowGutter } from "./row-focus.ts";
@@ -206,7 +206,7 @@ export function PlanGraph(props: {
           ⏳ {props.view.limit}
         </text>
       </Show>
-      <Show when={props.view.current?.state === EXIT}>
+      <Show when={props.view.current?.state === DONE}>
         <text attributes={DIM}>✓ finished</text>
       </Show>
     </box>

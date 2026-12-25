@@ -3,18 +3,22 @@ title: Core types
 description: The shared vocabulary every darkf folder builds on — @psimona/darkf/src/core/types.ts.
 ---
 
-These types are `core`'s whole public surface. Everything else in
-the repo is built on top of them.
+These types are `core`'s public vocabulary. Everything else in
+the package is built on top of them.
 
 ```ts
 export interface NodeResult {
   event?: string;
   output?: unknown;
-  agentSessionId?: string;
+  agentSessionId?: string; // opaque harness session id; relayed on a retry of the same node
   usage?: AgentUsageBody; // one agent attempt's tokens/cost (REQ-16) — the engine journals it for the accepted attempt, at node exit before routing
 }
 
-export const EXIT = "[*]" as const;
+export const DONE = "[*]" as const; // the workflow completed
+export const FAILED = "[-]" as const; // the graph gave up
+export { DONE as EXIT }; // deprecated alias; prefer DONE
+
+export type Target = string;
 
 export interface AgentStateDef {
   type: "agent";
@@ -85,6 +89,12 @@ export interface DispatchDirs {
 
 export type AgentRunnerKind = "claude-code" | "opencode" | (string & {});
 
+export interface AgentProgress {
+  at: number; // when this snapshot was taken
+  stepCount: number; // cumulative step-level events seen so far this attempt
+  lastEvent: string; // most recent event's raw type string, display-only
+}
+
 export interface ModelWarning {
   model: string;
   message: string;
@@ -93,7 +103,13 @@ export interface ModelWarning {
 export interface AgentRunner {
   kind?: AgentRunnerKind;
   checkModels?(models: string[], cwd: string): Promise<ModelWarning[]>; // `darkf validate` only
-  run(id: string, def: AgentStateDef, handoff: NodeResult, info: DispatchInfo): Promise<NodeResult>;
+  run(
+    id: string,
+    def: AgentStateDef,
+    handoff: NodeResult,
+    info: DispatchInfo,
+    onProgress?: (progress: AgentProgress) => void,
+  ): Promise<NodeResult>;
 }
 
 export interface ScriptRunner {
@@ -104,14 +120,19 @@ export type NodeStatus =
   | { phase: "pending" }
   | { phase: "running"; attempt: number; startedAt: number; lastHeartbeat: number; agentSessionId?: string;
       runner?: string; runnerKind?: AgentRunnerKind;
-      limitBackoff?: { probe: number; nextAttemptAt: number; waitedMs: number } }
+      agentStepCount?: number; agentIdleMs?: number;
+      nudgeAttempt?: number; nudgeReason?: CrashReason["kind"];
+      limitBackoff?: { probe: number; nextAttemptAt: number; waitedMs: number; detail?: string } }
   | { phase: "succeeded"; result: NodeResult }
+  | { phase: "failed"; result: NodeResult }
   | { phase: "crashed"; reason: CrashReason; attempt: number };
 
 export type CrashReason =
   | { kind: "runner-error"; error: string }
   | { kind: "usage-limit"; detail: string }
   | { kind: "timeout"; elapsedMs: number }
+  | { kind: "handoff-missing" }
+  | { kind: "handoff-unparseable"; parseError: string }
   | { kind: "malformed-result" }
   | { kind: "validation-failed"; message: string }
   | { kind: "no-transition"; state: string; event?: string }
@@ -143,11 +164,42 @@ export interface RunResult {
   trace: StepTrace[];
   node: NodeStatus;
 }
+
+// Task lists (docs/specs/_built/task-list-json/spec.md)
+export type TaskStatus = "pending" | "in-progress" | "done" | "failed";
+export type TaskPriority = "must" | "should" | "could" | "won't";
+
+export interface Task {
+  id: string;
+  title: string;
+  status: TaskStatus;
+  satisfies?: string[];
+  files?: string[];
+  priority?: TaskPriority;
+}
+
+export interface TaskRequirement {
+  id: string;
+  kind: "req" | "nfr" | "ng";
+  text: string;
+  priority?: TaskPriority;
+}
+
+export interface TaskList {
+  id: string;
+  spec?: { prd?: string; design?: string };
+  requirements?: TaskRequirement[];
+  tasks: Task[];
+}
 ```
 
 On a `running` agent dispatch, `runner` is the name the state selected
 (absent for the default runner) and `runnerKind` is the resolved runner's
 `kind` (absent when it declares none). Script dispatches carry neither.
+
+`DONE` routes a workflow to success; `FAILED` routes it to a failed
+terminal. Both are routing sentinels, not state ids. `EXIT` is a
+deprecated alias for `DONE`.
 
 An `invalid-workflow` crash means `validateWorkflow` rejected the
 workflow before the first dispatch — see [Failure

@@ -27,7 +27,7 @@ darkf runs a TypeScript workflow graph. It dispatches AI agents (Claude Code or 
 | Show the graph | `darkf render <ref>` |
 
 - `<ref>` resolves in order: a path, then `<cwd>/darkf/<ref>` (the project's workflows folder), then workflows shipped with darkf.
-- There is no `--help` flag. Bare `darkf` is an error.
+- Run `darkf --help`, `darkf help`, or `darkf help <command>` for usage. A bare `darkf` runs the workflow in the current directory; an unknown command prints `darkf run <name>` and exits 2.
 - There is no `resume` command. Resume semantics belong to each workflow. Check the journal and `git log` first. Never re-implement finished work by hand.
 - `start` prints `{"runId":...,"pid":...}` and returns. The message is positional argument 2.
 - `start` and `run` refuse to start when `darkf/` has uncommitted changes. Commit or stash first, or pass `--allow-dirty-workflow`.
@@ -42,8 +42,8 @@ Exit codes for `status`. `monitor` shares most of them:
 | 1 | crashed | crashed |
 | 2 | orphaned | orphaned |
 | 3 | running | failed |
-| 4 | failed | host-died |
-| 5 | host-died | failed-start |
+| 4 | failed or no such run | host-died |
+| 5 | host-died or ambiguous | failed-start |
 | 6 | failed-start | window elapsed, run still going |
 | 7 | no run | no run |
 

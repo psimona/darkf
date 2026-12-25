@@ -41,7 +41,7 @@ export interface HerdrReport {
  * checked before success: failure beats success. An ended view's
  * `current` is `null` once the run is over — the engine records the last
  * dispatch's terminal before `run-end`, and no state id `[*]` ever exists
- * (EXIT/DONE is a routing sentinel, not a state) — so "no open dispatch
+ * (DONE/FAILED is a routing sentinel, not a state) — so "no open dispatch
  * left, and none of the failure checks above" is the journal-proven
  * success shape. An empty
  * `previousRunIds` gives none — nothing was ever live since opencode

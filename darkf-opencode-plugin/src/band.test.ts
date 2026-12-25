@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CrashKind, EXIT } from "@psimona/darkf/src/core/index.ts";
+import { CrashKind, DONE } from "@psimona/darkf/src/core/index.ts";
 import type { PlanView, TaskListView } from "./digest.ts";
 import type { PickerEntry } from "./locate.ts";
 import { SPINNER_FRAMES } from "./spinner.ts";
@@ -78,7 +78,7 @@ function liveTasks(
 describe("bandStatus", () => {
   test("no active runs — history alone renders nothing", () => {
     const s = storeWith(
-      [view("done-1", { state: EXIT, phase: "done" })],
+      [view("done-1", { state: DONE, phase: "done" })],
       [picker("done-1", false)],
     );
     expect(bandStatus(s)).toBeUndefined();
@@ -87,7 +87,7 @@ describe("bandStatus", () => {
   test("one live run among finished ones shows that run's node, not a count", () => {
     const s = storeWith(
       [
-        view("done-1", { state: EXIT, phase: "done" }),
+        view("done-1", { state: DONE, phase: "done" }),
         view("live-1", { state: "impl", phase: "running" }, { runStartedAt: Date.now() - 5_000 }),
       ],
       [picker("done-1", false), picker("live-1", true)],
@@ -137,7 +137,7 @@ describe("bandStatus", () => {
 
   test("two active runs count", () => {
     const s = storeWith(
-      [view("a", { state: EXIT, phase: "done" }), view("b", { state: EXIT, phase: "done" })],
+      [view("a", { state: DONE, phase: "done" }), view("b", { state: DONE, phase: "done" })],
       [picker("a", true), picker("b", true)],
     );
     const status = bandStatus(s);
@@ -181,14 +181,14 @@ describe("bandStatus", () => {
   });
 
   test("ended runs show the ✓ verdict, no tone, no details", () => {
-    const s = storeWith([view("live-1", { state: EXIT, phase: "done" })], [picker("live-1", true)]);
+    const s = storeWith([view("live-1", { state: DONE, phase: "done" })], [picker("live-1", true)]);
     expect(bandStatus(s)).toEqual({ glyph: "✓", tone: undefined, fields: ["finished"] });
   });
 
   test("a finished run shows the whole duration, then its title (✓ verdict, no tone)", () => {
     const s = storeWith(
       [
-        view("live-1", { state: EXIT, phase: "done" }, {
+        view("live-1", { state: DONE, phase: "done" }, {
           runtimeMs: 272_000,
           title: "my-flow",
         } as Partial<PlanView>),
@@ -275,7 +275,7 @@ describe("bandStatus", () => {
   test("every status the band can show carries a one-cell glyph", () => {
     const statuses = [
       view("live", { state: "impl", phase: "running", startedAt: Date.now() }),
-      view("ended", { state: EXIT, phase: "done" }),
+      view("ended", { state: DONE, phase: "done" }),
       view("gone", null),
       view("stuck", { state: "impl", phase: "running" }, { stall: "stalled" }),
       view(
@@ -339,15 +339,15 @@ describe("runLine", () => {
     expect(line.text).toBe("darkf: starting…");
   });
 
-  test("EXIT maps to working with the finished line", () => {
-    const line = runLine(viewWith({ state: EXIT, phase: "done" }));
+  test("DONE maps to working with the finished line", () => {
+    const line = runLine(viewWith({ state: DONE, phase: "done" }));
     expect(line.signal).toBe("working");
     expect(line.text).toBe("darkf: finished");
   });
 
-  test("EXIT with duration and title maps to the checkmark end line", () => {
+  test("DONE with duration and title maps to the checkmark end line", () => {
     const line = runLine(
-      viewWith({ state: EXIT, phase: "done" }, { runtimeMs: 272_000, title: "my-flow" }),
+      viewWith({ state: DONE, phase: "done" }, { runtimeMs: 272_000, title: "my-flow" }),
     );
     expect(line.signal).toBe("working");
     expect(line.text).toBe("darkf: ✓ 4m32s · my-flow");

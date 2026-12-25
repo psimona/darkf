@@ -13,14 +13,17 @@ export type NodeStatus =
   | { phase: "pending" }
   | { phase: "running"; attempt: number; startedAt: number; lastHeartbeat: number; agentSessionId?: string;
       runner?: string; runnerKind?: AgentRunnerKind;
-      limitBackoff?: { probe: number; nextAttemptAt: number; waitedMs: number } }
+      agentStepCount?: number; agentIdleMs?: number;
+      nudgeAttempt?: number; nudgeReason?: CrashReason["kind"];
+      limitBackoff?: { probe: number; nextAttemptAt: number; waitedMs: number; detail?: string } }
   | { phase: "succeeded"; result: NodeResult }
+  | { phase: "failed"; result: NodeResult }
   | { phase: "crashed"; reason: CrashReason; attempt: number };
 ```
 
-`pending` carries nothing. `succeeded` carries one required field,
-`result`. The other two phases carry more than one field each, and not
-all of them are required:
+`pending` carries nothing. `succeeded` and `failed` each carry one
+required field, `result`. The other two phases carry more than one field
+each, and not all of them are required:
 
 | Phase | Field | Required | What it is |
 |---|---|---|---|
@@ -30,8 +33,12 @@ all of them are required:
 | `running` | `agentSessionId` | No | Only present once some earlier attempt's runner returned one. |
 | `running` | `runner` | No | The runner name an agent state selected. Absent for the default runner and for script dispatches. |
 | `running` | `runnerKind` | No | The resolved agent runner's `kind`. Absent when it declares none, and for script dispatches. |
-| `running` | `limitBackoff` | No | Present only while the engine is waiting out a provider usage limit — which probe this is, when the next one fires, and the total waited so far. |
-| `crashed` | `reason` | Yes | A `CrashReason` — which of the eleven shapes below. |
+| `running` | `agentStepCount` | No | Latest step count from the agent's event stream, when the runner reports progress. |
+| `running` | `agentIdleMs` | No | Milliseconds since the agent's last reported progress. |
+| `running` | `nudgeAttempt` | No | Set only while the engine is nudging this attempt (1..3). |
+| `running` | `nudgeReason` | No | The nudgeable `CrashReason` kind that triggered this nudge. |
+| `running` | `limitBackoff` | No | Present only while the engine is waiting out a provider usage limit — which probe this is, when the next one fires, the total waited so far, and the harness detail when one exists. |
+| `crashed` | `reason` | Yes | A `CrashReason` — which of the thirteen shapes below. |
 | `crashed` | `attempt` | Yes | Which attempt number crashed. |
 
 A **crash** means the mechanism itself failed. It doesn't mean the
@@ -42,6 +49,8 @@ export type CrashReason =
   | { kind: "runner-error"; error: string }
   | { kind: "usage-limit"; detail: string }
   | { kind: "timeout"; elapsedMs: number }
+  | { kind: "handoff-missing" }
+  | { kind: "handoff-unparseable"; parseError: string }
   | { kind: "malformed-result" }
   | { kind: "validation-failed"; message: string }
   | { kind: "no-transition"; state: string; event?: string }
@@ -60,6 +69,8 @@ of each variant's payload is required too, with one exception:
 | `runner-error` | `error` (required) | A runner itself threw. |
 | `usage-limit` | `detail` (required) | The provider's usage limit stayed exhausted until the leaf's wait budget ran out — `detail` is the provider line that matched. |
 | `timeout` | `elapsedMs` (required) | The dispatch outran its `timeoutMs`. |
+| `handoff-missing` | none | The dispatch succeeded without writing its handoff file. |
+| `handoff-unparseable` | `parseError` (required) | The handoff file was unreadable or not valid JSON. |
 | `malformed-result` | none | The reply didn't parse as a well-formed `NodeResult`. |
 | `validation-failed` | `message` (required) | An agent leaf's `outputType` failed its shape check, or the state's `validate` returned a rejection string. |
 | `no-transition` | `state` (required), `event` (optional) | Nothing in `on`/`next` matched the returned event — `event` is absent if the result didn't carry one either. |

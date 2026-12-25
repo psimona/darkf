@@ -11,7 +11,7 @@ answerable from a file, not a live process.
 This package carries the whole engine as source: `src/core` (shared
 vocabulary), `src/engine` (the dispatch loop), `src/kit` (agent runners,
 handoff contract, registry), and `src/cli` (the `darkf` binary). It has
-zero runtime dependencies and runs on Bun.
+one runtime dependency, Zod, and runs on Bun.
 
 ## Install
 

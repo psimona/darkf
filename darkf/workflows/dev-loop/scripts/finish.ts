@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
-import { type DispatchInfo, type NodeResult, runDir } from "@psimona/darkf/src/core/index.ts";
+import type { DispatchInfo, NodeResult } from "@psimona/darkf/src/core/index.ts";
 
 // Ported from a sibling project's build-backend finish_branch (node 4): archive
 // the spec, commit the loop's work on the feature branch, squash-merge onto
@@ -56,16 +56,6 @@ function archiveSpec(cwd: string, slug: string): { archived: boolean } | { failu
     return { failure: `archive spec failed: ${err instanceof Error ? err.message : String(err)}` };
   }
   return { archived: true };
-}
-
-// The engine that launched a run may lag the tree this workflow rides on: a
-// pre-path-model engine fills `storageRoot` instead of `runDir`. Derive the
-// run folder either way, through the path module's public `runDir` — never a
-// hand-built `.darkf` join.
-function runDirOf(info: DispatchInfo): string {
-  return (
-    info.runDir ?? runDir((info as unknown as { storageRoot: string }).storageRoot, info.runId)
-  );
 }
 
 export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): NodeResult {
@@ -171,7 +161,7 @@ export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): 
         merged: true,
         note,
         runId: info.runId,
-        journal: join(runDirOf(info), "record", "journal.jsonl"),
+        journal: join(info.runDir, "record", "journal.jsonl"),
       },
     };
   }
@@ -206,7 +196,7 @@ export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): 
       merged: true,
       note,
       runId: info.runId,
-      journal: join(runDirOf(info), "record", "journal.jsonl"),
+      journal: join(info.runDir, "record", "journal.jsonl"),
     },
   };
 }

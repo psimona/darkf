@@ -1,4 +1,4 @@
-import { type DispatchInfo, runDir } from "@psimona/darkf/src/core/index.ts";
+import type { DispatchInfo } from "@psimona/darkf/src/core/index.ts";
 
 // Ported from a sibling project's build-backend create_branch: cut feature/<slug>
 // from the current tree. Uncommitted work (the feature under construction)
@@ -7,16 +7,6 @@ import { type DispatchInfo, runDir } from "@psimona/darkf/src/core/index.ts";
 // record): its text before the first ":" must be the feature's spec folder
 // name under docs/specs/. The branch then carries the slug for every later
 // node — no per-feature file edit anywhere.
-
-// The engine that launched a run may lag the tree this workflow rides on: a
-// pre-path-model engine fills `storageRoot` instead of `runDir`. Derive the
-// run folder either way, through the path module's public `runDir` — never a
-// hand-built `.darkf` join.
-function runDirOf(info: DispatchInfo): string {
-  return (
-    info.runDir ?? runDir((info as unknown as { storageRoot: string }).storageRoot, info.runId)
-  );
-}
 
 function sh(cwd: string, ...args: string[]): [string, number] {
   const proc = Bun.spawnSync(args, { cwd, stdout: "pipe", stderr: "pipe" });
@@ -58,7 +48,7 @@ function featureSlug(cwd: string, runDir: string): { slug?: string; reason?: str
 }
 
 export default function begin(_handoff: unknown, info: DispatchInfo) {
-  const { slug, reason } = featureSlug(info.cwd, runDirOf(info));
+  const { slug, reason } = featureSlug(info.cwd, info.runDir);
   if (!slug) {
     return { event: "branch_failed", output: { reason } };
   }

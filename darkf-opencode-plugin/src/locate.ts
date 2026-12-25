@@ -4,15 +4,12 @@ import {
   darkfRootOf,
   gitRootOf,
   isPidAlive,
+  journalFile,
   listEntries,
   type RegistryEntry as RunEntry,
   readJournalText,
+  taskListFile,
 } from "@psimona/darkf";
-// The journal and task-list files of a run: the one path module derives them
-// (path-model REQ-10) and a caller computes them from the darkfRoot it
-// already holds (path-model design, "Registry reading") — this plugin is
-// such a caller, in the same repository as the module.
-import { journalFile, taskListFile } from "@psimona/darkf/src/core/run-paths.ts";
 
 /**
  * Which session a run is bound to, bound once at first detection and never
@@ -31,7 +28,7 @@ export interface RunBinding {
 const bindings = new Map<string, RunBinding>();
 
 /** One registry entry plus the facts derived from it per poll tick: the
- *  same defensive terminal classification `darkf-cli`'s `resolveRun`
+ *  same defensive terminal classification `darkf`'s `resolveRun`
  *  applies (a cached "running" status is never trusted alone), and the
  *  journal text that classification already had to read — reused for
  *  view-building so each entry's journal is read once per tick, not

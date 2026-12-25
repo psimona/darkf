@@ -7,9 +7,18 @@
   "type": "module",
   "main": "src/exports.ts",
   "types": "src/exports.ts",
+  "exports": {
+    ".": "./src/exports.ts",
+    "./src/core/index.ts": "./src/core/index.ts",
+    "./src/exports.ts": "./src/exports.ts",
+    "./src/kit/agents/claude-code.ts": "./src/kit/agents/claude-code.ts",
+    "./src/kit/agents/opencode.ts": "./src/kit/agents/opencode.ts",
+    "./src/kit/validation/zod.ts": "./src/kit/validation/zod.ts"
+  },
   "files": [
     "src",
     "workflows",
+    "!workflows/**/.darkf",
     "skills",
     "docs"
   ],

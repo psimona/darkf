@@ -97,8 +97,8 @@ type RunDir = string // new: <darkfRoot>/.darkf/run/<runId>
 - **`darkfRoot`.** Derived from `gitRoot` through the `.git` worktree metadata (REQ-3).
 - **`workflowDir`.** Folder holding `workflow.ts` (REQ-1).
 - **`runDir`.** `darkfRoot/.darkf/run/<runId>/` (REQ-4).
-- **Public derived.** `scriptsDir` and `dirs.handoff`, `dirs.artifacts`, `dirs.scratch` (REQ-7, REQ-9).
-- **Private derived.** `registryDir`, `registryEntryFile`, `processDir`, `pidFile`, `logFile`, `recordDir`, `journalFile`, `handoffDir`, `handoffFile`, `artifactsDir`, `visitArtifactsDir`, `scratchDir`, `taskListFile`. The module does not export them for callers outside `darkf` (REQ-10).
+- **Public derived.** `scriptsDir`, `journalFile`, `taskListFile` and `dirs.handoff`, `dirs.artifacts`, `dirs.scratch` (REQ-7, REQ-9). `journalFile` and `taskListFile` are public because readers such as the OpenCode plugin locate a run's journal and task list through them.
+- **Private derived.** `registryDir`, `registryEntryFile`, `processDir`, `pidFile`, `logFile`, `recordDir`, `handoffDir`, `handoffFile`, `artifactsDir`, `visitArtifactsDir`, `scratchDir`. The module does not export them for callers outside `darkf` (REQ-10).
 
 ### kit owns
 

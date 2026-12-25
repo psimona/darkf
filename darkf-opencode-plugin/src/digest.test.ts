@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   CrashKind,
-  EXIT,
+  DONE,
   JOURNAL_FORMAT_VERSION,
   type KnownJournalRecord,
   RecordType,
@@ -11,7 +11,7 @@ import {
 } from "@psimona/darkf/src/core/index.ts";
 import { buildPlanView, buildTaskListView } from "./digest.ts";
 
-// A small synthetic workflow, not darkf-cli's `series-ordering` example —
+// A small synthetic workflow, not darkf's `series-ordering` example —
 // deliberately: importing an example owned by a different package would be
 // the exact reach-through-import pattern the repo's quality-scaffold spec
 // flags as the one thing worth banning. This fixture has the one structural
@@ -27,7 +27,7 @@ const WORKFLOW: WorkflowDef = {
         Verify: { type: "script", file: "verify.ts", on: { green: "Review" } },
       },
     },
-    Review: { type: "agent", prompt: "review", on: { done: EXIT } },
+    Review: { type: "agent", prompt: "review", on: { done: DONE } },
   },
 };
 
@@ -36,11 +36,11 @@ const DUPLICATE_ID_WORKFLOW: WorkflowDef = {
   states: {
     A: {
       initial: "X",
-      states: { X: { type: "agent", prompt: "x", on: { done: EXIT } } },
+      states: { X: { type: "agent", prompt: "x", on: { done: DONE } } },
     },
     B: {
       initial: "X",
-      states: { X: { type: "agent", prompt: "x again", on: { done: EXIT } } },
+      states: { X: { type: "agent", prompt: "x again", on: { done: DONE } } },
     },
   },
 };
@@ -133,7 +133,7 @@ describe("buildPlanView", () => {
           type: "script",
           title: "Run checks",
           file: "verify.ts",
-          on: { green: EXIT },
+          on: { green: DONE },
         },
       },
     };

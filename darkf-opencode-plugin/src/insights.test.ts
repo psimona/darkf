@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CrashKind, EXIT } from "@psimona/darkf/src/core/index.ts";
+import { CrashKind, DONE } from "@psimona/darkf/src/core/index.ts";
 import type { PlanView, TaskListView } from "./digest.ts";
 import {
   compactInsight,
@@ -73,7 +73,7 @@ describe("insights", () => {
   test("statusLabel covers running, finished, stalled, crashed, and error", () => {
     expect(statusLabel(view())).toBe("running");
     expect(
-      statusLabel(view({ current: { state: EXIT, phase: "done" } as PlanView["current"] })),
+      statusLabel(view({ current: { state: DONE, phase: "done" } as PlanView["current"] })),
     ).toBe("finished");
     expect(statusLabel(view({ current: null, hasEnd: true }))).toBe("finished");
     expect(statusLabel(view({ stall: "stalled" }))).toBe("stalled");
@@ -175,7 +175,7 @@ describe("insights", () => {
 
   test("statusGlyph: ✗ on a problem, ✓ ended, ○ not started, ● live — always one cell", () => {
     expect(statusGlyph(view({ crash: { attempt: 1, reason: CrashKind.Timeout } }))).toBe("✗");
-    expect(statusGlyph(view({ current: { state: EXIT, phase: "done" } }))).toBe("✓");
+    expect(statusGlyph(view({ current: { state: DONE, phase: "done" } }))).toBe("✓");
     expect(statusGlyph(view({ current: null }))).toBe("○");
     expect(statusGlyph(view())).toBe("●");
     for (const glyph of ["✗", "✓", "○", "●"]) expect(glyph).toHaveLength(1);
@@ -184,7 +184,7 @@ describe("insights", () => {
   test("statusTone: error on a problem, accent while running, none otherwise", () => {
     expect(statusTone(view({ stall: "stalled" }))).toBe("error");
     expect(statusTone(view())).toBe("accent");
-    expect(statusTone(view({ current: { state: EXIT, phase: "done" } }))).toBeUndefined();
+    expect(statusTone(view({ current: { state: DONE, phase: "done" } }))).toBeUndefined();
     expect(statusTone(view({ current: null }))).toBeUndefined();
   });
 });
