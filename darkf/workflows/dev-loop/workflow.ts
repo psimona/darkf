@@ -39,8 +39,9 @@ import {
 // the branch name minus its feature/ prefix, and scripts read it from
 // git. No file is edited per feature. Resume is the fresh-run
 // semantics: a second run on an already-implemented tree verifies and ships
-// it. No other git automation: the human curates what the workflow leaves
-// behind (spec archive, roadmap entry, feedback note).
+// it. Finish archives the spec to docs/specs/_built/<slug> in the same commit.
+// The human curates what the workflow leaves behind (roadmap entry, feedback
+// note).
 //
 // Three bounded-loop composites, not one shared "whole build" composite,
 // because they bound three unrelated kinds of backward routing (Bounded
@@ -94,9 +95,10 @@ import {
 //   it crashed on cycle-limit the first time a real plan came out to 17
 //   tasks, even though no single task was anywhere near a runaway.
 //
-// - Landing: Finish (a script) squash-merges the feature branch onto
-//   master, and refuses the squash when master moved mid-run (the
-//   ancestor check in finish.ts). That refusal is the normal case when
+// - Landing: Finish (a script) archives docs/specs/<slug> to
+//   docs/specs/_built/<slug>, squash-merges the feature branch onto master,
+//   and refuses the squash when master moved mid-run (the ancestor check in
+//   finish.ts). That refusal is the normal case when
 //   features land in parallel (run 3c560cb7: herdr-statusline built
 //   while agent-telemetry landed on master), so merge_failed routes to
 //   MergeRepair — an agent-owned merge of master into the feature
@@ -280,7 +282,7 @@ Docs must match the spec when this run lands — drift accumulates one stale pag
   - start-here/install.md when setup, packaging, or install steps changed
 - cross-references anywhere in darkf/docs/ or README.md that now point at moved or renamed paths
 
-Do NOT touch: ROADMAP.md, darkf/feedback/, docs/specs/ (the spec archive move and roadmap entry are post-merge human curation), any file under darkf/src/ or darkf-opencode-plugin/.
+Do NOT touch: ROADMAP.md, darkf/feedback/, docs/specs/ (Finish archives the spec; the roadmap entry is human curation), any file under darkf/src/ or darkf-opencode-plugin/.
 
 If nothing user-facing changed and no doc drifted, finish with event "skipped" and put the one-line reason in the output. Otherwise make the edits and finish with event "documented". If the docs cannot be updated (for example the site is broken), finish with event "blocked" and the reason.`,
       on: { documented: "Finish", skipped: "Finish", blocked: DONE },

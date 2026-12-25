@@ -1,14 +1,18 @@
+import { existsSync, mkdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { type DispatchInfo, type NodeResult, runDir } from "@psimona/darkf/src/core/index.ts";
 
-// Ported from a sibling project's build-backend finish_branch (node 4): commit the
-// loop's work on the feature branch, squash-merge onto master as one commit
-// (subject from the prd H1), delete the branch. The run ends with the work
-// merged; no supervisor merge.
+// Ported from a sibling project's build-backend finish_branch (node 4): archive
+// the spec, commit the loop's work on the feature branch, squash-merge onto
+// master as one commit (subject from the prd H1), delete the branch. The run
+// ends with the work merged and the spec archived; no supervisor curation.
 //
 // Safety rails:
 //   - only runs on feature/<slug> — the slug comes from the branch itself
 //     (Begin cut it from the run's start message), not from any constant;
+//   - moves docs/specs/<slug> to docs/specs/_built/<slug> before the commit
+//     (already-archived specs are left alone; a second copy at the target
+//     refuses the merge);
 //   - refuses unless master is an ancestor of the branch (master must not
 //     have moved mid-run — the only case where the squash could conflict);
 //   - when a linked worktree holds master (git refuses the checkout),
@@ -26,10 +30,32 @@ function sh(cwd: string, ...args: string[]): [string, number] {
 }
 
 function prdTitle(cwd: string, slug: string): string | null {
-  const [out, rc] = sh(cwd, "head", "-1", `docs/specs/${slug}/prd.md`);
-  if (rc !== 0) return null;
-  const line = out.trim();
-  return line.startsWith("# ") ? line.slice(2).trim() : null;
+  for (const dir of [`docs/specs/${slug}`, `docs/specs/_built/${slug}`]) {
+    const [out, rc] = sh(cwd, "head", "-1", `${dir}/prd.md`);
+    if (rc !== 0) continue;
+    const line = out.trim();
+    if (line.startsWith("# ")) return line.slice(2).trim();
+  }
+  return null;
+}
+
+// Move the feature's spec folder into the built archive before the branch is
+// committed, so the archive move lands in the same merge. A missing source
+// means a repair round already archived it; both copies present refuses.
+function archiveSpec(cwd: string, slug: string): { archived: boolean } | { failure: string } {
+  const source = `docs/specs/${slug}`;
+  const dest = `docs/specs/_built/${slug}`;
+  if (!existsSync(join(cwd, source))) return { archived: false };
+  if (existsSync(join(cwd, dest))) {
+    return { failure: `cannot archive ${source}: ${dest} already exists — human merge required` };
+  }
+  try {
+    mkdirSync(join(cwd, "docs/specs/_built"), { recursive: true });
+    renameSync(join(cwd, source), join(cwd, dest));
+  } catch (err) {
+    return { failure: `archive spec failed: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  return { archived: true };
 }
 
 // The engine that launched a run may lag the tree this workflow rides on: a
@@ -57,6 +83,10 @@ export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): 
 
   const title = prdTitle(cwd, slug) ?? slug;
   const subject = `feat: ${title} (${slug})`;
+  const archive = archiveSpec(cwd, slug);
+  if ("failure" in archive) {
+    return { event: "merge_failed", output: { failure: archive.failure } };
+  }
   const add = sh(cwd, "git", "add", "-A");
   const commit = add[1] === 0 ? sh(cwd, "git", "commit", "-m", subject) : [add[0], 1];
   if (commit[1] !== 0) {
@@ -133,7 +163,8 @@ export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): 
     }
     // The run worktree stays on the feature branch, so the branch delete
     // below cannot run — keep it and say so.
-    const note = `fast-forwarded master in '${home}' to ${branch} as ${subject}; branch kept (checked out here)`;
+    const archived = archive.archived ? `; spec archived to docs/specs/_built/${slug}` : "";
+    const note = `fast-forwarded master in '${home}' to ${branch} as ${subject}; branch kept (checked out here)${archived}`;
     return {
       event: "merged",
       output: {
@@ -162,10 +193,11 @@ export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): 
   }
 
   const del = sh(cwd, "git", "branch", "-D", branch);
+  const archived = archive.archived ? `; spec archived to docs/specs/_built/${slug}` : "";
   const note =
     del[1] === 0
-      ? `squashed ${branch} to master as ${subject}; branch deleted`
-      : `merged as ${subject}; branch delete failed: ${del[0]}`;
+      ? `squashed ${branch} to master as ${subject}; branch deleted${archived}`
+      : `merged as ${subject}; branch delete failed: ${del[0]}${archived}`;
   // The runId comes from DispatchInfo — the engine's own record of this run —
   // so Feedback reads its journal by id instead of guessing a folder by mtime.
   return {

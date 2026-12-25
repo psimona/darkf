@@ -26,7 +26,7 @@ import {
 // `dispatchDirs` — ride the public barrels (REQ-10); the private derivations
 // are for darkf's own internals, which import the file directly.
 //
-// docs/specs/path-model/design.md, "Path derivation (REQ-4, REQ-10)" and
+// docs/specs/_built/path-model/design.md, "Path derivation (REQ-4, REQ-10)" and
 // "Storage".
 
 const DARKF_ROOT = "/root";

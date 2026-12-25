@@ -1,5 +1,5 @@
 // The one source of every registry and run path. The layout of `.darkf/` and
-// of a run directory is fixed here, once (docs/specs/path-model/design.md,
+// of a run directory is fixed here, once (docs/specs/_built/path-model/design.md,
 // "Path derivation" and "Storage"). Everything hangs off the five public
 // roots (REQ-1): `cwd` — the invocation directory, `gitRoot` — the nearest
 // ancestor of `cwd` that contains `.git`, `darkfRoot` — the main repository
