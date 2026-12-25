@@ -294,8 +294,26 @@ test("an old-shape entry (rootDir/storageRoot, no new fields) is skipped, not re
   );
   writeEntry(root, makeEntry("new", livePid, "/n"));
   // the run list omits the old-shape file and never reads its field names
-  expect(listEntries(root).map((e) => e.runId)).toEqual(["new"]);
-  expect(readEntry(root, "old")).toBeUndefined();
+  const orig = console.warn;
+  let warned = "";
+  console.warn = (msg: string) => {
+    warned += msg;
+  };
+  let entries: RegistryEntry[] = [];
+  let old: RegistryEntry | undefined;
+  try {
+    entries = listEntries(root);
+    old = readEntry(root, "old");
+  } finally {
+    console.warn = orig;
+  }
+  expect(entries.map((e) => e.runId)).toEqual(["new"]);
+  expect(old).toBeUndefined();
+  // the skip is visible, and still never mentions the old field names
+  expect(warned).toContain("old.json");
+  expect(warned).toContain("missing cwd, gitRoot or workflowDir");
+  expect(warned).not.toContain("rootDir");
+  expect(warned).not.toContain("storageRoot");
 });
 
 test("an entry missing just one of the new fields is skipped (REQ-6)", () => {
@@ -313,8 +331,14 @@ test("an entry missing just one of the new fields is skipped (REQ-6)", () => {
       // workflowDir missing
     }),
   );
-  expect(readEntry(root, "incomplete")).toBeUndefined();
-  expect(listEntries(root)).toEqual([]);
+  const orig = console.warn;
+  console.warn = () => {};
+  try {
+    expect(readEntry(root, "incomplete")).toBeUndefined();
+    expect(listEntries(root)).toEqual([]);
+  } finally {
+    console.warn = orig;
+  }
 });
 
 test("listEntries skips malformed JSON and structurally-bad entries without crashing", () => {

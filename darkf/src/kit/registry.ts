@@ -168,7 +168,7 @@ export function writeEntry(root: string, entry: RegistryEntry): void {
   writeFileSync(entryPath(root, entry.runId), `${JSON.stringify(entry, null, 2)}\n`);
 }
 
-function parseEntry(raw: string): RegistryEntry | null {
+function parseEntry(raw: string, label: string): RegistryEntry | null {
   let obj: unknown;
   try {
     obj = JSON.parse(raw);
@@ -179,13 +179,14 @@ function parseEntry(raw: string): RegistryEntry | null {
   const e = obj as Record<string, unknown>;
   if (e.schemaVersion !== SCHEMA_VERSION) {
     console.warn(
-      `darkf: skipping registry entry with unknown schemaVersion ${String(e.schemaVersion)}`,
+      `darkf: skipping registry entry ${label}: unknown schemaVersion ${String(e.schemaVersion)}`,
     );
     return null;
   }
   // REQ-6: an entry without the new fields is skipped, not repaired — an
   // old-shape file (`rootDir`/`storageRoot`) reads as missing fields here,
-  // and the old names are never consulted (A-1).
+  // and the old names are never consulted (A-1). Warn so an empty run list
+  // after an upgrade is not silent.
   if (
     typeof e.runId !== "string" ||
     typeof e.pid !== "number" ||
@@ -193,6 +194,9 @@ function parseEntry(raw: string): RegistryEntry | null {
     typeof e.gitRoot !== "string" ||
     typeof e.workflowDir !== "string"
   ) {
+    console.warn(
+      `darkf: skipping registry entry ${label}: missing cwd, gitRoot or workflowDir (entries from an older darkf are not migrated)`,
+    );
     return null;
   }
   return e as unknown as RegistryEntry;
@@ -205,7 +209,7 @@ export function readEntry(root: string, runId: string): RegistryEntry | undefine
   } catch {
     return undefined;
   }
-  return parseEntry(raw) ?? undefined;
+  return parseEntry(raw, `${runId}.json`) ?? undefined;
 }
 
 export function listEntries(root: string): RegistryEntry[] {
@@ -224,7 +228,7 @@ export function listEntries(root: string): RegistryEntry[] {
     } catch {
       continue;
     }
-    const entry = parseEntry(raw);
+    const entry = parseEntry(raw, name);
     if (entry) entries.push(entry);
   }
   return entries;

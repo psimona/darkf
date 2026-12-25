@@ -1618,7 +1618,13 @@ test("a failing outputType nudges in-session with the message in previousFailure
     },
   };
 
-  const result = await run({ workflow, agentRunner, scriptRunner: noopScript });
+  const events: KnownJournalRecord[] = [];
+  const result = await run({
+    workflow,
+    agentRunner,
+    scriptRunner: noopScript,
+    onEvent: (e) => events.push(e),
+  });
 
   expect(result.node.phase).toBe("succeeded");
   // 1 fresh + exactly 3 nudges, all inside outer attempt 1; the 5th call is
@@ -1638,6 +1644,17 @@ test("a failing outputType nudges in-session with the message in previousFailure
         kind: "validation-failed",
         message: "output: expected the string 'fixed'",
       },
+    });
+  }
+  // The journal says what failed, not only that a nudge happened.
+  const nudges = events.filter(
+    (e): e is Extract<KnownJournalRecord, { type: "node-nudge" }> => e.type === "node-nudge",
+  );
+  expect(nudges).toHaveLength(3);
+  for (const nudge of nudges) {
+    expect(nudge.body).toEqual({
+      reason: CrashKind.ValidationFailed,
+      text: "output: expected the string 'fixed'",
     });
   }
 });

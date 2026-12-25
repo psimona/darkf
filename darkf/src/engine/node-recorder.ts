@@ -147,7 +147,15 @@ export function createNodeRecorder(emit: (record: KnownJournalRecord) => void): 
     },
 
     nudged(tick, reason) {
-      emit({ type: RecordType.NodeNudge, tick, body: { reason: CRASH_KIND[reason.kind] } });
+      const text = crashText(reason);
+      emit({
+        type: RecordType.NodeNudge,
+        tick,
+        body: {
+          reason: CRASH_KIND[reason.kind],
+          ...(text !== undefined ? { text } : {}),
+        },
+      });
     },
 
     waited(tick, body) {

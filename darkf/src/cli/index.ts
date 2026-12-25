@@ -1182,9 +1182,11 @@ function printRecord(record: ParsedRecord, prevAt: number | null, visitStartedAt
       console.log(`${state} crashed${dwell}`);
       return;
     case RecordType.NodeNudge: {
-      const reason = (record.body as NodeNudgeBody | undefined)?.reason;
+      const body = record.body as NodeNudgeBody | undefined;
+      const reason = body?.reason;
+      const detail = body?.text?.replace(/\s+/g, " ").trim();
       console.log(
-        `${state} nudge — re-entering attempt ${record.tick.attempt} (${reason ?? "unknown"})${dwell}`,
+        `${state} nudge — re-entering attempt ${record.tick.attempt} (${reason ?? "unknown"}${detail ? `: ${detail}` : ""})${dwell}`,
       );
       return;
     }

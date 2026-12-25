@@ -81,6 +81,10 @@ export interface NodeStartedBody {
 /** `node-nudge`: the engine re-enters the attempt. */
 export interface NodeNudgeBody {
   reason: CrashKind;
+  /** The reason's text, for the kinds that carry text (for example the
+   *  validation message). Lets the journal say what failed, not only that
+   *  a nudge happened. */
+  text?: string;
 }
 
 /**

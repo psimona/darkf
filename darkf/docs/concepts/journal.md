@@ -10,8 +10,9 @@ registry (docs/specs/_built/journal). The dispatch loop records the lifecycle
 of every node visit: the dispatch opening, its heartbeats, its nudge
 re-entries and usage-limit waits, and one terminal record —
 `node-succeeded`, `node-failed` or `node-crashed` — that closes the
-visit. The run itself ends with a `run-end` record carrying the
-outcome.
+visit. A `node-nudge` body carries the reason kind and, when the reason
+has text, that text, so the journal says what failed. The run itself
+ends with a `run-end` record carrying the outcome.
 
 Each line is one envelope — `type`, `tick` and an optional `body`:
 
