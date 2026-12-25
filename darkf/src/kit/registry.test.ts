@@ -1,27 +1,28 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   CrashKind,
+  JOURNAL_FORMAT_VERSION,
   type KnownJournalRecord,
   RecordType,
   type WorkflowTick,
 } from "../core/index.ts";
-
+import { journalFile } from "../core/run-paths.ts";
 import {
+  darkfRootOf,
+  entryPath,
+  gitRootOf,
   isPidAlive,
-  journalPathFor,
   journalTerminal,
   listEntries,
-  projectRoot,
   type RegistryEntry,
   type RunResolution,
   readEntry,
+  registryDir,
   resolveRun,
   SCHEMA_VERSION,
-  storageRoot,
-  storageRootOf,
   writeEntry,
 } from "./registry.ts";
 
@@ -42,17 +43,23 @@ function freshRoot(): string {
   return root;
 }
 
+// New-shape entry (REQ-5): `cwd` is the invocation directory, `gitRoot` the
+// repository root it belongs to, `workflowDir` the folder holding
+// `workflow.ts`. `gitRoot` defaults to `cwd` — the plain-checkout case; a
+// worktree fixture passes the worktree's own root explicitly.
 function makeEntry(
   runId: string,
   pid: number,
-  rootDir: string,
+  cwd: string,
   overrides?: Partial<RegistryEntry>,
 ): RegistryEntry {
   return {
     schemaVersion: SCHEMA_VERSION,
     runId,
     pid,
-    rootDir,
+    cwd,
+    gitRoot: cwd,
+    workflowDir: join(cwd, "workflow"),
     startedAt: Date.now(),
     status: "running",
     finishedAt: null,
@@ -74,7 +81,7 @@ function start(at = 1000): KnownJournalRecord {
     type: RecordType.WorkflowStart,
     tick: { at, path: [], step: 0, attempt: 0 },
     body: {
-      formatVersion: 1,
+      formatVersion: JOURNAL_FORMAT_VERSION,
       runId: R,
       pid: 4242,
       source: { dirty: false },
@@ -111,14 +118,20 @@ function journal(records: KnownJournalRecord[]): string {
   return records.map((r) => JSON.stringify(r)).join("\n") + (records.length ? "\n" : "");
 }
 
-function writeJournal(rootDir: string, runId: string, records: KnownJournalRecord[]): string {
-  const dir = join(rootDir, ".darkf", "run", runId, "record");
-  mkdirSync(dir, { recursive: true });
-  const path = join(dir, "journal.jsonl");
+// The journal lives under the darkfRoot a reader passes to `resolveRun`
+// (REQ-4) — in these fixtures the scenario root. The path comes from the
+// core run paths module, the one source the code under test reads too.
+function writeJournal(root: string, runId: string, records: KnownJournalRecord[]): string {
+  const path = journalFile(root, runId);
+  mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, journal(records));
   return path;
 }
-// entry + journal wired together under one scenario root
+
+// entry + journal wired together under one scenario root: the registry and
+// the journal both live under `root` (the darkfRoot), while `cwd` is a
+// nested invocation directory — the shape of a run launched from a linked
+// worktree, whose storage stays beside the main `.git` (REQ-3, REQ-13).
 function seeded(
   runId: string,
   pid: number,
@@ -129,27 +142,33 @@ function seeded(
   entry: RegistryEntry;
 } {
   const root = freshRoot();
-  const rootDir = join(root, "wf");
-  const entry = makeEntry(runId, pid, rootDir, overrides);
+  const cwd = join(root, "wt");
+  const entry = makeEntry(runId, pid, cwd, { gitRoot: root, ...overrides });
   writeEntry(root, entry);
-  writeJournal(rootDir, runId, records);
+  writeJournal(root, runId, records);
   return { root, entry };
 }
 
-test("projectRoot walks up to the nearest ancestor with a .git, else returns cwd", () => {
+test("gitRootOf walks up to the nearest ancestor with a .git, else returns cwd", () => {
   const proj = join(tmpRoot, "proj");
   mkdirSync(join(proj, ".git"), { recursive: true });
   const deep = join(proj, "a", "b", "c");
   mkdirSync(deep, { recursive: true });
-  expect(projectRoot(deep)).toBe(proj);
-  expect(projectRoot(proj)).toBe(proj);
+  expect(gitRootOf(deep)).toBe(proj);
+  expect(gitRootOf(proj)).toBe(proj);
   // no .git anywhere up from an os tmpdir path -> fall back to the given dir
   const lone = join(tmpRoot, "no-git-here");
   mkdirSync(lone, { recursive: true });
-  expect(projectRoot(lone)).toBe(lone);
+  expect(gitRootOf(lone)).toBe(lone);
 });
 
-test("projectRoot keeps a linked worktree separate from its main repository root", () => {
+test("darkfRootOf falls back to cwd outside any repository (A-3)", () => {
+  const lone = join(tmpRoot, "no-git-darkf-root");
+  mkdirSync(lone, { recursive: true });
+  expect(darkfRootOf(lone)).toBe(lone);
+});
+
+test("gitRootOf keeps a linked worktree separate from the main checkout; darkfRootOf resolves the main root (REQ-2, REQ-3)", () => {
   const main = join(tmpRoot, "wt-main");
   const worktree = join(tmpRoot, "wt-linked");
   const gitDir = join(main, ".git", "worktrees", "linked");
@@ -159,26 +178,60 @@ test("projectRoot keeps a linked worktree separate from its main repository root
   mkdirSync(deep, { recursive: true });
   writeFileSync(join(worktree, ".git"), `gitdir: ${gitDir}\n`);
 
-  expect(projectRoot(worktree)).toBe(worktree);
-  expect(projectRoot(deep)).toBe(worktree);
-  expect(storageRoot(worktree)).toBe(main);
-  expect(storageRoot(deep)).toBe(main);
-  expect(storageRoot(main)).toBe(main);
+  expect(gitRootOf(worktree)).toBe(worktree);
+  expect(gitRootOf(deep)).toBe(worktree);
+  expect(darkfRootOf(worktree)).toBe(main);
+  expect(darkfRootOf(deep)).toBe(main);
+  expect(darkfRootOf(main)).toBe(main);
 });
 
-test("storageRootOf prefers the recorded storageRoot and falls back to rootDir", () => {
-  const legacy = makeEntry("legacy", livePid, "/worktree");
-  expect(storageRootOf(legacy)).toBe("/worktree");
-  const linked = makeEntry("linked", livePid, "/worktree", { storageRoot: "/main" });
-  expect(storageRootOf(linked)).toBe("/main");
-  expect(journalPathFor(linked)).toBe(
-    join("/main", ".darkf", "run", "linked", "record", "journal.jsonl"),
-  );
+test("darkfRootOf falls back to gitRoot when the worktree metadata is unreadable", () => {
+  // a .git pointer whose gitdir exists but carries no commondir
+  const noCommon = join(tmpRoot, "wt-no-commondir");
+  const plainGitDir = join(tmpRoot, "plain-gitdir");
+  mkdirSync(noCommon, { recursive: true });
+  mkdirSync(plainGitDir, { recursive: true });
+  writeFileSync(join(noCommon, ".git"), `gitdir: ${plainGitDir}\n`);
+  expect(gitRootOf(noCommon)).toBe(noCommon);
+  expect(darkfRootOf(noCommon)).toBe(noCommon);
+
+  // a .git file with no gitdir line at all
+  const noLine = join(tmpRoot, "wt-no-gitdir-line");
+  mkdirSync(noLine, { recursive: true });
+  writeFileSync(join(noLine, ".git"), "not a gitdir pointer\n");
+  expect(darkfRootOf(noLine)).toBe(noLine);
+
+  // an unreadable .git file (design "Failure Behavior": worktree metadata
+  // unreadable -> darkfRoot equals gitRoot)
+  const unreadable = join(tmpRoot, "wt-unreadable-git");
+  mkdirSync(unreadable, { recursive: true });
+  const dotGit = join(unreadable, ".git");
+  writeFileSync(dotGit, "gitdir: /nowhere\n");
+  chmodSync(dotGit, 0o000);
+  try {
+    expect(darkfRootOf(unreadable)).toBe(unreadable);
+  } finally {
+    chmodSync(dotGit, 0o644);
+  }
+});
+
+test("a written entry records cwd, gitRoot and workflowDir and no darkfRoot (REQ-5)", () => {
+  const root = freshRoot();
+  const cwd = join(root, "wt");
+  writeEntry(root, makeEntry("r1", livePid, cwd, { gitRoot: root }));
+  const raw = JSON.parse(readFileSync(entryPath(root, "r1"), "utf8")) as Record<string, unknown>;
+  expect(raw.cwd).toBe(cwd);
+  expect(raw.gitRoot).toBe(root);
+  expect(raw.workflowDir).toBe(join(cwd, "workflow"));
+  // the storage root is derived, never recorded (REQ-5) — under either name
+  expect("darkfRoot" in raw).toBe(false);
+  expect("storageRoot" in raw).toBe(false);
+  expect("rootDir" in raw).toBe(false);
 });
 
 test("registry entry round-trips through write/read, listEntries includes it", () => {
   const root = freshRoot();
-  const entry = makeEntry("r1", livePid, "/some/root", { message: "hello" });
+  const entry = makeEntry("r1", livePid, "/some/cwd", { message: "hello" });
   writeEntry(root, entry);
   expect(readEntry(root, "r1")).toEqual(entry);
   expect(listEntries(root)).toEqual([entry]);
@@ -201,11 +254,11 @@ test("readEntry returns undefined for a missing runId", () => {
 
 test("unknown schemaVersion is skipped with a warning, not a crash", () => {
   const root = freshRoot();
-  const dir = join(root, ".darkf", "registry");
+  const dir = registryDir(root);
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, "old.json"),
-    JSON.stringify({ schemaVersion: 2, runId: "old", pid: 1, rootDir: "/x" }),
+    JSON.stringify({ schemaVersion: 2, runId: "old", pid: 1, cwd: "/x", gitRoot: "/x" }),
   );
   writeEntry(root, makeEntry("new", livePid, "/n"));
 
@@ -225,14 +278,53 @@ test("unknown schemaVersion is skipped with a warning, not a crash", () => {
   expect(warned).toContain("schemaVersion");
 });
 
+test("an old-shape entry (rootDir/storageRoot, no new fields) is skipped, not repaired (A-1, REQ-6)", () => {
+  const root = freshRoot();
+  const dir = registryDir(root);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "old.json"),
+    JSON.stringify({
+      schemaVersion: SCHEMA_VERSION,
+      runId: "old",
+      pid: 1,
+      rootDir: "/wt",
+      storageRoot: "/main",
+    }),
+  );
+  writeEntry(root, makeEntry("new", livePid, "/n"));
+  // the run list omits the old-shape file and never reads its field names
+  expect(listEntries(root).map((e) => e.runId)).toEqual(["new"]);
+  expect(readEntry(root, "old")).toBeUndefined();
+});
+
+test("an entry missing just one of the new fields is skipped (REQ-6)", () => {
+  const root = freshRoot();
+  const dir = registryDir(root);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "incomplete.json"),
+    JSON.stringify({
+      schemaVersion: SCHEMA_VERSION,
+      runId: "incomplete",
+      pid: 1,
+      cwd: "/wt",
+      gitRoot: "/main",
+      // workflowDir missing
+    }),
+  );
+  expect(readEntry(root, "incomplete")).toBeUndefined();
+  expect(listEntries(root)).toEqual([]);
+});
+
 test("listEntries skips malformed JSON and structurally-bad entries without crashing", () => {
   const root = freshRoot();
-  const dir = join(root, ".darkf", "registry");
+  const dir = registryDir(root);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "garbage.json"), "{not json at all");
   writeFileSync(
     join(dir, "badshape.json"),
-    JSON.stringify({ schemaVersion: SCHEMA_VERSION, runId: 42, pid: 1, rootDir: "/x" }),
+    JSON.stringify({ schemaVersion: SCHEMA_VERSION, runId: 42, pid: 1, cwd: "/x" }),
   );
   writeEntry(root, makeEntry("good", livePid, "/g"));
   expect(listEntries(root).map((e) => e.runId)).toEqual(["good"]);
@@ -285,7 +377,7 @@ test("case 1: no registry dir / empty -> nothing to monitor", () => {
     recentFinished: undefined,
   });
   const empty = freshRoot();
-  mkdirSync(join(empty, ".darkf", "registry"), { recursive: true });
+  mkdirSync(registryDir(empty), { recursive: true });
   expect(resolveRun(empty)).toEqual({ kind: "none", recentFinished: undefined });
 });
 
@@ -387,9 +479,9 @@ test("case 8: no --run, 2+ cached running with live PIDs -> ambiguous, listing t
 
 test("case 9: no --run, 2+ cached running, only one live -> resolve to the live one, warn about the rest", () => {
   const root = freshRoot();
-  writeEntry(root, makeEntry("dead-one", deadPid, "/d"));
-  writeEntry(root, makeEntry("live-one", livePid, "/l"));
-  writeJournal(join(root, "/l"), "live-one", [start(), opened("S", 2000)]);
+  writeEntry(root, makeEntry("dead-one", deadPid, join(root, "d")));
+  writeEntry(root, makeEntry("live-one", livePid, join(root, "l")));
+  writeJournal(root, "live-one", [start(), opened("S", 2000)]);
   const orig = console.warn;
   let warned = "";
   console.warn = (msg: string) => {
@@ -433,12 +525,10 @@ test("a dead cached-running entry with a terminal journal is written back as fin
 
 test("write-back dissolves the ambiguity between a finished run and an orphaned one", () => {
   const root = freshRoot();
-  const doneDir = join(root, "done");
-  writeEntry(root, makeEntry("done", deadPid, doneDir));
-  writeJournal(doneDir, "done", [start(), opened("S", 2500), nodeOk("S", 2500), endRun("failed")]);
-  const orphanDir = join(root, "orphan");
-  writeEntry(root, makeEntry("orphan", deadPid, orphanDir));
-  writeJournal(orphanDir, "orphan", [start(), opened("S", 2000)]);
+  writeEntry(root, makeEntry("done", deadPid, join(root, "done")));
+  writeJournal(root, "done", [start(), opened("S", 2500), nodeOk("S", 2500), endRun("failed")]);
+  writeEntry(root, makeEntry("orphan", deadPid, join(root, "orphan")));
+  writeJournal(root, "orphan", [start(), opened("S", 2000)]);
 
   // both start cached "running" and dead -> refuse to guess
   expect(resolveRun(root).kind).toBe("ambiguous");
@@ -455,11 +545,4 @@ test("a dead cached-running entry with no terminal journal stays running on disk
   const kept = readEntry(root, "killed");
   expect(kept?.status).toBe("running");
   expect(kept?.finishedAt).toBeNull();
-});
-
-test("journalPathFor points at the run's journal under its rootDir", () => {
-  const entry = makeEntry("r1", livePid, "/root");
-  expect(journalPathFor(entry)).toBe(
-    join("/root", ".darkf", "run", "r1", "record", "journal.jsonl"),
-  );
 });

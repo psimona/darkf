@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { AgentStateDef, DispatchInfo, NodeResult } from "../../core/index.ts";
-import { handoffFilePath } from "../../core/index.ts";
+import { handoffFileName } from "../../core/run-paths.ts";
 
 // Shared, harness-agnostic half of the agent-handoff contract. See
 // docs/specs/_built/agent-handoff/spec.md and docs/specs/_built/journal/design.md
@@ -9,19 +10,17 @@ import { handoffFilePath } from "../../core/index.ts";
 
 /**
  * The handoff file of one visit:
- * `record/handoff/<step, 5 digits>-<nodeId>.<attempt>.json` under
- * `.darkf/run/<runId>/` (REQ-15, REQ-5, D-8, D-22). One source of run paths:
- * this delegates to the core run paths instead of joining the name by hand
- * (D-19).
+ * `<handoffDir>/<step, 5 digits>-<nodeId>.<attempt>.json` — the name from
+ * the one path module (REQ-15, D-8, D-22), composed onto the visit's
+ * handoff folder, which `DispatchInfo.dirs.handoff` carries (REQ-7).
  */
 export function handoffPath(
-  rootDir: string,
-  runId: string,
+  handoffDir: string,
   step: number,
   nodeId: string,
   attempt: number,
 ): string {
-  return handoffFilePath(rootDir, runId, step, nodeId, attempt);
+  return join(handoffDir, handoffFileName(step, nodeId, attempt));
 }
 
 /**

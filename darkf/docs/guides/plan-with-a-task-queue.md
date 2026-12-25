@@ -107,7 +107,7 @@ interface Task {
 }
 
 export default function next(_handoff: NodeResult, info: DispatchInfo): NodeResult {
-  const path = join(info.rootDir, "tasks.json");
+  const path = join(info.cwd, "tasks.json");
   const tasks: Task[] = JSON.parse(readFileSync(path, "utf8"));
   const task = tasks.find((t) => t.status === "pending");
   if (!task) return { event: "empty" };
@@ -131,7 +131,7 @@ interface Task {
 }
 
 export default function record(_handoff: NodeResult, info: DispatchInfo): NodeResult {
-  const path = join(info.rootDir, "tasks.json");
+  const path = join(info.cwd, "tasks.json");
   const tasks: Task[] = JSON.parse(readFileSync(path, "utf8"));
   const task = tasks.find((t) => t.status === "in-progress");
   if (!task) throw new Error("no in-progress task to record");

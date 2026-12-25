@@ -100,7 +100,7 @@ export function formatRunTimestamp(at: number): string {
 }
 
 function pathLabel(entry: PickerEntry["entry"], file: string): string {
-  const rel = relative(entry.rootDir, file);
+  const rel = relative(entry.gitRoot, file);
   if (!rel.startsWith("..")) return rel;
   const home = homedir();
   if (file === home) return "~";
@@ -108,16 +108,17 @@ function pathLabel(entry: PickerEntry["entry"], file: string): string {
   return file;
 }
 
-/** The workflow's `workflow.ts`, relative to the run's project (git) root.
- *  Workflows outside that root have no meaningful root-relative path; they
- *  use `~` for a home path and the absolute path otherwise. */
+/** The workflow's `workflow.ts`, relative to the run's git root (the
+ *  worktree the run belongs to, path-model REQ-15). Workflows outside that
+ *  root have no meaningful root-relative path; they use `~` for a home path
+ *  and the absolute path otherwise. */
 export function workflowFileLabel(entry: PickerEntry["entry"] | undefined): string {
   if (entry === undefined || !entry.workflowDir) return "";
   return pathLabel(entry, join(entry.workflowDir, "workflow.ts"));
 }
 
 /** A script node's file, resolved under the workflow's `scripts/` folder and
- *  shown relative to the run's project root when possible. */
+ *  shown relative to the run's git root when possible. */
 export function scriptFileLabel(entry: PickerEntry["entry"] | undefined, file: string): string {
   if (entry?.workflowDir === undefined) return file;
   return pathLabel(entry, join(entry.workflowDir, "scripts", file));

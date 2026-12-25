@@ -24,9 +24,9 @@ import {
   type KnownJournalRecord,
   RecordType,
   type RejectReason,
-  runDirPath,
   type WorkflowTick,
 } from "../core/index.ts";
+import { runDir as runDirPath } from "../core/run-paths.ts";
 
 /** What an artifacts writer hands its records and markers to. */
 export interface ArtifactsWriterDeps {
@@ -61,11 +61,11 @@ export interface ArtifactsWriter {
  * accepted attempt (D-5, D-8).
  */
 export function createArtifactsWriter(
-  rootDir: string,
+  darkfRoot: string,
   runId: string,
   deps: ArtifactsWriterDeps,
 ): ArtifactsWriter {
-  const runDir = runDirPath(rootDir, runId);
+  const runDir = runDirPath(darkfRoot, runId);
   // The checked-in references of the run, in hand-over order, grouped by
   // visit. The visit's identity is the node path and the step (D-5): the
   // attempt is not part of it — a retried visit stays one visit, and the

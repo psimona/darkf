@@ -2,7 +2,7 @@ import { type FSWatcher, readFileSync, statSync, watch } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Plugin } from "@opencode/plugin/tui";
-import { journalPathFor, type RegistryEntry as RunEntry } from "@psimona/darkf";
+import type { RegistryEntry as RunEntry } from "@psimona/darkf";
 import type { WorkflowDef } from "@psimona/darkf/src/core/index.ts";
 import { createSignal } from "solid-js";
 import { buildPlanView, buildTaskListView, type PlanView, type TaskListView } from "./digest.ts";
@@ -12,9 +12,9 @@ import {
   forgetUnless,
   type PickerEntry,
   type RunBinding,
+  type RunEntryState,
   runEntryStates,
   runTitle,
-  taskListPathFor,
 } from "./locate.ts";
 
 const POLL_MS = 1000;
@@ -32,6 +32,27 @@ const SPIN_MS = 250;
 // workflows tab's catalog (workflows-tab.tsx), whose per-entry `import()`
 // this is — one loader, one cache, both consumers.
 const workflowCache = new Map<string, WorkflowDef | null>();
+
+/** One run's view, rebuilt from the state's journal text. A journal this
+ *  darkf cannot read — an unsupported formatVersion (path-model REQ-12) —
+ *  fails the fold and must not lose the run: the design shows the reader
+ *  error as the run's failure message, so the view is rebuilt from no
+ *  journal text with the error in its `workflowError` slot. */
+async function buildView(entry: RunEntry, state: RunEntryState): Promise<PlanView> {
+  try {
+    return buildPlanView(
+      entry.runId,
+      await loadWorkflowCached(entry.workflowDir),
+      state.journalText,
+      runTitle(entry),
+    );
+  } catch (err) {
+    return {
+      ...buildPlanView(entry.runId, undefined, "", runTitle(entry)),
+      workflowError: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
 
 export async function loadWorkflowCached(
   workflowDir: string | undefined,
@@ -131,13 +152,13 @@ export function startStore(context: Plugin.Context, directory: () => string): Li
     }
   }
 
-  function ensureWatcher(entry: RunEntry): void {
-    if (watchers.has(entry.runId)) return;
+  function ensureWatcher(runId: string, journalPath: string): void {
+    if (watchers.has(runId)) return;
     try {
-      const watcher = watch(journalPathFor(entry), { persistent: false }, () => {
+      const watcher = watch(journalPath, { persistent: false }, () => {
         void refresh();
       });
-      watchers.set(entry.runId, watcher);
+      watchers.set(runId, watcher);
     } catch {
       // Journal file may not exist yet (run just registered, hasn't written
       // its first event) — retried next tick via this same `ensureWatcher`
@@ -149,13 +170,13 @@ export function startStore(context: Plugin.Context, directory: () => string): Li
   // Same pattern as the journal watcher, one file over: tasks.json may not
   // exist yet (the run hasn't written its plan) — retried next tick until
   // the watch takes, with the 1s poll covering the gap.
-  function ensureTaskWatcher(entry: RunEntry): void {
-    if (taskWatchers.has(entry.runId)) return;
+  function ensureTaskWatcher(runId: string, taskListPath: string): void {
+    if (taskWatchers.has(runId)) return;
     try {
-      const watcher = watch(taskListPathFor(entry), { persistent: false }, () => {
+      const watcher = watch(taskListPath, { persistent: false }, () => {
         void refresh();
       });
-      taskWatchers.set(entry.runId, watcher);
+      taskWatchers.set(runId, watcher);
     } catch {
       // retried next tick, same as the journal watcher
     }
@@ -176,9 +197,9 @@ export function startStore(context: Plugin.Context, directory: () => string): Li
 
   /** `undefined` = tasks.json absent (the tasks tab hides) — distinct from
    *  `""`-ish contents, which count as invalid instead. */
-  function readTaskListText(entry: RunEntry): string | undefined {
+  function readTaskListText(taskListPath: string): string | undefined {
     try {
-      return readFileSync(taskListPathFor(entry), "utf8");
+      return readFileSync(taskListPath, "utf8");
     } catch {
       return undefined;
     }
@@ -208,32 +229,27 @@ export function startStore(context: Plugin.Context, directory: () => string): Li
       // Live runs rebuild every tick (their journal is moving); past runs
       // take the memo unless the journal mtime moved, which for a finished
       // run it never does.
-      const journalMtime = mtimeOf(journalPathFor(entry));
+      const journalMtime = mtimeOf(state.journalPath);
       const cachedView = viewCache.get(entry.runId);
       const view =
         state.active || cachedView === undefined || cachedView.mtimeMs !== journalMtime
-          ? buildPlanView(
-              entry.runId,
-              await loadWorkflowCached(entry.workflowDir),
-              state.journalText,
-              runTitle(entry),
-            )
+          ? await buildView(entry, state)
           : cachedView.view;
       viewCache.set(entry.runId, { mtimeMs: journalMtime, view });
       next.set(entry.runId, view);
 
-      const tasksMtime = mtimeOf(taskListPathFor(entry));
+      const tasksMtime = mtimeOf(state.taskListPath);
       const cachedTasks = taskCache.get(entry.runId);
       const taskView =
         state.active || cachedTasks === undefined || cachedTasks.mtimeMs !== tasksMtime
-          ? buildTaskListView(entry.runId, readTaskListText(entry))
+          ? buildTaskListView(entry.runId, readTaskListText(state.taskListPath))
           : cachedTasks.view;
       taskCache.set(entry.runId, { mtimeMs: tasksMtime, view: taskView });
       nextTasks.set(entry.runId, taskView);
 
       if (state.active) {
-        ensureWatcher(entry);
-        ensureTaskWatcher(entry);
+        ensureWatcher(entry.runId, state.journalPath);
+        ensureTaskWatcher(entry.runId, state.taskListPath);
       }
     }
 

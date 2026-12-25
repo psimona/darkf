@@ -7,6 +7,16 @@ export { listWorkflows, type WorkflowListing } from "./cli/index.ts";
 export * from "./core/journal.ts";
 export * from "./core/records.ts";
 export * from "./core/run-fold.ts";
+// The public derived paths of the one path module (path-model REQ-10): only
+// `runDir`, `scriptsDir` and `dispatchDirs` — the private registry, process,
+// record and scratch paths are not part of the package's public surface.
+export {
+  type DarkfRoot,
+  dispatchDirs,
+  type RunDir,
+  runDir,
+  scriptsDir,
+} from "./core/run-paths.ts";
 export * from "./core/shape.ts";
 export * from "./core/usage.ts";
 export * from "./kit/registry.ts";

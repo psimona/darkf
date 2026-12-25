@@ -37,7 +37,7 @@ afterAll(() => rmSync(testRootDir, { recursive: true, force: true }));
 
 /** A run over the scratch root: the journal lands where readJournal reads it. */
 function runHere(opts: Parameters<typeof run>[0]) {
-  return run({ ...opts, rootDir: testRootDir });
+  return run({ ...opts, cwd: testRootDir });
 }
 
 /** The typed journal a run wrote, read back through `parseJournal`. */
@@ -206,8 +206,9 @@ describe("the kit log function over a run (REQ-14)", () => {
 
 // The check-in helper (docs/specs/_built/journal/design.md, "The check-in helper
 // (kit)", REQ-7, REQ-17, NFR-4). A script writes its source files into the
-// workspace — the engine never reads that folder (D-18) — and hands them to
-// `checkInArtifact` with the node id and the dispatch info it received.
+// scratch folder — the engine never reads that folder (D-18) — and hands
+// them to `checkInArtifact` with the node id and the dispatch info it
+// received.
 
 describe("checkInArtifact over a run (REQ-7)", () => {
   test("a check-in below the limit copies the file into record/artifacts/ and journals its FileRef", async () => {
@@ -217,12 +218,12 @@ describe("checkInArtifact over a run (REQ-7)", () => {
     };
     const refs: FileRef[] = [];
     const scriptRunner: ScriptRunner = {
-      run: async (_id, _def, _handoff, _baseDir, info) => {
-        mkdirSync(info.dirs.workspace, { recursive: true });
-        writeFileSync(join(info.dirs.workspace, "report.txt"), "artifact bytes");
-        writeFileSync(join(info.dirs.workspace, "data.json"), "{}");
-        const report = await checkInArtifact(join(info.dirs.workspace, "report.txt"), "Solo", info);
-        const data = await checkInArtifact(join(info.dirs.workspace, "data.json"), "Solo", info);
+      run: async (_id, _def, _handoff, _scriptsDir, info) => {
+        mkdirSync(info.dirs.scratch, { recursive: true });
+        writeFileSync(join(info.dirs.scratch, "report.txt"), "artifact bytes");
+        writeFileSync(join(info.dirs.scratch, "data.json"), "{}");
+        const report = await checkInArtifact(join(info.dirs.scratch, "report.txt"), "Solo", info);
+        const data = await checkInArtifact(join(info.dirs.scratch, "data.json"), "Solo", info);
         // Each reference names the copy under the run directory, relative
         // to it, with the visit's step and attempt in the folder (REQ-7, D-1).
         expect(report.path).toBe(join("record", "artifacts", "00001-Solo.1", "report.txt"));
@@ -271,11 +272,11 @@ describe("checkInArtifact over a run (REQ-7)", () => {
     let refusal: unknown;
     let sourcePath = "";
     const scriptRunner: ScriptRunner = {
-      run: async (_id, _def, _handoff, _baseDir, info) => {
-        mkdirSync(info.dirs.workspace, { recursive: true });
+      run: async (_id, _def, _handoff, _scriptsDir, info) => {
+        mkdirSync(info.dirs.scratch, { recursive: true });
         // An 11 MB file, the case the design's check names (NFR-4): the cap
         // plus a megabyte.
-        sourcePath = join(info.dirs.workspace, "big.bin");
+        sourcePath = join(info.dirs.scratch, "big.bin");
         writeFileSync(sourcePath, Buffer.alloc(MAX_ARTIFACT_BYTES + 1024 * 1024, 0x61));
         try {
           await checkInArtifact(sourcePath, "Solo", info);
@@ -318,8 +319,8 @@ describe("checkInArtifact over a run (REQ-7)", () => {
     let refusal: unknown;
     let sourcePath = "";
     const scriptRunner: ScriptRunner = {
-      run: async (_id, _def, _handoff, _baseDir, info) => {
-        sourcePath = join(info.dirs.workspace, "gone.txt");
+      run: async (_id, _def, _handoff, _scriptsDir, info) => {
+        sourcePath = join(info.dirs.scratch, "gone.txt");
         try {
           await checkInArtifact(sourcePath, "Solo", info);
         } catch (err) {
@@ -351,9 +352,9 @@ describe("checkInArtifact over a run (REQ-7)", () => {
     let first: FileRef | undefined;
     let refusal: unknown;
     const scriptRunner: ScriptRunner = {
-      run: async (_id, _def, _handoff, _baseDir, info) => {
-        mkdirSync(info.dirs.workspace, { recursive: true });
-        const source = join(info.dirs.workspace, "report.txt");
+      run: async (_id, _def, _handoff, _scriptsDir, info) => {
+        mkdirSync(info.dirs.scratch, { recursive: true });
+        const source = join(info.dirs.scratch, "report.txt");
         writeFileSync(source, "first bytes");
         first = await checkInArtifact(source, "Solo", info);
         // The same name again, with new content: the visit's folder already

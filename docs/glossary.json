@@ -37,17 +37,45 @@
       "avoid": [],
       "confusableWith": []
     },
+    "cwd": {
+      "definition": "The directory a run starts from. Agents and scripts run here.",
+      "variations": ["invocation cwd", "invocation directory"],
+      "avoid": [],
+      "confusableWith": []
+    },
     "darkf": {
       "definition": "The engine and command line tool that run a workflow as a graph of states.",
       "variations": [],
       "avoid": [],
       "confusableWith": []
     },
+    "darkfRoot": {
+      "definition": "The main repository root that holds .darkf/. darkf derives it from gitRoot, so it stays the main checkout when a run starts in a linked worktree.",
+      "variations": [],
+      "avoid": [],
+      "confusableWith": [
+        {
+          "word": "gitRoot",
+          "difference": "gitRoot is the nearest ancestor of cwd with a .git entry. In a linked worktree gitRoot is the worktree and darkfRoot is the main checkout."
+        }
+      ]
+    },
     "dispatch": {
       "definition": "One start of an agent for a state of a workflow.",
       "variations": ["dispatches", "dispatched"],
       "avoid": [],
       "confusableWith": []
+    },
+    "gitRoot": {
+      "definition": "The nearest ancestor of cwd that contains a .git entry. A linked worktree is its own gitRoot.",
+      "variations": [],
+      "avoid": [],
+      "confusableWith": [
+        {
+          "word": "darkfRoot",
+          "difference": "darkfRoot holds .darkf/ and stays the main checkout. gitRoot is the worktree when cwd is one."
+        }
+      ]
     },
     "handoff": {
       "definition": "The file with the result of a node, with an event and an output.",
@@ -144,6 +172,12 @@
       "avoid": [],
       "confusableWith": []
     },
+    "record": {
+      "definition": "The folder of one run that holds the journal, the handoff files and the check-in folders: runDir/record/.",
+      "variations": [],
+      "avoid": [],
+      "confusableWith": []
+    },
     "reconcile": {
       "definition": "To compare an entry of the run registry with the journal and make the entry agree.",
       "variations": ["reconciles", "reconciled", "reconciliation"],
@@ -159,6 +193,12 @@
     "resume": {
       "definition": "To start a run again from its journal.",
       "variations": ["resumed", "resumes"],
+      "avoid": [],
+      "confusableWith": []
+    },
+    "runDir": {
+      "definition": "The folder of one run: darkfRoot/.darkf/run/<runId>/.",
+      "variations": ["run directory"],
       "avoid": [],
       "confusableWith": []
     },
@@ -182,6 +222,18 @@
           "difference": "A package registry is where npm packages are published."
         }
       ]
+    },
+    "scratch": {
+      "definition": "The working folder of a workflow: runDir/scratch/. The engine never reads it.",
+      "variations": ["scratch space"],
+      "avoid": [],
+      "confusableWith": []
+    },
+    "scriptsDir": {
+      "definition": "The script folder of a workflow: workflowDir/scripts/.",
+      "variations": [],
+      "avoid": [],
+      "confusableWith": []
     },
     "sentinel": {
       "definition": "A reserved target that ends a run, DONE or FAILED.",
@@ -216,6 +268,12 @@
     "timeline": {
       "definition": "The events of a run in order, as the journal shows them.",
       "variations": ["timelines"],
+      "avoid": [],
+      "confusableWith": []
+    },
+    "workflowDir": {
+      "definition": "The folder that holds workflow.ts.",
+      "variations": [],
       "avoid": [],
       "confusableWith": []
     }

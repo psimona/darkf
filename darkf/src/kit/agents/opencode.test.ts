@@ -264,18 +264,18 @@ describe("opencodeRunner usage-limit classification + resume", () => {
     agent: { model: "test-model" },
   };
 
-  /** Installs a scripted fake binary and a per-test scratch rootDir. The
-   *  builder receives the rootDir and the argv log path, both baked into the
+  /** Installs a scripted fake binary and a per-test scratch root. The
+   *  builder receives the root and the argv log path, both baked into the
    *  script text. */
-  function install(build: (rootDir: string, argvFile: string) => string): {
-    rootDir: string;
+  function install(build: (root: string, argvFile: string) => string): {
+    root: string;
     argvFile: string;
   } {
-    const rootDir = mkdtempSync(join(tmpdir(), "darkf-opencode-run-"));
-    const argvFile = join(rootDir, "argv.bin");
-    writeFileSync(join(fakeDir, "opencode"), `#!/bin/sh\n${build(rootDir, argvFile)}\n`);
+    const root = mkdtempSync(join(tmpdir(), "darkf-opencode-run-"));
+    const argvFile = join(root, "argv.bin");
+    writeFileSync(join(fakeDir, "opencode"), `#!/bin/sh\n${build(root, argvFile)}\n`);
     chmodSync(join(fakeDir, "opencode"), 0o755);
-    return { rootDir, argvFile };
+    return { root, argvFile };
   }
 
   function readArgv(argvFile: string): string[] {
@@ -284,26 +284,32 @@ describe("opencodeRunner usage-limit classification + resume", () => {
       .filter((arg) => arg.length > 0);
   }
 
-  function info(rootDir: string, over: Partial<DispatchInfo> = {}): DispatchInfo {
+  /** The visit's handoff folder under a scratch root — what `info.dirs.handoff` carries. */
+  function handoffDirOf(root: string): string {
+    return join(root, ".darkf", "run", RUN_ID, "record", "handoff");
+  }
+
+  function info(root: string, over: Partial<DispatchInfo> = {}): DispatchInfo {
+    const runDirPath = join(root, ".darkf", "run", RUN_ID);
     return {
       runId: RUN_ID,
       validEvents: ["ok"],
       hasFallback: false,
       attempt: 1,
       step: 1,
-      rootDir,
-      storageRoot: rootDir,
+      cwd: root,
+      runDir: runDirPath,
       dirs: {
-        handoff: join(rootDir, ".darkf", "run", RUN_ID, "record", "handoff"),
-        artifacts: join(rootDir, ".darkf", "run", RUN_ID, "record", "artifacts"),
-        workspace: join(rootDir, ".darkf", "run", RUN_ID, "workspace"),
+        handoff: join(runDirPath, "record", "handoff"),
+        artifacts: join(runDirPath, "record", "artifacts"),
+        scratch: join(runDirPath, "scratch"),
       },
       ...over,
     };
   }
 
-  function successScript(rootDir: string, argvFile: string, sessionId: string): string {
-    const handoffFile = handoffPath(rootDir, RUN_ID, 1, "N", 1);
+  function successScript(root: string, argvFile: string, sessionId: string): string {
+    const handoffFile = handoffPath(handoffDirOf(root), 1, "N", 1);
     return [
       `printf '%s\\0' "$@" > "${argvFile}"`,
       `echo '{"type":"step_finish","part":{"reason":"stop","sessionID":"${sessionId}"}}'`,
@@ -313,28 +319,28 @@ describe("opencodeRunner usage-limit classification + resume", () => {
   }
 
   test("opencode run receives no backplane token", async () => {
-    const tokenFile = (rootDir: string) => join(rootDir, "token.txt");
-    const { rootDir } = install((rootDir, argvFile) =>
+    const tokenFile = (root: string) => join(root, "token.txt");
+    const { root } = install((root, argvFile) =>
       [
-        `if [ -n "$DARKF_BACKPLANE_TOKEN" ]; then printf '%s' "$DARKF_BACKPLANE_TOKEN" > "${tokenFile(rootDir)}"; else printf 'hidden' > "${tokenFile(rootDir)}"; fi`,
-        successScript(rootDir, argvFile, "sess-env"),
+        `if [ -n "$DARKF_BACKPLANE_TOKEN" ]; then printf '%s' "$DARKF_BACKPLANE_TOKEN" > "${tokenFile(root)}"; else printf 'hidden' > "${tokenFile(root)}"; fi`,
+        successScript(root, argvFile, "sess-env"),
       ].join("\n"),
     );
     const saved = process.env.DARKF_BACKPLANE_TOKEN;
     process.env.DARKF_BACKPLANE_TOKEN = "opencode-secret-token";
     try {
-      const result = await opencodeRunner.run("N", def, {}, info(rootDir));
+      const result = await opencodeRunner.run("N", def, {}, info(root));
       expect(result.event).toBe("ok");
-      expect(readFileSync(tokenFile(rootDir), "utf8")).toBe("hidden");
+      expect(readFileSync(tokenFile(root), "utf8")).toBe("hidden");
     } finally {
       if (saved === undefined) delete process.env.DARKF_BACKPLANE_TOKEN;
       else process.env.DARKF_BACKPLANE_TOKEN = saved;
-      rmSync(rootDir, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
     }
   });
 
   test("a non-zero exit with the captured limit message classifies usage-limit, with the evidence-gated session id", async () => {
-    const { rootDir } = install((_rootDir, _argvFile) =>
+    const { root } = install((_root, _argvFile) =>
       [
         `echo 'Usage limit reached for 5 hour. Your limit will reset at 2026-11-01 06:58:19' 1>&2`,
         `echo '{"type":"step_finish","part":{"reason":"stop","sessionID":"sess-wall"}}'`,
@@ -344,7 +350,7 @@ describe("opencodeRunner usage-limit classification + resume", () => {
 
     let thrown: unknown;
     try {
-      await opencodeRunner.run("N", def, {}, info(rootDir));
+      await opencodeRunner.run("N", def, {}, info(root));
     } catch (err) {
       thrown = err;
     }
@@ -356,17 +362,17 @@ describe("opencodeRunner usage-limit classification + resume", () => {
       detail: "Usage limit reached for 5 hour. Your limit will reset at 2026-11-01 06:58:19",
     });
     expect(failure.agentSessionId).toBe("sess-wall");
-    rmSync(rootDir, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
   });
 
   test("a non-zero exit with a non-limit API error stays runner-error", async () => {
-    const { rootDir } = install((_rootDir, _argvFile) =>
+    const { root } = install((_root, _argvFile) =>
       [`echo 'API error: 500 backend exploded' 1>&2`, `exit 1`].join("\n"),
     );
 
     let thrown: unknown;
     try {
-      await opencodeRunner.run("N", def, {}, info(rootDir));
+      await opencodeRunner.run("N", def, {}, info(root));
     } catch (err) {
       thrown = err;
     }
@@ -377,18 +383,18 @@ describe("opencodeRunner usage-limit classification + resume", () => {
       kind: "runner-error",
       error: expect.stringContaining("500 backend exploded"),
     });
-    rmSync(rootDir, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
   });
 
   async function failWith(script: string): Promise<AgentFailure> {
-    const { rootDir } = install(() => script);
+    const { root } = install(() => script);
     let thrown: unknown;
     try {
-      await opencodeRunner.run("N", def, {}, info(rootDir));
+      await opencodeRunner.run("N", def, {}, info(root));
     } catch (err) {
       thrown = err;
     }
-    rmSync(rootDir, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
     expect(thrown).toBeInstanceOf(AgentFailure);
     return thrown as AgentFailure;
   }
@@ -456,7 +462,7 @@ describe("opencodeRunner usage-limit classification + resume", () => {
   });
 
   test("an exit-0 + missing-handoff output with a limit string inside an agent JSON line stays handoff-missing", async () => {
-    const { rootDir } = install((_rootDir, _argvFile) =>
+    const { root } = install((_root, _argvFile) =>
       [
         `echo '{"type":"message","part":{"text":"note to self: mind the usage limit"}}'`,
         `exit 0`,
@@ -465,21 +471,21 @@ describe("opencodeRunner usage-limit classification + resume", () => {
 
     let thrown: unknown;
     try {
-      await opencodeRunner.run("N", def, {}, info(rootDir));
+      await opencodeRunner.run("N", def, {}, info(root));
     } catch (err) {
       thrown = err;
     }
 
     expect(thrown).toBeInstanceOf(AgentFailure);
     expect((thrown as AgentFailure).crashReason).toEqual({ kind: "handoff-missing" });
-    rmSync(rootDir, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
   });
 
   test("resume: previousFailure usage-limit + agentSessionId dispatches -s and the continuation prompt, not the fresh prompt", async () => {
-    const { rootDir, argvFile } = install((dir, argv) => successScript(dir, argv, "sess-9"));
+    const { root, argvFile } = install((dir, argv) => successScript(dir, argv, "sess-9"));
 
     const result = await opencodeRunner.run("N", def, {}, {
-      ...info(rootDir),
+      ...info(root),
       previousFailure: { kind: "usage-limit", detail: "Usage limit reached for 5 hour." },
       agentSessionId: "sess-9",
     } as DispatchInfo);
@@ -495,14 +501,14 @@ describe("opencodeRunner usage-limit classification + resume", () => {
     expect(prompt).toContain("write your result as JSON to this exact path");
     // ...and the full fresh prompt is NOT replayed.
     expect(prompt).not.toContain("FRESH-PROMPT-MARKER");
-    rmSync(rootDir, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
   });
 
   test("resume without a session id (no persisted evidence) dispatches fresh, without -s", async () => {
-    const { rootDir, argvFile } = install((dir, argv) => successScript(dir, argv, "sess-unused"));
+    const { root, argvFile } = install((dir, argv) => successScript(dir, argv, "sess-unused"));
 
     const result = await opencodeRunner.run("N", def, {}, {
-      ...info(rootDir),
+      ...info(root),
       previousFailure: { kind: "usage-limit", detail: "Usage limit reached for 5 hour." },
     } as DispatchInfo);
 
@@ -513,12 +519,12 @@ describe("opencodeRunner usage-limit classification + resume", () => {
     // The fresh prompt path, unchanged.
     expect(prompt).toContain("FRESH-PROMPT-MARKER");
     expect(prompt).not.toContain("Continue where you left off");
-    rmSync(rootDir, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
   });
 
   test("success: the steps' summed usage rides the returned NodeResult, no usage file is written (REQ-16)", async () => {
-    const { rootDir } = install((dir, _argvFile) => {
-      const handoffFile = handoffPath(dir, RUN_ID, 1, "N", 1);
+    const { root } = install((dir, _argvFile) => {
+      const handoffFile = handoffPath(handoffDirOf(dir), 1, "N", 1);
       return [
         `echo '{"type":"step_finish","part":{"reason":"tool-calls","sessionID":"sess-u","cost":0.01,"tokens":{"input":100,"output":10,"reasoning":4,"cache":{"read":40,"write":2}}}}'`,
         `echo '{"type":"step_finish","part":{"reason":"stop","sessionID":"sess-u","cost":0.02,"tokens":{"input":300,"output":30,"reasoning":0,"cache":{"read":60,"write":0}}}}'`,
@@ -527,7 +533,7 @@ describe("opencodeRunner usage-limit classification + resume", () => {
       ].join("\n");
     });
 
-    const result = await opencodeRunner.run("N", def, {}, info(rootDir));
+    const result = await opencodeRunner.run("N", def, {}, info(root));
 
     expect(result).toEqual({
       event: "ok",
@@ -541,7 +547,7 @@ describe("opencodeRunner usage-limit classification + resume", () => {
       },
     });
     // There is no usage file (REQ-16): the run directory holds no `usage/` folder.
-    expect(existsSync(join(rootDir, ".darkf", "run", RUN_ID, "usage"))).toBe(false);
-    rmSync(rootDir, { recursive: true, force: true });
+    expect(existsSync(join(root, ".darkf", "run", RUN_ID, "usage"))).toBe(false);
+    rmSync(root, { recursive: true, force: true });
   });
 });

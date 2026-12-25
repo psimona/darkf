@@ -100,7 +100,9 @@ describe("CrashKind", () => {
 
 describe("JOURNAL_FORMAT_VERSION", () => {
   test("is the one integer the workflow-start body carries", () => {
-    expect(JOURNAL_FORMAT_VERSION).toBe(1);
+    // 2 names the `scratch/` run layout; 1 named `workspace/` and the reader
+    // rejects it (path-model REQ-12, D-7).
+    expect(JOURNAL_FORMAT_VERSION).toBe(2);
     expect(typeof JOURNAL_FORMAT_VERSION).toBe("number");
   });
 });
@@ -124,7 +126,7 @@ describe("journal envelope", () => {
     };
     expect(parsed.type).toBe("workflow-start");
     expect(parsed.tick).toEqual({ at: 1765354000000, path: [], step: 0, attempt: 0 });
-    expect(parsed.body.formatVersion).toBe(1);
+    expect(parsed.body.formatVersion).toBe(JOURNAL_FORMAT_VERSION);
     expect(parsed.body.runId).toBe("b56e1ff1");
   });
 

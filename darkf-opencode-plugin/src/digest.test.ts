@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   CrashKind,
   EXIT,
+  JOURNAL_FORMAT_VERSION,
   type KnownJournalRecord,
   RecordType,
   toWorkflowShape,
@@ -57,7 +58,7 @@ function start(at = 1000): KnownJournalRecord {
     type: RecordType.WorkflowStart,
     tick: { at, path: [], step: 0, attempt: 0 },
     body: {
-      formatVersion: 1,
+      formatVersion: JOURNAL_FORMAT_VERSION,
       runId: R,
       pid: 4242,
       source: { dirty: false },

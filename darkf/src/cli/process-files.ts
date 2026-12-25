@@ -28,7 +28,7 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 import { format } from "node:util";
-import { pidFilePath, processLogPath } from "../core/index.ts";
+import { logFile, pidFile } from "../core/run-paths.ts";
 import { currentBootId } from "../kit/registry.ts";
 
 /** The body of `process/pid` (D-6). `bootId` is absent on a non-Linux host,
@@ -46,8 +46,8 @@ const TAG = { stdout: "[stdout]", stderr: "[stderr]" } as const;
  *  atomic step — the temp file lands in the same directory, so the rename
  *  never crosses a filesystem and a reader sees the file whole or not at
  *  all. A rewrite replaces the file in the same step. */
-export function writePidFile(rootDir: string, runId: string, now: number = Date.now()): void {
-  const path = pidFilePath(rootDir, runId);
+export function writePidFile(darkfRoot: string, runId: string, now: number = Date.now()): void {
+  const path = pidFile(darkfRoot, runId);
   mkdirSync(dirname(path), { recursive: true });
   const bootId = currentBootId();
   const body: PidFile = {
@@ -75,12 +75,12 @@ function tagged(stream: "stdout" | "stderr", text: string): string {
  *  uncaught error Bun prints straight to the fd. Creates the file when it
  *  does not exist yet, so a crash before the tee ran is still on record. */
 export function logProcessLine(
-  rootDir: string,
+  darkfRoot: string,
   runId: string,
   stream: "stdout" | "stderr",
   text: string,
 ): void {
-  const path = processLogPath(rootDir, runId);
+  const path = logFile(darkfRoot, runId);
   mkdirSync(dirname(path), { recursive: true });
   appendFileSync(path, tagged(stream, text.endsWith("\n") ? text : `${text}\n`));
 }
@@ -89,9 +89,9 @@ export function logProcessLine(
  *  prints with a `failed-start` report. Empty when the log does not exist —
  *  a worker that died before its first output still gets a report, just
  *  without detail lines. */
-export function processLogTail(rootDir: string, runId: string, max: number): string {
+export function processLogTail(darkfRoot: string, runId: string, max: number): string {
   try {
-    return readFileSync(processLogPath(rootDir, runId), "utf8").trim().slice(-max);
+    return readFileSync(logFile(darkfRoot, runId), "utf8").trim().slice(-max);
   } catch {
     return "";
   }
@@ -113,8 +113,8 @@ const STREAMS = [
  *  process prints through the console methods or the stream writes lands in
  *  the log with its stream tag, and still reaches its stream, so a
  *  foreground run prints exactly as before (D-6). */
-export function teeProcessLog(rootDir: string, runId: string): ProcessLogTee {
-  const path = processLogPath(rootDir, runId);
+export function teeProcessLog(darkfRoot: string, runId: string): ProcessLogTee {
+  const path = logFile(darkfRoot, runId);
   mkdirSync(dirname(path), { recursive: true });
   const fd = openSync(path, "a");
 

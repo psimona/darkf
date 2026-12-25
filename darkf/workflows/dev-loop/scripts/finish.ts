@@ -1,8 +1,5 @@
-import {
-  type DispatchInfo,
-  journalFilePath,
-  type NodeResult,
-} from "@psimona/darkf/src/core/index.ts";
+import { join } from "node:path";
+import { type DispatchInfo, type NodeResult, runDir } from "@psimona/darkf/src/core/index.ts";
 
 // Ported from a sibling project's build-backend finish_branch (node 4): commit the
 // loop's work on the feature branch, squash-merge onto master as one commit
@@ -28,17 +25,27 @@ function sh(cwd: string, ...args: string[]): [string, number] {
   return [`${proc.stdout?.toString() ?? ""}${proc.stderr?.toString() ?? ""}`, proc.exitCode ?? 1];
 }
 
-function prdTitle(rootDir: string, slug: string): string | null {
-  const [out, rc] = sh(rootDir, "head", "-1", `docs/specs/${slug}/prd.md`);
+function prdTitle(cwd: string, slug: string): string | null {
+  const [out, rc] = sh(cwd, "head", "-1", `docs/specs/${slug}/prd.md`);
   if (rc !== 0) return null;
   const line = out.trim();
   return line.startsWith("# ") ? line.slice(2).trim() : null;
 }
 
-export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): NodeResult {
-  const { rootDir } = info;
+// The engine that launched a run may lag the tree this workflow rides on: a
+// pre-path-model engine fills `storageRoot` instead of `runDir`. Derive the
+// run folder either way, through the path module's public `runDir` — never a
+// hand-built `.darkf` join.
+function runDirOf(info: DispatchInfo): string {
+  return (
+    info.runDir ?? runDir((info as unknown as { storageRoot: string }).storageRoot, info.runId)
+  );
+}
 
-  const [current, currentRc] = sh(rootDir, "git", "branch", "--show-current");
+export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): NodeResult {
+  const cwd = info.cwd;
+
+  const [current, currentRc] = sh(cwd, "git", "branch", "--show-current");
   if (currentRc !== 0 || !current.trim().startsWith("feature/")) {
     return {
       event: "merge_failed",
@@ -48,10 +55,10 @@ export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): 
   const branch = current.trim();
   const slug = branch.slice("feature/".length);
 
-  const title = prdTitle(rootDir, slug) ?? slug;
+  const title = prdTitle(cwd, slug) ?? slug;
   const subject = `feat: ${title} (${slug})`;
-  const add = sh(rootDir, "git", "add", "-A");
-  const commit = add[1] === 0 ? sh(rootDir, "git", "commit", "-m", subject) : [add[0], 1];
+  const add = sh(cwd, "git", "add", "-A");
+  const commit = add[1] === 0 ? sh(cwd, "git", "commit", "-m", subject) : [add[0], 1];
   if (commit[1] !== 0) {
     return {
       event: "merge_failed",
@@ -59,7 +66,7 @@ export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): 
     };
   }
 
-  const [, ancestorRc] = sh(rootDir, "git", "merge-base", "--is-ancestor", "master", "HEAD");
+  const [, ancestorRc] = sh(cwd, "git", "merge-base", "--is-ancestor", "master", "HEAD");
   if (ancestorRc !== 0) {
     return {
       event: "merge_failed",
@@ -70,12 +77,12 @@ export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): 
     };
   }
 
-  const [ahead] = sh(rootDir, "git", "log", "--oneline", `master..${branch}`);
+  const [ahead] = sh(cwd, "git", "log", "--oneline", `master..${branch}`);
   if (ahead.trim() === "") {
     return { event: "merged", output: { note: "no commits ahead of master — nothing to merge" } };
   }
 
-  const checkout = sh(rootDir, "git", "checkout", "master");
+  const checkout = sh(cwd, "git", "checkout", "master");
   if (checkout[1] !== 0) {
     // A linked worktree holding master is the expected refusal (git gives
     // one branch to one worktree). Land there with a verified fast-forward.
@@ -133,28 +140,28 @@ export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): 
         merged: true,
         note,
         runId: info.runId,
-        journal: journalFilePath(info.storageRoot, info.runId),
+        journal: join(runDirOf(info), "record", "journal.jsonl"),
       },
     };
   }
 
-  const merge = sh(rootDir, "git", "merge", "--squash", branch);
+  const merge = sh(cwd, "git", "merge", "--squash", branch);
   if (merge[1] !== 0) {
-    sh(rootDir, "git", "reset", "--hard", "HEAD");
-    sh(rootDir, "git", "checkout", branch);
+    sh(cwd, "git", "reset", "--hard", "HEAD");
+    sh(cwd, "git", "checkout", branch);
     return { event: "merge_failed", output: { failure: `squash merge failed: ${merge[0]}` } };
   }
 
   const body =
     "Landed via the dev-loop darkf workflow — check gate green, independent review approved.";
-  const final = sh(rootDir, "git", "commit", "-m", subject, "-m", body);
+  const final = sh(cwd, "git", "commit", "-m", subject, "-m", body);
   if (final[1] !== 0) {
-    sh(rootDir, "git", "reset", "--hard", "HEAD");
-    sh(rootDir, "git", "checkout", branch);
+    sh(cwd, "git", "reset", "--hard", "HEAD");
+    sh(cwd, "git", "checkout", branch);
     return { event: "merge_failed", output: { failure: `squash commit failed: ${final[0]}` } };
   }
 
-  const del = sh(rootDir, "git", "branch", "-D", branch);
+  const del = sh(cwd, "git", "branch", "-D", branch);
   const note =
     del[1] === 0
       ? `squashed ${branch} to master as ${subject}; branch deleted`
@@ -167,7 +174,7 @@ export default function finishBranch(_handoff: NodeResult, info: DispatchInfo): 
       merged: true,
       note,
       runId: info.runId,
-      journal: journalFilePath(info.storageRoot, info.runId),
+      journal: join(runDirOf(info), "record", "journal.jsonl"),
     },
   };
 }

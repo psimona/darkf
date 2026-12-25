@@ -2,7 +2,7 @@
 // A minimal supervisor: start the workflow, then react to things `darkf
 // monitor` only warns about (a stalled or orphaned worker) instead of
 // leaving a human to notice. Run from the same directory as tasks.json —
-// the workflow's rootDir — exactly like `darkf start` itself:
+// the workflow's cwd — exactly like `darkf start` itself:
 //
 //   bunx bun examples/task-queue/supervise.ts
 //

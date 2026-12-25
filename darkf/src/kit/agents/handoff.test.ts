@@ -8,30 +8,22 @@ import { handoffContractText, handoffPath, nudgeMessage, readHandoff } from "./h
 const testRootDir = await mkdtemp(join(tmpdir(), "darkf-cli-handoff-test-"));
 afterAll(() => rm(testRootDir, { recursive: true, force: true }));
 
-test("handoffPath zero-pads step to 5 digits under the run's record/handoff dir", () => {
-  expect(handoffPath("/root", "run-1", 1, "Plan", 2)).toBe(
-    join("/root", ".darkf", "run", "run-1", "record", "handoff", "00001-Plan.2.json"),
-  );
-  expect(handoffPath("/root", "run-1", 42, "Review", 1)).toBe(
-    join("/root", ".darkf", "run", "run-1", "record", "handoff", "00042-Review.1.json"),
-  );
+const HANDOFF_DIR = join("/root", ".darkf", "run", "run-1", "record", "handoff");
+
+test("handoffPath composes the zero-padded visit name onto the handoff dir", () => {
+  expect(handoffPath(HANDOFF_DIR, 1, "Plan", 2)).toBe(join(HANDOFF_DIR, "00001-Plan.2.json"));
+  expect(handoffPath(HANDOFF_DIR, 42, "Review", 1)).toBe(join(HANDOFF_DIR, "00042-Review.1.json"));
 });
 
 test("handoffPath disambiguates revisits and retries of the same nodeId", () => {
-  const first = handoffPath("/root", "run-1", 2, "Write", 1);
-  const second = handoffPath("/root", "run-1", 4, "Write", 1);
-  const retry = handoffPath("/root", "run-1", 2, "Write", 2);
+  const first = handoffPath(HANDOFF_DIR, 2, "Write", 1);
+  const second = handoffPath(HANDOFF_DIR, 4, "Write", 1);
+  const retry = handoffPath(HANDOFF_DIR, 2, "Write", 2);
   expect(first).not.toBe(second);
   expect(first).not.toBe(retry);
-  expect(first).toBe(
-    join("/root", ".darkf", "run", "run-1", "record", "handoff", "00002-Write.1.json"),
-  );
-  expect(second).toBe(
-    join("/root", ".darkf", "run", "run-1", "record", "handoff", "00004-Write.1.json"),
-  );
-  expect(retry).toBe(
-    join("/root", ".darkf", "run", "run-1", "record", "handoff", "00002-Write.2.json"),
-  );
+  expect(first).toBe(join(HANDOFF_DIR, "00002-Write.1.json"));
+  expect(second).toBe(join(HANDOFF_DIR, "00004-Write.1.json"));
+  expect(retry).toBe(join(HANDOFF_DIR, "00002-Write.2.json"));
 });
 
 test("handoffContractText names the exact path the agent must write to", () => {
@@ -75,18 +67,19 @@ test("readHandoff round-trips a plain array or primitive without objecting", asy
 });
 
 function baseInfo(overrides: Partial<DispatchInfo> = {}): DispatchInfo {
+  const runDirPath = join("/root", ".darkf", "run", "run-1");
   return {
     runId: "run-1",
     validEvents: ["ok", "changes_requested"],
     hasFallback: false,
     attempt: 1,
     step: 1,
-    rootDir: "/root",
-    storageRoot: "/root",
+    cwd: "/root",
+    runDir: runDirPath,
     dirs: {
-      handoff: "/root/.darkf/run/run-1/record/handoff",
-      artifacts: "/root/.darkf/run/run-1/record/artifacts",
-      workspace: "/root/.darkf/run/run-1/workspace",
+      handoff: join(runDirPath, "record", "handoff"),
+      artifacts: join(runDirPath, "record", "artifacts"),
+      scratch: join(runDirPath, "scratch"),
     },
     ...overrides,
   };

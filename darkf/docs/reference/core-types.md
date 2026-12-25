@@ -72,15 +72,15 @@ export interface DispatchInfo {
   agentSessionId?: string;
   previousFailure?: CrashReason;
   step: number;
-  rootDir: string; // working directory for agents and scripts (the invocation cwd)
-  storageRoot: string; // main repository root holding .darkf/, even from a linked worktree
-  dirs: DispatchDirs; // the run's handoff, artifacts and workspace folders (D-19)
+  cwd: string; // working directory for agents and scripts (the invocation directory)
+  runDir: string; // the run's own folder <darkfRoot>/.darkf/run/<runId>/, even when cwd is a linked worktree
+  dirs: DispatchDirs; // the run's handoff, artifacts and scratch folders
 }
 
 export interface DispatchDirs {
   handoff: string; // this visit's handoff folder (REQ-15)
   artifacts: string; // the check-in folder (REQ-7)
-  workspace: string; // the workflow's working files — the engine never reads it (D-18)
+  scratch: string; // the workflow's working files — the engine never reads it
 }
 
 export type AgentRunnerKind = "claude-code" | "opencode" | (string & {});
@@ -92,12 +92,12 @@ export interface ModelWarning {
 
 export interface AgentRunner {
   kind?: AgentRunnerKind;
-  checkModels?(models: string[], rootDir: string): Promise<ModelWarning[]>; // `darkf validate` only
+  checkModels?(models: string[], cwd: string): Promise<ModelWarning[]>; // `darkf validate` only
   run(id: string, def: AgentStateDef, handoff: NodeResult, info: DispatchInfo): Promise<NodeResult>;
 }
 
 export interface ScriptRunner {
-  run(id: string, def: ScriptStateDef, handoff: NodeResult, baseDir: string, info: DispatchInfo): Promise<NodeResult>;
+  run(id: string, def: ScriptStateDef, handoff: NodeResult, scriptsDir: string, info: DispatchInfo): Promise<NodeResult>;
 }
 
 export type NodeStatus =

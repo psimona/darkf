@@ -28,14 +28,13 @@ import { readFile, writeFile } from "node:fs/promises";
 import { relative } from "node:path";
 import {
   type FileRef,
-  handoffFilePath,
   type KnownJournalRecord,
   type NodeResult,
   RecordType,
   type RejectReason,
-  runDirPath,
   type WorkflowTick,
 } from "../core/index.ts";
+import { handoffFile as handoffFilePath, runDir as runDirPath } from "../core/run-paths.ts";
 
 /** The media type of every handoff file: a JSON document. */
 const HANDOFF_MEDIA_TYPE = "application/json";
@@ -70,11 +69,11 @@ export interface HandoffWriter {
  * the accepted attempt; the leaf names the file (D-5, D-8, D-22).
  */
 export function createHandoffWriter(
-  rootDir: string,
+  darkfRoot: string,
   runId: string,
   deps: HandoffWriterDeps,
 ): HandoffWriter {
-  const runDir = runDirPath(rootDir, runId);
+  const runDir = runDirPath(darkfRoot, runId);
 
   /** The leaf of the visit's unique path is the node id (D-5). */
   function nodeIdOf(tick: WorkflowTick): string {
@@ -83,7 +82,7 @@ export function createHandoffWriter(
 
   /** The visit's handoff file, from the run paths module (D-19, D-22). */
   function fileOf(tick: WorkflowTick): string {
-    return handoffFilePath(rootDir, runId, tick.step, nodeIdOf(tick), tick.attempt);
+    return handoffFilePath(darkfRoot, runId, tick.step, nodeIdOf(tick), tick.attempt);
   }
 
   /** The reference the journal carries: path, hash, bytes, media type (D-1, D-17). */

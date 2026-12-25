@@ -8,9 +8,9 @@ import {
   type KnownJournalRecord,
   RecordType,
   type RejectReason,
-  runDirPath,
   type WorkflowTick,
 } from "../core/index.ts";
+import { runDir } from "../core/run-paths.ts";
 import { createArtifactsWriter } from "./artifacts-writer.ts";
 
 const roots: string[] = [];
@@ -21,7 +21,7 @@ afterAll(() => {
 const ROOT = mkdtempSync(join(tmpdir(), "darkf-artifacts-writer-"));
 roots.push(ROOT);
 const RUN_ID = "run-1";
-const RUN_DIR = runDirPath(ROOT, RUN_ID);
+const RUN_DIR = runDir(ROOT, RUN_ID);
 
 const VISIT_TICK: WorkflowTick = { at: 1_700_000_000_000, path: ["Ship"], step: 1, attempt: 1 };
 

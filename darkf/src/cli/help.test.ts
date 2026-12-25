@@ -69,6 +69,13 @@ test("the help table and the command dispatch name the same commands (REQ-5)", (
   expect([...listed].sort()).toEqual([...dispatched].sort());
 });
 
+test("the help text names paths with the path model's names, never an old root name (path-model REQ-14)", () => {
+  for (const c of COMMANDS) {
+    const res = resolveHelp(["help", c.name])!;
+    expect(`${res.stdout}${res.stderr}`).not.toMatch(/rootDir|storageRoot|projectRoot|baseDir/);
+  }
+});
+
 test("--help runs offline and writes no state (REQ-4)", () => {
   const home = mkdtempSync(join(tmpdir(), "darkf-help-"));
   try {

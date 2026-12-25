@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
@@ -16,22 +16,25 @@ import {
   type FileRef,
   foldRun,
   type HandoffBody,
-  handoffFilePath,
   JOURNAL_FORMAT_VERSION,
-  journalFilePath,
   type KnownJournalRecord,
   type NodeResult,
   type ParsedRecord,
   parseJournal,
   type RecordRejectedBody,
   RecordType,
-  runDirPath,
   type ScriptRunner,
   toWorkflowShape,
-  visitArtifactsDirPath,
   type WorkflowDef,
   type WorkflowStartBody,
 } from "../core/index.ts";
+import {
+  handoffFileName,
+  journalFile,
+  runDir,
+  visitArtifactsFolderName,
+} from "../core/run-paths.ts";
+
 import { okOutputType } from "../test/ok-output.ts";
 import { createNodeRecorder } from "./node-recorder.ts";
 import { run as engineRun, type NodeFunctions, type NodeWriter, type RunOptions } from "./run.ts";
@@ -44,8 +47,8 @@ const noopScript: ScriptRunner = { run: async () => ({}) };
 const testRootDir = mkdtempSync(join(tmpdir(), "darkf-engine-test-"));
 afterAll(() => rmSync(testRootDir, { recursive: true, force: true }));
 
-function run(opts: Omit<RunOptions, "rootDir">) {
-  return engineRun({ ...opts, rootDir: testRootDir });
+function run(opts: Omit<RunOptions, "cwd">) {
+  return engineRun({ ...opts, cwd: testRootDir });
 }
 
 /** The typed journal a run wrote, read back through `parseJournal`. */
@@ -845,7 +848,7 @@ test("threads agentSessionId and previousFailure into DispatchInfo across nudges
   });
 });
 
-test("threads step and rootDir into DispatchInfo, step constant across retries of one visit", async () => {
+test("threads step, cwd and runDir into DispatchInfo, step constant across retries of one visit", async () => {
   const workflow: WorkflowDef = {
     initial: "Plan",
     states: {
@@ -873,7 +876,7 @@ test("threads step and rootDir into DispatchInfo, step constant across retries o
     },
   };
   const scriptRunner: ScriptRunner = {
-    run: async (_id, _def, _handoff, _baseDir, info) => {
+    run: async (_id, _def, _handoff, _scriptsDir, info) => {
       infos.push(info);
       return { event: "done" };
     },
@@ -883,11 +886,20 @@ test("threads step and rootDir into DispatchInfo, step constant across retries o
 
   expect(result.node.phase).toBe("succeeded");
   expect(infos.map((i) => i.step)).toEqual([1, 1, 2]);
-  expect(infos.every((i) => i.rootDir === testRootDir)).toBe(true);
-  expect(infos.every((i) => i.storageRoot === testRootDir)).toBe(true);
+  // Every dispatch carries the invocation cwd and its run's own folder
+  // (path-model REQ-7) — the runDir of the scratch root this test runs in.
+  expect(infos.every((i) => i.cwd === testRootDir)).toBe(true);
+  expect(infos.every((i) => i.runDir === runDir(testRootDir, i.runId))).toBe(true);
+  // The dirs carry exactly the three run folders — no `workspace` key
+  // (path-model REQ-7, REQ-8) — and handoff hangs off runDir.
+  const [info] = infos;
+  expect(Object.keys(info!.dirs).sort()).toEqual(["artifacts", "handoff", "scratch"]);
+  expect(info!.dirs.handoff).toBe(join(info!.runDir, "record", "handoff"));
+  expect(info!.dirs.artifacts).toBe(join(info!.runDir, "record", "artifacts"));
+  expect(info!.dirs.scratch).toBe(join(info!.runDir, "scratch"));
 });
 
-test("storageRoot separates run storage from the worktree rootDir", async () => {
+test("darkfRoot separates run storage from the worktree cwd", async () => {
   const workflow: WorkflowDef = {
     initial: "Solo",
     states: { Solo: { type: "script", file: "solo.ts", on: { ok: EXIT } } },
@@ -896,7 +908,7 @@ test("storageRoot separates run storage from the worktree rootDir", async () => 
   const storageDir = mkdtempSync(join(tmpdir(), "darkf-engine-store-"));
   const infos: DispatchInfo[] = [];
   const scriptRunner: ScriptRunner = {
-    run: async (_id, _def, _handoff, _baseDir, info) => {
+    run: async (_id, _def, _handoff, _scriptsDir, info) => {
       infos.push(info);
       return { event: "ok" };
     },
@@ -906,19 +918,40 @@ test("storageRoot separates run storage from the worktree rootDir", async () => 
     workflow,
     agentRunner: noopAgent,
     scriptRunner,
-    rootDir: workDir,
-    storageRoot: storageDir,
+    cwd: workDir,
+    darkfRoot: storageDir,
     runId: "split-root",
   });
 
   expect(result.node.phase).toBe("succeeded");
-  expect(infos[0]).toMatchObject({ rootDir: workDir, storageRoot: storageDir });
+  expect(infos[0]).toMatchObject({ cwd: workDir, runDir: runDir(storageDir, "split-root") });
   expect(
     existsSync(join(storageDir, ".darkf", "run", "split-root", "record", "journal.jsonl")),
   ).toBe(true);
   expect(existsSync(join(workDir, ".darkf"))).toBe(false);
   rmSync(workDir, { recursive: true, force: true });
   rmSync(storageDir, { recursive: true, force: true });
+});
+
+test("a fresh run creates process/, record/ and scratch/ under the run dir and no workspace/ folder (REQ-11)", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Solo",
+    states: { Solo: { type: "script", file: "solo.ts", on: { ok: EXIT } } },
+  };
+  const scriptRunner: ScriptRunner = { run: async () => ({ event: "ok" }) };
+
+  const result = await run({ workflow, agentRunner: noopAgent, scriptRunner });
+
+  expect(result.node.phase).toBe("succeeded");
+  const freshRunDir = join(testRootDir, ".darkf", "run", result.runId);
+  expect(existsSync(join(freshRunDir, "process"))).toBe(true);
+  expect(existsSync(join(freshRunDir, "record"))).toBe(true);
+  expect(existsSync(join(freshRunDir, "record", "journal.jsonl"))).toBe(true);
+  expect(existsSync(join(freshRunDir, "record", "handoff"))).toBe(true);
+  expect(existsSync(join(freshRunDir, "record", "artifacts"))).toBe(true);
+  expect(existsSync(join(freshRunDir, "scratch"))).toBe(true);
+  // The old `workspace/` name is gone: scratch is the folder (REQ-11, D-7).
+  expect(existsSync(join(freshRunDir, "workspace"))).toBe(false);
 });
 
 test("the journal file carries the same records the engine fires through onEvent, in run order", async () => {
@@ -1025,7 +1058,7 @@ test("a run-level guard crash opens no visit — the journal holds workflow-star
   }
 });
 
-test("script nodes receive DispatchInfo (rootDir) as their second argument", async () => {
+test("a custom script runner receives scriptsDir, and a script node sees cwd set to DispatchInfo.cwd (REQ-9)", async () => {
   const workflow: WorkflowDef = {
     initial: "S",
     states: {
@@ -1033,31 +1066,37 @@ test("script nodes receive DispatchInfo (rootDir) as their second argument", asy
     },
   };
   const dir = mkdtempSync(join(tmpdir(), "darkf-script-info-"));
+  mkdirSync(join(dir, "scripts"), { recursive: true });
   await writeFileSync(
-    join(dir, "probe.ts"),
-    "export default function (handoff, info) {\n  return { output: { rootDir: info?.rootDir ?? null } };\n}\n",
+    join(dir, "scripts", "probe.ts"),
+    "export default function (handoff, info) {\n  return { output: { cwd: info?.cwd ?? null } };\n}\n",
   );
   const rootDir = mkdtempSync(join(tmpdir(), "darkf-script-root-"));
+  let receivedScriptsDir = "";
   const opts: RunOptions = {
     workflow,
     scriptRunner: {
-      async run(_id, def, handoff, baseDir, info) {
-        const url = pathToFileURL(`${baseDir}/${def.file}`).href;
+      async run(_id, def, handoff, scriptsDir, info) {
+        receivedScriptsDir = scriptsDir;
+        const url = pathToFileURL(`${scriptsDir}/${def.file}`).href;
         const mod = await import(url);
         const fn = mod.default as (h: NodeResult, i: DispatchInfo) => NodeResult;
         return await fn(handoff, info);
       },
     },
-    baseDir: dir,
-    rootDir,
+    workflowDir: dir,
+    cwd: rootDir,
   };
   const result = await engineRun(opts);
   const finalStatus = result.node;
   const out =
     finalStatus.phase === "succeeded"
-      ? (finalStatus.result?.output as { rootDir?: string } | undefined)
+      ? (finalStatus.result?.output as { cwd?: string } | undefined)
       : undefined;
-  expect(out?.rootDir).toBe(rootDir);
+  // The runner was handed the workflow's script folder (REQ-9)...
+  expect(receivedScriptsDir).toBe(join(dir, "scripts"));
+  // ...and the script ran with cwd set to DispatchInfo.cwd (REQ-9).
+  expect(out?.cwd).toBe(rootDir);
   rmSync(dir, { recursive: true, force: true });
   rmSync(rootDir, { recursive: true, force: true });
 });
@@ -1106,12 +1145,13 @@ test("open dispatches heartbeat the journal, and a fold shows one visit per disp
     states: { S: { type: "script", file: "slow.ts", next: EXIT } },
   };
   const dir = mkdtempSync(join(tmpdir(), "darkf-hb-scripts-"));
+  mkdirSync(join(dir, "scripts"), { recursive: true });
   await writeFileSync(
-    join(dir, "slow.ts"),
+    join(dir, "scripts", "slow.ts"),
     "export default async function () { await new Promise((r) => setTimeout(r, 700)); return {}; }\n",
   );
   const rootDir = mkdtempSync(join(tmpdir(), "darkf-hb-root-"));
-  const result = await engineRun({ workflow, baseDir: dir, rootDir, heartbeatMs: 200 });
+  const result = await engineRun({ workflow, workflowDir: dir, cwd: rootDir, heartbeatMs: 200 });
   expect(result.node.phase).toBe("succeeded");
 
   const journal = readFileSync(
@@ -2754,10 +2794,9 @@ test("an agent visit's handoff record hashes the file the agent wrote", async ()
   const agentRunner: AgentRunner = {
     run: async (id, _def, _handoff, info) => {
       // The agent writes its own handoff file — the prompt contract names
-      // the run-paths path the engine hashes at visit end (REQ-15, D-22).
-      // This is what the real runners write once the agent-runners task
-      // moves them onto the run paths.
-      const file = handoffFilePath(info.storageRoot, info.runId, info.step, id, info.attempt);
+      // the run-paths name composed onto the visit's handoff folder, which
+      // the engine hashes at visit end (REQ-15, D-22).
+      const file = join(info.dirs.handoff, handoffFileName(info.step, id, info.attempt));
       await writeFile(file, JSON.stringify({ event: "ok", output: "done" }), "utf8");
       return { event: "ok", output: "done" };
     },
@@ -2840,12 +2879,12 @@ async function checkInFile(
   name: string,
   content: string,
 ): Promise<FileRef> {
-  const dir = visitArtifactsDirPath(info.storageRoot, info.runId, info.step, nodeId, info.attempt);
+  const dir = join(info.dirs.artifacts, visitArtifactsFolderName(info.step, nodeId, info.attempt));
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, name), content, "utf8");
   const bytes = Buffer.from(content, "utf8");
   const ref: FileRef = {
-    path: relative(runDirPath(info.storageRoot, info.runId), join(dir, name)),
+    path: relative(info.runDir, join(dir, name)),
     sha256: createHash("sha256").update(bytes).digest("hex"),
     bytes: bytes.byteLength,
     mediaType: "text/plain",
@@ -2861,7 +2900,7 @@ test("a script that checks a file in leaves the visit's one artifacts record who
   };
   const { nodeFunctions, writers } = capturingNodeFunctions();
   const scriptRunner: ScriptRunner = {
-    run: async (id, _def, _handoff, _baseDir, info) => {
+    run: async (id, _def, _handoff, _scriptsDir, info) => {
       const writer = writers.at(-1);
       if (!writer) throw new Error("the engine handed no node writer");
       await checkInFile(writer, info, id, "report.txt", "artifact bytes");
@@ -2900,7 +2939,7 @@ test("a checked-in file that is gone by visit end leaves a marker naming file-mi
   };
   const { nodeFunctions, writers } = capturingNodeFunctions();
   const scriptRunner: ScriptRunner = {
-    run: async (id, _def, _handoff, _baseDir, info) => {
+    run: async (id, _def, _handoff, _scriptsDir, info) => {
       const writer = writers.at(-1);
       if (!writer) throw new Error("the engine handed no node writer");
       const ref = await checkInFile(writer, info, id, "report.txt", "vanishing bytes");
@@ -2938,7 +2977,7 @@ test("each visit that checks files in leaves its own one artifacts record", asyn
   };
   const { nodeFunctions, writers } = capturingNodeFunctions();
   const scriptRunner: ScriptRunner = {
-    run: async (id, _def, _handoff, _baseDir, info) => {
+    run: async (id, _def, _handoff, _scriptsDir, info) => {
       const writer = writers.at(-1);
       if (!writer) throw new Error("the engine handed no node writer");
       if (id === "Plan") await checkInFile(writer, info, id, "plan.txt", "the plan");
@@ -3064,7 +3103,7 @@ test("three agent attempts leave three agent-usage records, and a fold sums the 
   // The fold sums the records of the run — from the journal alone (REQ-8,
   // REQ-16). No usage file exists to read instead.
   const digest = foldRun(
-    parseJournal(readFileSync(journalFilePath(testRootDir, result.runId), "utf8")),
+    parseJournal(readFileSync(journalFile(testRootDir, result.runId), "utf8")),
   );
   expect(digest.usage).toEqual({
     attempts: 3,

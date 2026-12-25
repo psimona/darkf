@@ -1,4 +1,4 @@
-import type { DispatchInfo } from "@psimona/darkf/src/core/index.ts";
+import { type DispatchInfo, runDir } from "@psimona/darkf/src/core/index.ts";
 
 // Ported from a sibling project's build-backend create_branch: cut feature/<slug>
 // from the current tree. Uncommitted work (the feature under construction)
@@ -7,6 +7,16 @@ import type { DispatchInfo } from "@psimona/darkf/src/core/index.ts";
 // record): its text before the first ":" must be the feature's spec folder
 // name under docs/specs/. The branch then carries the slug for every later
 // node — no per-feature file edit anywhere.
+
+// The engine that launched a run may lag the tree this workflow rides on: a
+// pre-path-model engine fills `storageRoot` instead of `runDir`. Derive the
+// run folder either way, through the path module's public `runDir` — never a
+// hand-built `.darkf` join.
+function runDirOf(info: DispatchInfo): string {
+  return (
+    info.runDir ?? runDir((info as unknown as { storageRoot: string }).storageRoot, info.runId)
+  );
+}
 
 function sh(cwd: string, ...args: string[]): [string, number] {
   const proc = Bun.spawnSync(args, { cwd, stdout: "pipe", stderr: "pipe" });
@@ -17,15 +27,11 @@ function sh(cwd: string, ...args: string[]): [string, number] {
 // The engine records it verbatim in the journal's first line (the
 // workflow-start record), so this reads the slug back from disk instead of
 // a compile-time constant.
-function featureSlug(
-  rootDir: string,
-  storageRoot: string,
-  runId: string,
-): { slug?: string; reason?: string } {
-  const [out, rc] = sh(storageRoot, "head", "-1", `.darkf/run/${runId}/record/journal.jsonl`);
+function featureSlug(cwd: string, runDir: string): { slug?: string; reason?: string } {
+  const [out, rc] = sh(runDir, "head", "-1", "record/journal.jsonl");
   if (rc !== 0) {
     return {
-      reason: `cannot read the run journal .darkf/run/${runId}/record/journal.jsonl: ${out.slice(-500)}`,
+      reason: `cannot read the run journal ${runDir}/record/journal.jsonl: ${out.slice(-500)}`,
     };
   }
   let message = "";
@@ -42,7 +48,7 @@ function featureSlug(
       reason: `the start message must name the feature slug before any ":" (e.g. "herdr-statusline: what the run does"); got "${message.slice(0, 80)}"`,
     };
   }
-  const [, specRc] = sh(rootDir, "test", "-d", `docs/specs/${slug}`);
+  const [, specRc] = sh(cwd, "test", "-d", `docs/specs/${slug}`);
   if (specRc !== 0) {
     return {
       reason: `no spec folder docs/specs/${slug}/ — the start message must name an existing spec folder`,
@@ -52,7 +58,7 @@ function featureSlug(
 }
 
 export default function begin(_handoff: unknown, info: DispatchInfo) {
-  const { slug, reason } = featureSlug(info.rootDir, info.storageRoot, info.runId);
+  const { slug, reason } = featureSlug(info.cwd, runDirOf(info));
   if (!slug) {
     return { event: "branch_failed", output: { reason } };
   }
@@ -64,9 +70,9 @@ export default function begin(_handoff: unknown, info: DispatchInfo) {
   // folder is missing, apply biome's safe fixes, and let the healed files
   // ride the branch — Finish commits them — so the gate judges the healed
   // tree instead of refusing it.
-  const [, nm] = sh(info.rootDir, "test", "-d", "node_modules");
+  const [, nm] = sh(info.cwd, "test", "-d", "node_modules");
   if (nm !== 0) {
-    const install = sh(info.rootDir, "bun", "install");
+    const install = sh(info.cwd, "bun", "install");
     if (install[1] !== 0) {
       return {
         event: "branch_failed",
@@ -74,13 +80,13 @@ export default function begin(_handoff: unknown, info: DispatchInfo) {
       };
     }
   }
-  sh(info.rootDir, "bunx", "biome", "check", "--write", ".");
+  sh(info.cwd, "bunx", "biome", "check", "--write", ".");
 
   // Pre-flight: the tree this run rides on must pass the same gate the
   // loop's Test step enforces. A red tree on master cost the journal run
   // its first Test cycle before the feature even started (unformatted
   // glossary.json committed before dispatch).
-  const gate = sh(info.rootDir, "bun", "run", "check");
+  const gate = sh(info.cwd, "bun", "run", "check");
   if (gate[1] !== 0) {
     return {
       event: "branch_failed",
@@ -91,11 +97,11 @@ export default function begin(_handoff: unknown, info: DispatchInfo) {
   }
 
   const target = `feature/${slug}`;
-  const [, exists] = sh(info.rootDir, "git", "rev-parse", "--verify", target);
+  const [, exists] = sh(info.cwd, "git", "rev-parse", "--verify", target);
   const co =
     exists === 0
-      ? sh(info.rootDir, "git", "checkout", target)
-      : sh(info.rootDir, "git", "checkout", "-b", target);
+      ? sh(info.cwd, "git", "checkout", target)
+      : sh(info.cwd, "git", "checkout", "-b", target);
   return co[1] === 0
     ? { event: "started", output: { branch: target, reused: exists === 0 } }
     : { event: "branch_failed", output: { reason: co[0] } };

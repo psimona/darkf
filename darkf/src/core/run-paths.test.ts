@@ -1,101 +1,190 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import * as coreIndex from "./index.ts";
 import {
-  artifactsDirPath,
-  dispatchDirsFor,
-  handoffDirPath,
-  handoffFilePath,
-  journalFilePath,
-  pidFilePath,
-  processDirPath,
-  processLogPath,
-  registryDirPath,
-  registryEntryPath,
-  runDirPath,
-  visitArtifactsDirPath,
-  workspaceDirPath,
+  artifactsDir,
+  dispatchDirs,
+  handoffDir,
+  handoffFile,
+  journalFile,
+  logFile,
+  pidFile,
+  processDir,
+  recordDir,
+  registryDir,
+  registryEntryFile,
+  runDir,
+  scratchDir,
+  scriptsDir,
+  taskListFile,
+  visitArtifactsDir,
 } from "./run-paths.ts";
 
-// The one source of every run and dispatch path (D-19): the REQ-5 layout,
-// assembled once, here. The engine fills `DispatchInfo.dirs` from it and the
-// kit path functions read the same source — no code makes a run path by hand.
+// The one source of every registry and run path (path-model REQ-10): the
+// five public roots (REQ-1) go in, every `.darkf` path comes out, here and
+// only here. Only the public derived paths — `runDir`, `scriptsDir` and
+// `dispatchDirs` — ride the public barrels (REQ-10); the private derivations
+// are for darkf's own internals, which import the file directly.
 //
-// docs/specs/_built/journal/design.md, "Run paths (core)" and "Storage".
+// docs/specs/path-model/design.md, "Path derivation (REQ-4, REQ-10)" and
+// "Storage".
 
-const ROOT = "/root";
+const DARKF_ROOT = "/root";
+const WORKFLOW_DIR = "/workflows/dev-loop";
 const RUN_ID = "r-1";
+const RUN_DIR = join(DARKF_ROOT, ".darkf", "run", RUN_ID);
 
-describe("the .darkf/ root", () => {
-  test("holds only the registry and the run folder (REQ-5)", () => {
-    // The two child paths hang directly under `.darkf/` and nothing else is
-    // exported below it — the closed layout of REQ-5.
-    expect(registryDirPath(ROOT)).toBe(join(ROOT, ".darkf", "registry"));
-    expect(runDirPath(ROOT, RUN_ID)).toBe(join(ROOT, ".darkf", "run", RUN_ID));
+describe("the five public roots (REQ-1)", () => {
+  test("runDir is <darkfRoot>/.darkf/run/<runId>/ (REQ-4)", () => {
+    expect(runDir(DARKF_ROOT, RUN_ID)).toBe(join(DARKF_ROOT, ".darkf", "run", RUN_ID));
+    // A different darkfRoot moves the whole run tree — a linked worktree
+    // keeps its own runs apart from the main checkout's (REQ-3).
+    expect(runDir("/main", RUN_ID)).toBe(join("/main", ".darkf", "run", RUN_ID));
   });
 
-  test("the registry entry sits at registry/<runId>.json (REQ-5)", () => {
-    expect(registryEntryPath(ROOT, RUN_ID)).toBe(join(ROOT, ".darkf", "registry", "r-1.json"));
-    expect(registryEntryPath(ROOT, RUN_ID)).toBe(join(registryDirPath(ROOT), `${RUN_ID}.json`));
+  test("scriptsDir is <workflowDir>/scripts/ (REQ-9)", () => {
+    expect(scriptsDir(WORKFLOW_DIR)).toBe(join(WORKFLOW_DIR, "scripts"));
+  });
+
+  test("the other three roots come in as arguments, not derivations", () => {
+    // `cwd`, `gitRoot` and `darkfRoot` are resolved by kit/registry.ts and
+    // `workflowDir` by workflow discovery (REQ-1) — this module only derives
+    // from them, so no function here takes the filesystem.
+    expect(scriptsDir.length).toBe(1);
+    expect(runDir.length).toBe(2);
   });
 });
 
-describe("the run directory tree", () => {
-  test("holds exactly process/, record/ and workspace/ (REQ-5)", () => {
-    const runDir = runDirPath(ROOT, RUN_ID);
-    expect(processDirPath(ROOT, RUN_ID)).toBe(join(runDir, "process"));
-    expect(handoffDirPath(ROOT, RUN_ID)).toBe(join(runDir, "record", "handoff"));
-    expect(artifactsDirPath(ROOT, RUN_ID)).toBe(join(runDir, "record", "artifacts"));
-    expect(workspaceDirPath(ROOT, RUN_ID)).toBe(join(runDir, "workspace"));
+describe("the public-only export surface (REQ-10)", () => {
+  test("core/index.ts re-exports exactly the public derived paths", () => {
+    for (const name of ["runDir", "scriptsDir", "dispatchDirs"]) {
+      expect(name in coreIndex).toBe(true);
+    }
   });
 
-  test("the process files sit under process/ (D-6)", () => {
-    expect(pidFilePath(ROOT, RUN_ID)).toBe(join(processDirPath(ROOT, RUN_ID), "pid"));
-    expect(processLogPath(ROOT, RUN_ID)).toBe(join(processDirPath(ROOT, RUN_ID), "log"));
+  test("core/index.ts carries no private registry or run path", () => {
+    for (const name of [
+      "registryDir",
+      "registryEntryFile",
+      "processDir",
+      "pidFile",
+      "logFile",
+      "recordDir",
+      "journalFile",
+      "handoffDir",
+      "handoffFile",
+      "artifactsDir",
+      "visitArtifactsDir",
+      "scratchDir",
+      "taskListFile",
+    ]) {
+      expect(name in coreIndex).toBe(false);
+    }
+  });
+});
+
+describe("the .darkf/ root", () => {
+  test("holds only the registry and the run folder", () => {
+    expect(registryDir(DARKF_ROOT)).toBe(join(DARKF_ROOT, ".darkf", "registry"));
+    expect(runDir(DARKF_ROOT, RUN_ID)).toBe(join(DARKF_ROOT, ".darkf", "run", RUN_ID));
   });
 
-  test("the journal sits at record/journal.jsonl (REQ-2, REQ-5)", () => {
-    expect(journalFilePath(ROOT, RUN_ID)).toBe(
-      join(runDirPath(ROOT, RUN_ID), "record", "journal.jsonl"),
+  test("the registry entry sits at registry/<runId>.json", () => {
+    expect(registryEntryFile(DARKF_ROOT, RUN_ID)).toBe(
+      join(DARKF_ROOT, ".darkf", "registry", "r-1.json"),
+    );
+    expect(registryEntryFile(DARKF_ROOT, RUN_ID)).toBe(
+      join(registryDir(DARKF_ROOT), `${RUN_ID}.json`),
+    );
+  });
+});
+
+describe("the run directory tree (REQ-11)", () => {
+  test("holds exactly process/, record/ and scratch/ under runDir, and no workspace/", () => {
+    expect(processDir(DARKF_ROOT, RUN_ID)).toBe(join(RUN_DIR, "process"));
+    expect(recordDir(DARKF_ROOT, RUN_ID)).toBe(join(RUN_DIR, "record"));
+    expect(scratchDir(DARKF_ROOT, RUN_ID)).toBe(join(RUN_DIR, "scratch"));
+    // D-7: the working files of a workflow go to scratch/ — the workspace/
+    // folder is gone, with no alias.
+    expect(scratchDir(DARKF_ROOT, RUN_ID)).not.toContain("workspace");
+  });
+
+  test("the process files sit under process/", () => {
+    expect(pidFile(DARKF_ROOT, RUN_ID)).toBe(join(processDir(DARKF_ROOT, RUN_ID), "pid"));
+    expect(logFile(DARKF_ROOT, RUN_ID)).toBe(join(processDir(DARKF_ROOT, RUN_ID), "log"));
+  });
+
+  test("the journal sits at record/journal.jsonl", () => {
+    expect(journalFile(DARKF_ROOT, RUN_ID)).toBe(join(RUN_DIR, "record", "journal.jsonl"));
+    expect(journalFile(DARKF_ROOT, RUN_ID)).toBe(
+      join(recordDir(DARKF_ROOT, RUN_ID), "journal.jsonl"),
     );
   });
 
   test("the record folders hang under record/, not under the run dir root", () => {
-    // The visit folders live inside record/ — no loose folder beside the
-    // journal, no visit folder of its own (REQ-5).
-    for (const dir of [handoffDirPath(ROOT, RUN_ID), artifactsDirPath(ROOT, RUN_ID)]) {
-      expect(dir.startsWith(`${join(runDirPath(ROOT, RUN_ID), "record")}/`)).toBe(true);
+    for (const dir of [handoffDir(DARKF_ROOT, RUN_ID), artifactsDir(DARKF_ROOT, RUN_ID)]) {
+      expect(dir.startsWith(`${join(RUN_DIR, "record")}/`)).toBe(true);
+    }
+    expect(handoffDir(DARKF_ROOT, RUN_ID)).toBe(join(RUN_DIR, "record", "handoff"));
+    expect(artifactsDir(DARKF_ROOT, RUN_ID)).toBe(join(RUN_DIR, "record", "artifacts"));
+  });
+
+  test("the task list sits at <runDir>/tasks.json", () => {
+    expect(taskListFile(DARKF_ROOT, RUN_ID)).toBe(join(RUN_DIR, "tasks.json"));
+  });
+
+  test("no derived path names a workspace/ folder (REQ-11)", () => {
+    const paths = [
+      registryDir(DARKF_ROOT),
+      registryEntryFile(DARKF_ROOT, RUN_ID),
+      runDir(DARKF_ROOT, RUN_ID),
+      processDir(DARKF_ROOT, RUN_ID),
+      pidFile(DARKF_ROOT, RUN_ID),
+      logFile(DARKF_ROOT, RUN_ID),
+      recordDir(DARKF_ROOT, RUN_ID),
+      journalFile(DARKF_ROOT, RUN_ID),
+      handoffDir(DARKF_ROOT, RUN_ID),
+      handoffFile(DARKF_ROOT, RUN_ID, 1, "Plan", 2),
+      artifactsDir(DARKF_ROOT, RUN_ID),
+      visitArtifactsDir(DARKF_ROOT, RUN_ID, 1, "Plan", 2),
+      scratchDir(DARKF_ROOT, RUN_ID),
+      taskListFile(DARKF_ROOT, RUN_ID),
+      ...Object.values(dispatchDirs(DARKF_ROOT, RUN_ID)),
+    ];
+    for (const path of paths) {
+      expect(path.includes("workspace")).toBe(false);
     }
   });
 });
 
 describe("dispatch file names", () => {
-  test("the handoff file carries the step at 5 digits, zero-padded, the node and the attempt (REQ-15, D-22)", () => {
-    expect(handoffFilePath(ROOT, RUN_ID, 1, "Plan", 2)).toBe(
-      join(handoffDirPath(ROOT, RUN_ID), "00001-Plan.2.json"),
+  test("the handoff file carries the step at 5 digits, zero-padded, the node and the attempt", () => {
+    expect(handoffFile(DARKF_ROOT, RUN_ID, 1, "Plan", 2)).toBe(
+      join(handoffDir(DARKF_ROOT, RUN_ID), "00001-Plan.2.json"),
     );
-    expect(handoffFilePath(ROOT, RUN_ID, 42, "Review", 1)).toBe(
-      join(handoffDirPath(ROOT, RUN_ID), "00042-Review.1.json"),
+    expect(handoffFile(DARKF_ROOT, RUN_ID, 42, "Review", 1)).toBe(
+      join(handoffDir(DARKF_ROOT, RUN_ID), "00042-Review.1.json"),
     );
   });
 
   test("the step does not truncate past five digits", () => {
-    expect(handoffFilePath(ROOT, RUN_ID, 123456, "Plan", 1)).toBe(
-      join(handoffDirPath(ROOT, RUN_ID), "123456-Plan.1.json"),
+    expect(handoffFile(DARKF_ROOT, RUN_ID, 123456, "Plan", 1)).toBe(
+      join(handoffDir(DARKF_ROOT, RUN_ID), "123456-Plan.1.json"),
     );
   });
 
-  test("the visit's check-in folder carries the same step, node and attempt (REQ-7, D-8)", () => {
-    expect(visitArtifactsDirPath(ROOT, RUN_ID, 1, "Plan", 2)).toBe(
-      join(artifactsDirPath(ROOT, RUN_ID), "00001-Plan.2"),
+  test("the visit's check-in folder carries the same step, node and attempt", () => {
+    expect(visitArtifactsDir(DARKF_ROOT, RUN_ID, 1, "Plan", 2)).toBe(
+      join(artifactsDir(DARKF_ROOT, RUN_ID), "00001-Plan.2"),
     );
-    expect(visitArtifactsDirPath(ROOT, RUN_ID, 7, "Implement", 3)).toBe(
-      join(artifactsDirPath(ROOT, RUN_ID), "00007-Implement.3"),
+    expect(visitArtifactsDir(DARKF_ROOT, RUN_ID, 7, "Implement", 3)).toBe(
+      join(artifactsDir(DARKF_ROOT, RUN_ID), "00007-Implement.3"),
     );
   });
 
   test("the dispatch names sort by step within their folder", () => {
     const steps = [2, 11, 100, 3].map((step) =>
-      handoffFilePath(ROOT, RUN_ID, step, "N", 1).split("/").at(-1),
+      handoffFile(DARKF_ROOT, RUN_ID, step, "N", 1).split("/").at(-1),
     );
     expect([...steps].sort()).toEqual([
       "00002-N.1.json",
@@ -106,22 +195,29 @@ describe("dispatch file names", () => {
   });
 });
 
-describe("dispatchDirsFor", () => {
-  test("fills DispatchInfo.dirs with the three dispatch folders (D-19)", () => {
-    const dirs = dispatchDirsFor(ROOT, RUN_ID);
-    expect(dirs.handoff).toBe(handoffDirPath(ROOT, RUN_ID));
-    expect(dirs.artifacts).toBe(artifactsDirPath(ROOT, RUN_ID));
-    expect(dirs.workspace).toBe(workspaceDirPath(ROOT, RUN_ID));
-    expect(Object.keys(dirs).sort()).toEqual(["artifacts", "handoff", "workspace"]);
+describe("dispatchDirs", () => {
+  test("fills DispatchInfo.dirs with handoff, artifacts and scratch (REQ-7)", () => {
+    const dirs = dispatchDirs(DARKF_ROOT, RUN_ID);
+    expect(dirs.handoff).toBe(handoffDir(DARKF_ROOT, RUN_ID));
+    expect(dirs.artifacts).toBe(artifactsDir(DARKF_ROOT, RUN_ID));
+    expect(dirs.scratch).toBe(scratchDir(DARKF_ROOT, RUN_ID));
   });
 
-  test("the folders are absolute run paths under the given root, not per-visit", () => {
-    const dirs = dispatchDirsFor(ROOT, RUN_ID);
-    for (const dir of [dirs.handoff, dirs.artifacts, dirs.workspace]) {
-      expect(dir.startsWith(`${ROOT}/`)).toBe(true);
+  test("carries no workspace key (REQ-8)", () => {
+    expect(Object.keys(dispatchDirs(DARKF_ROOT, RUN_ID)).sort()).toEqual([
+      "artifacts",
+      "handoff",
+      "scratch",
+    ]);
+  });
+
+  test("the folders are absolute run paths under the given darkfRoot, not per-visit", () => {
+    const dirs = dispatchDirs(DARKF_ROOT, RUN_ID);
+    for (const dir of Object.values(dirs)) {
+      expect(dir.startsWith(`${DARKF_ROOT}/`)).toBe(true);
     }
     // A visit's identity sits in the file names, never in the folders —
     // the same dirs serve every step and attempt of the run.
-    expect(dirs).toEqual(dispatchDirsFor(ROOT, RUN_ID));
+    expect(dirs).toEqual(dispatchDirs(DARKF_ROOT, RUN_ID));
   });
 });

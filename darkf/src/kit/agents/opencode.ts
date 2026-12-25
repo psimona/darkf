@@ -202,13 +202,26 @@ export async function readIncrementally(
 // same-session case, and the two never fire on the same attempt.
 const lastFailures = new Map<string, string>();
 
+import { runDir as runDirPath } from "../../core/run-paths.ts";
+
+// The engine that launched this runner may lag the darkf tree in use: a
+// pre-path-model engine fills `storageRoot` instead of `runDir`. Derive the
+// run folder either way, through the path module (D-19) — no `.darkf` join.
+// Remove the bridge once a released engine fills `runDir`; until then this
+// is the one deliberate old-name read the old-names search finds here.
+function runDirOf(info: DispatchInfo): string {
+  return (
+    info.runDir ?? runDirPath((info as unknown as { storageRoot: string }).storageRoot, info.runId)
+  );
+}
+
 // Run-context digest (P1): the planning phase may publish a digest at
-// .darkf/run/<runId>/context.md (the consumer repo's next_task builds it).
+// `<runDir>/context.md` (the consumer repo's next_task builds it).
 // Fresh-session-per-dispatch means every agent re-reads prd/design via tool
 // calls (1–3 min each dispatch); a pre-extracted digest appended to the
 // prompt replaces most of those round-trips. Absent file → empty string.
-function contextBlock(storageRoot: string, runId: string): string {
-  const path = join(storageRoot, ".darkf", "run", runId, "context.md");
+function contextBlock(runDir: string): string {
+  const path = join(runDir, "context.md");
   if (!existsSync(path)) return "";
   try {
     return readFileSync(path, "utf8");
@@ -311,11 +324,11 @@ function providerLimitDetail(err: ProviderError): string | undefined {
 // `opencode models` answers in about a second; this only bounds a hung one.
 const MODEL_LIST_TIMEOUT_MS = 20_000;
 
-/** The ids `opencode models` lists for `rootDir`, so project config counts. */
-async function listModels(rootDir: string): Promise<Set<string>> {
+/** The ids `opencode models` lists for `cwd`, so project config counts. */
+async function listModels(cwd: string): Promise<Set<string>> {
   const bin = Bun.which("opencode") ?? "opencode";
   const proc = Bun.spawn([bin, "models"], {
-    cwd: rootDir,
+    cwd,
     stdout: "pipe",
     stderr: "pipe",
     timeout: MODEL_LIST_TIMEOUT_MS,
@@ -334,15 +347,15 @@ async function listModels(rootDir: string): Promise<Set<string>> {
 
 export const opencodeRunner: AgentRunner = {
   kind: "opencode",
-  async checkModels(models, rootDir) {
-    const listed = await listModels(rootDir);
+  async checkModels(models, cwd) {
+    const listed = await listModels(cwd);
     // `-m` takes provider/model#variant; the list holds provider/model.
     return models
       .filter((model) => !listed.has(model.split("#")[0]!))
       .map((model) => ({ model, message: `model "${model}" is not in \`opencode models\`` }));
   },
   async run(id, def, handoff, info: DispatchInfo, onProgress?: (p: AgentProgress) => void) {
-    const path = handoffPath(info.storageRoot, info.runId, info.step, id, info.attempt);
+    const path = handoffPath(info.dirs.handoff, info.step, id, info.attempt);
     await mkdir(dirname(path), { recursive: true });
 
     const agentConfig = def.agent ?? {};
@@ -404,7 +417,7 @@ export const opencodeRunner: AgentRunner = {
         lastFailures.delete(dispatchKey);
       }
 
-      const digest = contextBlock(info.storageRoot, info.runId);
+      const digest = contextBlock(runDirOf(info));
       if (digest) {
         promptParts.push(
           `Run context digest (pre-extracted from the spec documents — use it to orient; consult the full docs only for depth):\n\n${digest}`,
@@ -453,7 +466,7 @@ export const opencodeRunner: AgentRunner = {
     // own `cwd` option (same mechanism claude-code.ts already uses) is
     // sufficient, no extra flag needed.
     const proc = Bun.spawn(args, {
-      cwd: info.rootDir,
+      cwd: info.cwd,
       stdout: "pipe",
       stderr: "pipe",
       env: withoutBackplaneToken(),

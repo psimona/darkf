@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseJournal, type RawRecord } from "./journal.ts";
+import { parseJournal, type RawRecord, UnsupportedJournalVersionError } from "./journal.ts";
 import { JOURNAL_FORMAT_VERSION, RecordType, type WorkflowTick } from "./records.ts";
 import type { WorkflowShape } from "./shape.ts";
 
@@ -79,14 +79,46 @@ describe("parseJournal", () => {
     expect(parsed.records).toHaveLength(2);
   });
 
-  test("a higher formatVersion still reads (D-12)", () => {
+  test("rejects a version 1 journal with UnsupportedJournalVersionError (path-model REQ-12, A-2)", () => {
+    // Version 1 named the old `workspace/` layout (path-model D-7): the
+    // reader takes no record of a journal that carries it.
+    let error: unknown;
+    try {
+      parseJournal(
+        journal(
+          { type: RecordType.WorkflowStart, tick: RUN_TICK, body: workflowStartBody(1) },
+          { type: RecordType.RunEnd, tick: tick(), body: { outcome: "succeeded" } },
+        ),
+      );
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(UnsupportedJournalVersionError);
+    const unsupported = error as UnsupportedJournalVersionError;
+    expect(unsupported.found).toBe(1);
+    expect(unsupported.message).toContain(`${JOURNAL_FORMAT_VERSION}`);
+  });
+
+  test("rejects a journal of a newer readable version: 3 (path-model REQ-12)", () => {
+    // A newer release wrote the journal; a higher version no longer reads.
+    expect(() =>
+      parseJournal(
+        journal(
+          { type: RecordType.WorkflowStart, tick: RUN_TICK, body: workflowStartBody(3) },
+          { type: "newer-release-type", tick: tick() },
+        ),
+      ),
+    ).toThrow(UnsupportedJournalVersionError);
+  });
+
+  test("a journal of the supported version reads (path-model REQ-12)", () => {
     const parsed = parseJournal(
       journal(
-        { type: RecordType.WorkflowStart, tick: RUN_TICK, body: workflowStartBody(99) },
+        { type: RecordType.WorkflowStart, tick: RUN_TICK, body: workflowStartBody() },
         { type: "newer-release-type", tick: tick() },
       ),
     );
-    expect(parsed.formatVersion).toBe(99);
+    expect(parsed.formatVersion).toBe(JOURNAL_FORMAT_VERSION);
     expect(parsed.records).toHaveLength(2);
   });
 

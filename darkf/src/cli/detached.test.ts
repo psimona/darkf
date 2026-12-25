@@ -13,23 +13,32 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { parseJournal } from "../core/index.ts";
 import {
-  parseJournal,
-  pidFilePath,
-  processDirPath,
-  processLogPath,
-  runDirPath,
-} from "../core/index.ts";
+  journalFile,
+  logFile,
+  pidFile,
+  processDir,
+  runDir as runDirPath,
+} from "../core/run-paths.ts";
 import {
+  darkfRootOf,
   isPidAlive,
-  journalPathFor,
   journalTerminal,
   listEntries,
+  type RegistryEntry,
   readEntry,
   readJournalText,
   SCHEMA_VERSION,
   writeEntry,
 } from "../kit/registry.ts";
+
+// A run's journal path, derived the way the registry reader now does: under
+// the darkfRoot recomputed from the entry's `gitRoot` — entries record no
+// storage root (path-model REQ-5).
+function entryJournal(entry: RegistryEntry): string {
+  return journalFile(darkfRootOf(entry.gitRoot), entry.runId);
+}
 
 // --- paths (the CLI entry is spawned as a subprocess; never imported here) ---
 const pkgDir = resolve(import.meta.dir, "..", "..");
@@ -114,7 +123,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 function journalDispatchCount(root: string, runId: string): number {
   const entry = readEntry(root, runId);
   if (!entry) return 0;
-  return parseJournal(readJournalText(journalPathFor(entry))).records.filter(
+  return parseJournal(readJournalText(entryJournal(entry))).records.filter(
     (r) => r.type === "node-started",
   ).length;
 }
@@ -124,7 +133,7 @@ function journalTerminalState(
 ): "succeeded" | "failed" | "crashed" | undefined {
   const entry = readEntry(root, runId);
   if (!entry) return undefined;
-  return journalTerminal(readJournalText(journalPathFor(entry)));
+  return journalTerminal(readJournalText(entryJournal(entry)));
 }
 async function waitForTerminal(root: string, runId: string, timeoutMs: number): Promise<string> {
   const deadline = Date.now() + timeoutMs;
@@ -156,14 +165,14 @@ function killWorker(pid: number): void {
  *  and the deleted `ready`/`worker.log` pair is gone. */
 function expectProcessFiles(root: string, runId: string, pid?: number): void {
   const runDir = runDirPath(root, runId);
-  const pidBody = JSON.parse(readFileSync(pidFilePath(root, runId), "utf8")) as {
+  const pidBody = JSON.parse(readFileSync(pidFile(root, runId), "utf8")) as {
     pid: number;
     startedAt: number;
     bootId?: string;
   };
   expect(typeof pidBody.startedAt).toBe("number");
   if (pid !== undefined) expect(pidBody.pid).toBe(pid);
-  expect(readdirSync(processDirPath(root, runId)).sort()).toEqual(["log", "pid"]);
+  expect(readdirSync(processDir(root, runId)).sort()).toEqual(["log", "pid"]);
   expect(existsSync(join(runDir, "ready"))).toBe(false);
   expect(existsSync(join(runDir, "worker.log"))).toBe(false);
 }
@@ -315,7 +324,7 @@ test("start fails loudly (nonzero, no fake identity) when the worker crashes on 
   // The log carries the crash as a tagged line, and with the engine never
   // having run, the run directory holds its process folder only.
   const failedRunId = entries[0]!.runId;
-  const failedLog = readFileSync(processLogPath(root, failedRunId), "utf8");
+  const failedLog = readFileSync(logFile(root, failedRunId), "utf8");
   expect(failedLog).toContain("[stderr]");
   expect(failedLog).toContain("boom at module load");
   expect(readdirSync(runDirPath(root, failedRunId))).toEqual(["process"]);
@@ -355,8 +364,8 @@ test("status and monitor report succeeded for a detached run", async () => {
 
   expect(await waitForTerminal(root, runId, 5000)).toBe("succeeded");
   expectProcessFiles(root, runId, pid); // pid file carries the worker's own pid
-  // The engine's tree: record/ and workspace/ next to process/ (REQ-5).
-  expect(readdirSync(runDirPath(root, runId)).sort()).toEqual(["process", "record", "workspace"]);
+  // The engine's tree: record/ and scratch/ next to process/ (REQ-11).
+  expect(readdirSync(runDirPath(root, runId)).sort()).toEqual(["process", "record", "scratch"]);
 
   const st = await runCli(["status", "--run", runId], root);
   expect(st.code).toBe(0);
@@ -395,8 +404,10 @@ test("status and monitor report succeeded for a run of the haiku-readme example"
     schemaVersion: SCHEMA_VERSION,
     runId,
     pid: process.pid,
-    // rootDir is the invocation cwd (the project root), not the workflow dir
-    rootDir: root,
+    // cwd is the invocation directory (the project root), not the workflow dir
+    cwd: root,
+    gitRoot: root,
+    workflowDir: join(root, "haiku-readme"),
     startedAt: Date.now(),
     status: "running",
     finishedAt: null,
@@ -453,13 +464,11 @@ test("run passes agentRunners to the engine and records the default runner's kin
 
   // The foreground run keeps the same process files (REQ-5, D-6): a pid
   // file written after the module load and a tagged log copy, and the
-  // engine's record/ and workspace/ next to them.
+  // engine's record/ and scratch/ next to them.
   const fgRunId = listEntries(root)[0]!.runId;
   expectProcessFiles(root, fgRunId);
-  expect(readdirSync(runDirPath(root, fgRunId)).sort()).toEqual(["process", "record", "workspace"]);
-  expect(readFileSync(processLogPath(root, fgRunId), "utf8")).toContain(
-    "[stdout] status: succeeded",
-  );
+  expect(readdirSync(runDirPath(root, fgRunId)).sort()).toEqual(["process", "record", "scratch"]);
+  expect(readFileSync(logFile(root, fgRunId), "utf8")).toContain("[stdout] status: succeeded");
 });
 
 test("the detached worker passes agentRunners and records the default runner's kind", async () => {
@@ -471,7 +480,9 @@ test("the detached worker passes agentRunners and records the default runner's k
     schemaVersion: SCHEMA_VERSION,
     runId,
     pid: process.pid,
-    rootDir: root,
+    cwd: root,
+    gitRoot: root,
+    workflowDir: join(root, "two-runners"),
     startedAt: Date.now(),
     status: "running",
     finishedAt: null,
@@ -759,7 +770,7 @@ function journalWorkflowStart(
 ): { message?: string; repositoryRemote?: string; source: { commit?: string; dirty: boolean } } {
   const entry = readEntry(root, runId);
   expect(entry).toBeTruthy();
-  const firstLine = readJournalText(journalPathFor(entry!)).split("\n")[0]!;
+  const firstLine = readJournalText(entryJournal(entry!)).split("\n")[0]!;
   const parsed = JSON.parse(firstLine) as {
     type: string;
     body: {
@@ -834,7 +845,9 @@ test("the detached worker records the git source too", async () => {
     schemaVersion: SCHEMA_VERSION,
     runId,
     pid: process.pid,
-    rootDir: root,
+    cwd: root,
+    gitRoot: root,
+    workflowDir: join(root, "darkf", "succeed"),
     startedAt: Date.now(),
     status: "running",
     finishedAt: null,
@@ -870,11 +883,24 @@ test("a run launched from a linked worktree stores its journal at the main repos
   const entries = listEntries(main);
   expect(entries).toHaveLength(1);
   const entry = entries[0]!;
-  expect(entry.rootDir).toBe(worktree);
-  expect(entry.storageRoot).toBe(main);
-  expect(existsSync(journalPathFor(entry))).toBe(true);
+  expect(entry.cwd).toBe(worktree);
+  // the worktree records its own git root, and the darkf root is derived
+  // from it — the main checkout (REQ-2, REQ-3, REQ-5)
+  expect(entry.gitRoot).toBe(worktree);
+  expect(darkfRootOf(entry.gitRoot)).toBe(main);
+  expect(existsSync(entryJournal(entry))).toBe(true);
   expect(existsSync(join(worktree, ".darkf"))).toBe(false);
   expect(res.stdout).toContain(join(main, ".darkf", "run", entry.runId));
+
+  // Reading from the worktree resolves the same run: status and report
+  // derive the journal path through the shared module from the entry's
+  // gitRoot, so they read what the worktree-launched run wrote (REQ-13).
+  const st = await runCli(["status", "--run", entry.runId], worktree);
+  expect(st.code).toBe(0);
+  expect(st.stdout).toContain(`run: ${entry.runId}`);
+  const rep = await runCli(["report", "--run", entry.runId], worktree);
+  expect(rep.code).toBe(0);
+  expect(rep.stdout).toContain(`run: ${entry.runId}`);
 });
 
 // --- detached survival ---

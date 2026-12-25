@@ -53,7 +53,7 @@ import {
 //   (docs/specs/_built/task-list-json/spec.md) rather than a one-off
 //   shape. ValidatePlan (a script) runs parseTaskList on it and, once
 //   valid, persists it at the canonical .darkf/run/<runId>/tasks.json — a
-//   script gets info.storageRoot/info.runId to compute that path; a static
+//   script gets info.runDir to compute that path; a static
 //   agent prompt cannot interpolate a per-dispatch runId. An invalid
 //   candidate loops back to Plan; budget is a small, fixed number of
 //   retry rounds.

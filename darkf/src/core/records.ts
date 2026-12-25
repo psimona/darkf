@@ -238,6 +238,8 @@ export type KnownJournalRecord = {
  * The current value of `WorkflowStartBody.formatVersion` (D-12): one integer
  * that names the record registry and the run layout. A breaking change to a
  * body, a type name or a file location raises it; a new optional field or
- * type does not.
+ * type does not. Version 2 names the `scratch/` run layout; version 1 named
+ * the `workspace/` one (path-model REQ-12, D-7), and the reader rejects it
+ * (core/journal's `UnsupportedJournalVersionError`).
  */
-export const JOURNAL_FORMAT_VERSION = 1;
+export const JOURNAL_FORMAT_VERSION = 2;

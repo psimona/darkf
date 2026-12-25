@@ -1,9 +1,9 @@
 // Daemon start helper (docs/specs/daemon-cli-registry/spec.md). It runs once
-// for each host command: with a login it reads the storage root, then spawns
+// for each host command: with a login it reads the darkf root, then spawns
 // the latest daemon detached so the child survives the command, Ctrl-C, and
 // the terminal closing (REQ-1, REQ-2). The daemon owns compatibility checks
 // and reports its own issues.
-import { storageRoot } from "../kit/registry.ts";
+import { darkfRootOf } from "../kit/registry.ts";
 import { DAEMON_PACKAGE, registryBaseUrl } from "./daemon-registry.ts";
 import type { StartResult } from "./daemon-types.ts";
 import { readLoginState } from "./login-source.ts";
@@ -28,7 +28,7 @@ export function startDaemon(deps: StartDeps): StartResult {
   const registryBase = registryBaseUrl(login.address);
   if (registryBase === undefined) return { kind: "skipped", reason: "no login" };
 
-  const root = storageRoot(deps.cwd);
+  const root = darkfRootOf(deps.cwd);
 
   try {
     const child = deps.spawnImpl(

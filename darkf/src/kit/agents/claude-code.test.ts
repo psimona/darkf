@@ -98,12 +98,12 @@ describe("claudeCodeRunner", () => {
         attempt: 1,
         step: 1,
         // Never created: the rejection comes before any file or process.
-        rootDir: "/nonexistent",
-        storageRoot: "/nonexistent",
+        cwd: "/nonexistent",
+        runDir: "/nonexistent/.darkf/run/r",
         dirs: {
           handoff: "/nonexistent/.darkf/run/r/record/handoff",
           artifacts: "/nonexistent/.darkf/run/r/record/artifacts",
-          workspace: "/nonexistent/.darkf/run/r/workspace",
+          scratch: "/nonexistent/.darkf/run/r/scratch",
         },
       };
 
@@ -138,33 +138,39 @@ describe("claudeCodeRunner success path", () => {
   const RUN_ID = "a1b2c3d4-1111-4222-8333-444455556666";
   const def: AgentStateDef = { type: "agent", prompt: "p", agent: { model: "sonnet" } };
 
-  function info(rootDir: string): DispatchInfo {
+  /** The visit's handoff folder under a scratch root — what `info.dirs.handoff` carries. */
+  function handoffDirOf(root: string): string {
+    return join(root, ".darkf", "run", RUN_ID, "record", "handoff");
+  }
+
+  function info(root: string): DispatchInfo {
+    const runDirPath = join(root, ".darkf", "run", RUN_ID);
     return {
       runId: RUN_ID,
       validEvents: ["ok"],
       hasFallback: false,
       attempt: 1,
       step: 1,
-      rootDir,
-      storageRoot: rootDir,
+      cwd: root,
+      runDir: runDirPath,
       dirs: {
-        handoff: join(rootDir, ".darkf", "run", RUN_ID, "record", "handoff"),
-        artifacts: join(rootDir, ".darkf", "run", RUN_ID, "record", "artifacts"),
-        workspace: join(rootDir, ".darkf", "run", RUN_ID, "workspace"),
+        handoff: join(runDirPath, "record", "handoff"),
+        artifacts: join(runDirPath, "record", "artifacts"),
+        scratch: join(runDirPath, "scratch"),
       },
     };
   }
 
   test("the Claude CLI receives no backplane token", async () => {
-    const rootDir = mkdtempSync(join(tmpdir(), "darkf-claude-run-"));
+    const root = mkdtempSync(join(tmpdir(), "darkf-claude-run-"));
     const envelope = {
       type: "result",
       total_cost_usd: 0,
       session_id: "s-env",
       usage: { input_tokens: 1, output_tokens: 1 },
     };
-    const handoffFile = handoffPath(rootDir, RUN_ID, 1, "N", 1);
-    const tokenFile = join(rootDir, "token.txt");
+    const handoffFile = handoffPath(handoffDirOf(root), 1, "N", 1);
+    const tokenFile = join(root, "token.txt");
     writeFileSync(
       join(fakeDir, "claude"),
       [
@@ -179,17 +185,17 @@ describe("claudeCodeRunner success path", () => {
     const saved = process.env.DARKF_BACKPLANE_TOKEN;
     process.env.DARKF_BACKPLANE_TOKEN = "claude-secret-token";
     try {
-      await claudeCodeRunner.run("N", def, {}, info(rootDir));
+      await claudeCodeRunner.run("N", def, {}, info(root));
       expect(readFileSync(tokenFile, "utf8")).toBe("hidden");
     } finally {
       if (saved === undefined) delete process.env.DARKF_BACKPLANE_TOKEN;
       else process.env.DARKF_BACKPLANE_TOKEN = saved;
-      rmSync(rootDir, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
     }
   });
 
   test("success: the envelope's usage rides the returned NodeResult, no usage file is written (REQ-16)", async () => {
-    const rootDir = mkdtempSync(join(tmpdir(), "darkf-claude-run-"));
+    const root = mkdtempSync(join(tmpdir(), "darkf-claude-run-"));
     const envelope = {
       type: "result",
       total_cost_usd: 0.421,
@@ -201,7 +207,7 @@ describe("claudeCodeRunner success path", () => {
         output_tokens: 4_500,
       },
     };
-    const handoffFile = handoffPath(rootDir, RUN_ID, 1, "N", 1);
+    const handoffFile = handoffPath(handoffDirOf(root), 1, "N", 1);
     writeFileSync(
       join(fakeDir, "claude"),
       [
@@ -213,7 +219,7 @@ describe("claudeCodeRunner success path", () => {
     );
     chmodSync(join(fakeDir, "claude"), 0o755);
 
-    const result = await claudeCodeRunner.run("N", def, {}, info(rootDir));
+    const result = await claudeCodeRunner.run("N", def, {}, info(root));
 
     expect(result).toEqual({
       event: "ok",
@@ -226,7 +232,7 @@ describe("claudeCodeRunner success path", () => {
       },
     });
     // There is no usage file (REQ-16): the run directory holds no `usage/` folder.
-    expect(existsSync(join(rootDir, ".darkf", "run", RUN_ID, "usage"))).toBe(false);
-    rmSync(rootDir, { recursive: true, force: true });
+    expect(existsSync(join(root, ".darkf", "run", RUN_ID, "usage"))).toBe(false);
+    rmSync(root, { recursive: true, force: true });
   });
 });

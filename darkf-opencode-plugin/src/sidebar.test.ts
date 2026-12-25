@@ -42,7 +42,9 @@ function picker(runId: string, startedAt: number, active: boolean): PickerEntry 
       runId,
       startedAt,
       pid: 0,
-      rootDir: "/p",
+      cwd: "/p",
+      gitRoot: "/p",
+      workflowDir: "/p/wf",
       schemaVersion: 1,
       status: "running",
     } as PickerEntry["entry"],
@@ -51,7 +53,7 @@ function picker(runId: string, startedAt: number, active: boolean): PickerEntry 
 }
 
 function binding(runId: string, sessionID: string): RunBinding {
-  return { runId, rootDir: "/p", sessionID };
+  return { runId, gitRoot: "/p", sessionID };
 }
 
 describe("sidebarRunForSession — decision 12's sidebar/tile suppression", () => {

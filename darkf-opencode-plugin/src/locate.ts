@@ -1,16 +1,18 @@
-import { basename, join } from "node:path";
+import { basename } from "node:path";
 import {
   classifyTerminal,
+  darkfRootOf,
+  gitRootOf,
   isPidAlive,
-  journalPathFor,
   listEntries,
-  projectRoot,
   type RegistryEntry as RunEntry,
   readJournalText,
-  runArtifactsDir,
-  storageRoot as storageRootFor,
-  storageRootOf,
 } from "@psimona/darkf";
+// The journal and task-list files of a run: the one path module derives them
+// (path-model REQ-10) and a caller computes them from the darkfRoot it
+// already holds (path-model design, "Registry reading") — this plugin is
+// such a caller, in the same repository as the module.
+import { journalFile, taskListFile } from "@psimona/darkf/src/core/run-paths.ts";
 
 /**
  * Which session a run is bound to, bound once at first detection and never
@@ -20,7 +22,9 @@ import {
  */
 export interface RunBinding {
   runId: string;
-  rootDir: string;
+  /** The worktree root the run belongs to (path-model REQ-15), frozen with
+   *  the binding — a binding never outlives the gitRoot it was made for. */
+  gitRoot: string;
   sessionID?: string;
 }
 
@@ -37,26 +41,49 @@ export interface RunEntryState {
   /** `classifyTerminal(...) === "running"` — live, not merely cached-live. */
   active: boolean;
   journalText: string;
+  /** The run's journal, under the darkfRoot the listing came from — the
+   *  store watches and stats it, and reads the task list one level up. */
+  journalPath: string;
+  taskListPath: string;
 }
 
-/** Every registry entry this project root has ever recorded — live and
- *  past — each classified. This is the plugin's single raw-read pass: the
- *  old `liveRunEntries` filtered the same `listEntries` output down to
- *  running-only, which excluded history from everything downstream of it
- *  (the picker's "search always displays empty"). */
-export function runEntryStates(directory: string): RunEntryState[] {
-  const storage = storageRootFor(directory);
-  const workspace = projectRoot(directory);
-  return listEntries(storage)
-    .filter((entry) => projectRoot(entry.rootDir) === workspace)
+/** Every registry entry the current worktree owns — found in the darkfRoot's
+ *  registry (path-model REQ-15) and kept only when the entry's `gitRoot`
+ *  matches the cwd's own, so a linked worktree sees its runs and a sibling
+ *  worktree (another gitRoot, same darkfRoot) sees none. Each entry is
+ *  classified with the same defensive terminal classification `darkf`'s
+ *  `resolveRun` applies (a cached "running" status is never trusted alone),
+ *  and carries the journal text that classification already had to read —
+ *  reused for view-building so each entry's journal is read once per tick,
+ *  not twice. */
+export function runEntryStates(cwd: string): RunEntryState[] {
+  const root = darkfRootOf(cwd);
+  const worktree = gitRootOf(cwd);
+  return listEntries(root)
+    .filter((entry) => entry.gitRoot === worktree)
     .map((entry) => {
-      const journalText = readJournalText(journalPathFor(entry));
+      const journalPath = journalFile(root, entry.runId);
+      const journalText = readJournalText(journalPath);
       return {
         entry,
-        active: classifyTerminal(journalText, isPidAlive(entry.pid)) === "running",
+        active: isLive(journalText, entry.pid),
         journalText,
+        journalPath,
+        taskListPath: taskListFile(root, entry.runId),
       };
     });
+}
+
+/** True only when the journal and the PID together prove the run live. A
+ *  journal this darkf cannot read — an unsupported formatVersion (REQ-12)
+ *  proves nothing — leaves the PID alone to decide, and a dead PID is
+ *  never live even then. */
+function isLive(journalText: string, pid: number): boolean {
+  try {
+    return classifyTerminal(journalText, isPidAlive(pid)) === "running";
+  } catch {
+    return isPidAlive(pid);
+  }
 }
 
 /** Display shape for the picker: what to show and how to mark it, with no
@@ -93,13 +120,6 @@ export function bindingFor(runId: string): RunBinding | undefined {
   return bindings.get(runId);
 }
 
-/** The run's canonical task list (Decisions: Colocation) — the run root
- *  joined to `tasks.json`, mirroring `journalPathFor`. The run's plan phase
- *  writes it there; nothing copies it. */
-export function taskListPathFor(entry: RunEntry): string {
-  return join(runArtifactsDir(storageRootOf(entry), entry.runId), "tasks.json");
-}
-
 /** Binds a newly-seen run to `currentSessionID` (the session route current
  *  at the instant this is first called for this `runId`) if it isn't
  *  already bound. Returns whether this call is the one that created the
@@ -113,7 +133,7 @@ export function ensureBinding(
   if (existing) return { binding: existing, isNewlyBound: false };
   const binding: RunBinding = {
     runId: entry.runId,
-    rootDir: entry.rootDir,
+    gitRoot: entry.gitRoot,
     sessionID: currentSessionID,
   };
   bindings.set(entry.runId, binding);

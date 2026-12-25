@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import type { Plugin } from "@opencode/plugin/tui";
 import {
   CrashKind,
-  journalPathFor,
+  JOURNAL_FORMAT_VERSION,
   type KnownJournalRecord,
   RecordType,
   type RegistryEntry,
@@ -13,6 +13,10 @@ import {
   type WorkflowTick,
   writeEntry,
 } from "@psimona/darkf";
+// The journal file of a run: callers compute it from the darkfRoot they
+// already hold (path-model design, "Registry reading") — this test seeds
+// runs under the project root it creates.
+import { journalFile } from "@psimona/darkf/src/core/run-paths.ts";
 import { type LiveStoreHandle, startStore } from "./store.ts";
 
 // The store's `views` map is the herdr reporter's source for the end read
@@ -26,8 +30,9 @@ const tmpRoot = mkdtempSync(join(tmpdir(), "darkf-store-test-"));
 afterAll(() => rmSync(tmpRoot, { recursive: true, force: true }));
 
 let scenario = 0;
-/** A project root the way the store finds one: `projectRoot` stops at the
- *  first ancestor holding `.git`. */
+/** A project root the way the store finds one: `gitRootOf` stops at the
+ *  first ancestor holding `.git`, and the store lists runs from the
+ *  darkfRoot it resolves out of that gitRoot. */
 function freshProject(): string {
   const project = join(tmpRoot, `p${scenario++}`);
   mkdirSync(join(project, ".git"), { recursive: true });
@@ -47,7 +52,7 @@ function start(runId: string, at = 1000): KnownJournalRecord {
     type: RecordType.WorkflowStart,
     tick: { at, path: [], step: 0, attempt: 0 },
     body: {
-      formatVersion: 1,
+      formatVersion: JOURNAL_FORMAT_VERSION,
       runId,
       pid: 4242,
       source: { dirty: false },
@@ -96,19 +101,28 @@ function seedLiveRun(project: string, runId: string, records: KnownJournalRecord
     schemaVersion: SCHEMA_VERSION,
     runId,
     pid: process.pid,
-    rootDir: join(project, "wf"),
+    cwd: project,
+    gitRoot: project,
+    workflowDir: join(project, "wf"),
     startedAt: Date.now(),
     status: "running",
     finishedAt: null,
   };
   writeEntry(project, entry);
-  mkdirSync(dirname(journalPathFor(entry)), { recursive: true });
-  writeFileSync(journalPathFor(entry), journalText(records));
+  writeJournal(project, runId, journalText(records));
   return entry;
 }
 
-function appendRecords(entry: RegistryEntry, records: KnownJournalRecord[]): void {
-  appendFileSync(journalPathFor(entry), `${records.map((r) => JSON.stringify(r)).join("\n")}\n`);
+function writeJournal(project: string, runId: string, text: string): void {
+  mkdirSync(dirname(journalFile(project, runId)), { recursive: true });
+  writeFileSync(journalFile(project, runId), text);
+}
+
+function appendRecords(project: string, entry: RegistryEntry, records: KnownJournalRecord[]): void {
+  appendFileSync(
+    journalFile(project, entry.runId),
+    `${records.map((r) => JSON.stringify(r)).join("\n")}\n`,
+  );
 }
 
 /** Brief pause before the end write. The store's view memo rebuilds a past
@@ -162,7 +176,10 @@ describe("startStore — views keeps an ended run (the herdr end read, REQ-8/REQ
       // The engine closes the leaf before the run ends, so the end journal
       // records the node's success first, then the run-end.
       await beforeEndWrite();
-      appendRecords(entry, [nodeOk("Implement", 1600, "implemented"), runEnd("succeeded")]);
+      appendRecords(project, entry, [
+        nodeOk("Implement", 1600, "implemented"),
+        runEnd("succeeded"),
+      ]);
       await waitFor(
         "the ended run to leave the active set",
         () => pickerEntry(handle.store, "end-success")?.active === false,
@@ -190,7 +207,7 @@ describe("startStore — views keeps an ended run (the herdr end read, REQ-8/REQ
       expect(handle.store.views().get("end-crash")!.crash).toBeUndefined();
 
       await beforeEndWrite();
-      appendRecords(entry, [
+      appendRecords(project, entry, [
         nodeCrashed("Implement", 1600, CrashKind.Timeout),
         runEnd("crashed", 1650),
       ]);
@@ -221,7 +238,10 @@ describe("startStore — views keeps an ended run (the herdr end read, REQ-8/REQ
       expect(handle.store.lastEnded()).toBeUndefined(); // live: no end line yet
 
       await beforeEndWrite();
-      appendRecords(entry, [nodeOk("Implement", 1600, "implemented"), runEnd("succeeded")]);
+      appendRecords(project, entry, [
+        nodeOk("Implement", 1600, "implemented"),
+        runEnd("succeeded"),
+      ]);
       await waitFor(
         "lastEnded to hold the ended run",
         () => handle.store.lastEnded()?.runId === "end-title",
@@ -229,9 +249,9 @@ describe("startStore — views keeps an ended run (the herdr end read, REQ-8/REQ
 
       const ended = handle.store.lastEnded()!;
       expect(ended.current).toBeNull();
-      // The seeded entry carries no message and no workflowDir, so
-      // `runTitle` degrades to the bare runId — the end line's title.
-      expect(ended.title).toBe("end-title");
+      // The seeded entry carries no message, so the title is the workflow
+      // directory's basename — the end line's title.
+      expect(ended.title).toBe("wf");
 
       handle.store.dismissEnded();
       expect(handle.store.lastEnded()).toBeUndefined();
@@ -257,6 +277,39 @@ describe("startStore — views keeps an ended run (the herdr end read, REQ-8/REQ
       await waitFor("the past run's view", () => handle.store.views().has("already-over"));
       expect(handle.store.views().get("already-over")!.hasEnd).toBe(true);
       expect(handle.store.lastEnded()).toBeUndefined();
+    } finally {
+      handle.dispose();
+    }
+  });
+
+  test("a journal with an unsupported formatVersion shows the reader error, not a lost run", async () => {
+    const project = freshProject();
+    seedLiveRun(project, "old-format", []);
+    // Overwrite the seeded journal with a formatVersion the engine no
+    // longer writes (path-model REQ-12): the fold throws, and the store
+    // must keep the run with the error as its failure message.
+    writeJournal(
+      project,
+      "old-format",
+      `${JSON.stringify({
+        type: RecordType.WorkflowStart,
+        tick: { at: 1000, path: [], step: 0, attempt: 0 },
+        body: {
+          formatVersion: 1,
+          runId: "old-format",
+          pid: process.pid,
+          source: { dirty: false },
+        },
+      })}\n`,
+    );
+    const handle = openStore(project);
+    try {
+      await waitFor("the version error as the run's failure message", () =>
+        (handle.store.views().get("old-format")?.workflowError ?? "").includes("formatVersion"),
+      );
+      // The pid is this test process's own — alive — so the run stays in
+      // the active set while its journal cannot be read.
+      expect(pickerEntry(handle.store, "old-format")?.active).toBe(true);
     } finally {
       handle.dispose();
     }

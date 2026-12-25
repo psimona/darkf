@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pidFilePath, processLogPath } from "../core/index.ts";
+import { logFile, pidFile } from "../core/run-paths.ts";
 import { currentBootId } from "../kit/registry.ts";
 import { logProcessLine, processLogTail, teeProcessLog, writePidFile } from "./process-files.ts";
 
@@ -34,7 +34,7 @@ function processDir(root: string): string {
 }
 
 function readLog(root: string): string {
-  return readFileSync(processLogPath(root, "run-1"), "utf8");
+  return readFileSync(logFile(root, "run-1"), "utf8");
 }
 
 /** Silence the writers the tee copies into, so a test's own console calls
@@ -63,7 +63,7 @@ describe("pid file", () => {
 
     writePidFile(root, "run-1", now);
 
-    const body = JSON.parse(readFileSync(pidFilePath(root, "run-1"), "utf8")) as {
+    const body = JSON.parse(readFileSync(pidFile(root, "run-1"), "utf8")) as {
       pid: number;
       startedAt: number;
       bootId?: string;
@@ -82,7 +82,7 @@ describe("pid file", () => {
     writePidFile(root, "run-1", 1);
     writePidFile(root, "run-1", 2);
 
-    const body = JSON.parse(readFileSync(pidFilePath(root, "run-1"), "utf8")) as {
+    const body = JSON.parse(readFileSync(pidFile(root, "run-1"), "utf8")) as {
       startedAt: number;
     };
     expect(body.startedAt).toBe(2);
@@ -107,7 +107,7 @@ describe("process log lines", () => {
     expect(processLogTail(root, "run-1", 2000)).toBe("");
 
     mkdirSync(processDir(root), { recursive: true });
-    writeFileSync(processLogPath(root, "run-1"), "first\nsecond\n  third \n");
+    writeFileSync(logFile(root, "run-1"), "first\nsecond\n  third \n");
 
     expect(processLogTail(root, "run-1", 2000)).toBe("first\nsecond\n  third");
     expect(processLogTail(root, "run-1", 7)).toBe("  third");
@@ -160,7 +160,7 @@ describe("process log tee", () => {
 
     const tee = teeProcessLog(root, "run-1");
     process.stdout.write("part");
-    expect(existsSync(processLogPath(root, "run-1"))).toBe(true);
+    expect(existsSync(logFile(root, "run-1"))).toBe(true);
     expect(readLog(root)).toBe(""); // nothing complete yet
     process.stdout.write("ual line\nmore\n");
     tee.close();

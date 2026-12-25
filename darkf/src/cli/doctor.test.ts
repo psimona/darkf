@@ -220,6 +220,24 @@ test("doctor <ref> prints the new usage and exits 1", async () => {
   expect(res.code).toBe(1);
 });
 
+test("doctor names the invocation cwd in its cwd-sanity detail, never an old root name", async () => {
+  // Sitting in the darkf checkout is the failure this check exists for. The
+  // detail explains it with the path model's own names (path-model REQ-14):
+  // the invocation cwd, never rootDir or another old root name.
+  const env = makeEnv({ git: true });
+  env.cwd = pkgDir; // the darkf checkout itself
+
+  const res = await runCli(["doctor"], env);
+
+  const line = lines(res.stdout).find((l) => l.includes("cwd is not inside the darkf checkout"));
+  expect(line?.startsWith("FAIL")).toBe(true);
+  expect(line).toContain("agents run in this cwd");
+  expect(line?.includes("rootDir")).toBe(false);
+  // No old path name anywhere in the output (path-model REQ-14, NFR-1).
+  expect(res.stdout).not.toMatch(/rootDir|storageRoot|projectRoot|baseDir/);
+  expect(res.code).toBe(1);
+});
+
 // --- validate: the inherited workflow checks ---
 
 const RUNNER_IMPORTS = `import { EXIT, type AgentRunner, type WorkflowDef } from "${pkgDir}/src/core/index.ts";

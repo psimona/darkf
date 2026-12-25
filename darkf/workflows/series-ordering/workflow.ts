@@ -3,8 +3,8 @@
 // against a real chronological-ordering bug fix).
 //
 // Uses the built-in claude-code harness (handoff-file contract, session
-// resume). rootDir — the agent's working directory and the run-artifact root —
-// is the INVOCATION directory, so run from the repo you target:
+// resume). The invocation cwd is the agent's working directory, so run
+// from the repo you target:
 //   cd /path/to/your-gradle-repo
 //   darkf start <this dir> "<bug id>"
 import { type AgentRunner, DONE, type WorkflowDef } from "@psimona/darkf/src/core/index.ts";

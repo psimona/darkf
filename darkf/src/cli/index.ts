@@ -12,14 +12,12 @@ import {
   foldRun,
   type HeartbeatBody,
   isComposite,
-  journalFilePath,
   type NodeNudgeBody,
   type NodeResult,
   type OutcomeBody,
   type ParsedJournal,
   type ParsedRecord,
   parseJournal,
-  pidFilePath,
   RecordType,
   type ScriptRunner,
   toWorkflowShape,
@@ -28,21 +26,21 @@ import {
   type WorkflowStartBody,
   type WorkflowValidationError,
 } from "../core/index.ts";
+import { journalFile, pidFile } from "../core/run-paths.ts";
 import { run, selectRunner } from "../engine/index.ts";
 import {
   currentBootId,
+  darkfRootOf as darkfRootFor,
+  gitRootOf,
   hostDiedSince,
   isPidAlive,
-  journalPathFor,
   listEntries,
-  projectRoot,
   type RegistryEntry,
   type RegistryStatus,
   readEntry,
   readJournalText,
   resolveRun,
   SCHEMA_VERSION,
-  storageRoot as storageRootFor,
   writeEntry,
 } from "../kit/registry.ts";
 import { renderShape } from "../kit/render.ts";
@@ -198,7 +196,7 @@ export function listWorkflows(): WorkflowListing[] {
 
 async function reportCmd(args: string[]): Promise<void> {
   const { runId } = parseFlags(args);
-  const res = resolveRun(storageRootFor(), runId);
+  const res = resolveRun(darkfRootFor(), runId);
   // Report works on ANY resolvable run — finished runs (terminal/orphaned)
   // are the primary subject, not an error.
   const entry = "entry" in res && res.entry ? res.entry : undefined;
@@ -320,7 +318,7 @@ function unrunnableRunners({ agentRunner, agentRunners }: WorkflowModule): strin
 async function modelWarnings(
   mod: WorkflowModule,
   registry: ReturnType<typeof buildRegistry>,
-  rootDir: string,
+  cwd: string,
 ): Promise<string[]> {
   // runner -> model -> the states that use it
   const used = new Map<AgentRunner, Map<string, string[]>>();
@@ -337,7 +335,7 @@ async function modelWarnings(
   const warnings: string[] = [];
   for (const [runner, models] of used) {
     try {
-      for (const { model, message } of await runner.checkModels!([...models.keys()], rootDir)) {
+      for (const { model, message } of await runner.checkModels!([...models.keys()], cwd)) {
         for (const state of models.get(model) ?? []) warnings.push(`"${state}": ${message}`);
       }
     } catch (err) {
@@ -448,9 +446,9 @@ function doctorCmd(args: string[]): number {
   check(
     "cwd is not inside the darkf checkout",
     !insideSelf,
-    insideSelf ? `${cwd} is inside ${selfRoot()} — agent cwd follows rootDir (= this cwd)` : cwd,
+    insideSelf ? `${cwd} is inside ${selfRoot()} — agents run in this cwd` : cwd,
   );
-  const gitRoot = projectRoot();
+  const gitRoot = gitRootOf();
   check("cwd is inside a git repo", existsSync(join(gitRoot, ".git")), gitRoot);
 
   // 3. skills — every known harness always named; `harness not present` is
@@ -486,7 +484,7 @@ function doctorCmd(args: string[]): number {
     latestSeen !== undefined && Bun.semver.order(installed, latestSeen) < 0
       ? `, published ${latestSeen} available — run: darkf upgrade`
       : "";
-  const depVersion = readProjectDarkfVersion(projectRoot());
+  const depVersion = readProjectDarkfVersion(gitRootOf());
   if (depVersion === undefined) {
     check(
       "darkf version skew",
@@ -589,12 +587,12 @@ function parseRunArgs(args: string[]): {
 // "yes, these files are dirty": not a git repo, git not installed, or no
 // `darkf/` directory at all — never blocks a run over something this check
 // can't actually verify.
-function dirtyWorkflowConfigFiles(rootDir: string): string[] | null {
-  if (!existsSync(join(rootDir, "darkf"))) return null;
+function dirtyWorkflowConfigFiles(cwd: string): string[] | null {
+  if (!existsSync(join(cwd, "darkf"))) return null;
   let out: { exitCode: number; stdout: Buffer };
   try {
     out = Bun.spawnSync(["git", "status", "--porcelain", "--", "darkf"], {
-      cwd: rootDir,
+      cwd,
     });
   } catch {
     return null;
@@ -616,25 +614,25 @@ export async function runCmd(
   message?: string,
   deps: DaemonHookDeps = {},
 ): Promise<void> {
-  const rootDir = deps.cwd ?? process.cwd();
-  const storageRoot = storageRootFor(rootDir);
+  const cwd = deps.cwd ?? process.cwd();
+  const darkfRoot = darkfRootFor(cwd);
   const runId = randomUUID();
 
   // The process log tees from before the workflow module loads, so even a
   // crash at load time is on record (D-6); the pid file waits for the load
   // (D-6) and doubles as the run's own process record (REQ-5).
-  teeProcessLog(storageRoot, runId);
+  teeProcessLog(darkfRoot, runId);
   let loaded: WorkflowModule;
   try {
     loaded = await loadWorkflow(dir);
   } catch (err) {
     // Bun prints the uncaught error straight to the fd, past the tee —
     // hand it a tagged line so the log self-documents the failure.
-    logProcessLine(storageRoot, runId, "stderr", String(err));
+    logProcessLine(darkfRoot, runId, "stderr", String(err));
     throw err;
   }
   const { workflow, input, agentRunner, agentRunners, scriptRunner } = loaded;
-  writePidFile(storageRoot, runId);
+  writePidFile(darkfRoot, runId);
 
   // Pre-generated (rather than left to `run()`'s own default) and written to
   // the registry *before* dispatch starts, mirroring `startCmd`'s own
@@ -642,12 +640,12 @@ export async function runCmd(
   // run's worker entry, so a live run started via `darkf run` is just as
   // discoverable (e.g. by a visualizer) as one started via `darkf start`,
   // not only visible after the fact via the final `journal:` line below.
-  writeEntry(storageRoot, {
+  writeEntry(darkfRoot, {
     schemaVersion: SCHEMA_VERSION,
     runId,
     pid: process.pid,
-    rootDir,
-    storageRoot,
+    cwd,
+    gitRoot: gitRootOf(cwd),
     workflowDir: dir,
     startedAt: Date.now(),
     message: message !== undefined ? truncateMessage(message) : undefined,
@@ -676,12 +674,14 @@ export async function runCmd(
       agentRunner,
       agentRunners,
       scriptRunner,
-      baseDir: resolve(dir, "scripts"),
+      // The script folder derives as `<workflowDir>/scripts` (path-model
+      // REQ-9); the engine derives it from the workflow dir.
+      workflowDir: dir,
       // Run artifacts live under the invocation cwd (RunOptions' documented
       // default), NOT the workflow dir — repo-targeting workflows are invoked
-      // from their target repo, and agent runners use rootDir as their cwd.
-      rootDir,
-      storageRoot,
+      // from their target repo, and agent runners use cwd as their cwd.
+      cwd,
+      darkfRoot,
       runId,
       repositoryRemote: sourceState.repositoryRemote,
       source: { commit: sourceState.commit, dirty: sourceState.dirty },
@@ -695,8 +695,8 @@ export async function runCmd(
         ? "failed"
         : "crashed";
   try {
-    const entry = readEntry(storageRoot, runId);
-    if (entry) writeEntry(storageRoot, { ...entry, status: finalStatus, finishedAt: Date.now() });
+    const entry = readEntry(darkfRoot, runId);
+    if (entry) writeEntry(darkfRoot, { ...entry, status: finalStatus, finishedAt: Date.now() });
   } catch {
     // best-effort, same as workerCmd — the journal already records the outcome
   }
@@ -713,7 +713,7 @@ export async function runCmd(
   if (result.node.phase === "succeeded" || result.node.phase === "failed") {
     console.log("output:", result.node.result.output);
   }
-  console.log(`journal: ${journalFilePath(storageRoot, result.runId)}`);
+  console.log(`journal: ${journalFile(darkfRoot, result.runId)}`);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -730,11 +730,11 @@ export async function startCmd(
   allowDirtyWorkflow = false,
   deps: DaemonHookDeps = {},
 ): Promise<number> {
-  const rootDir = deps.cwd ?? process.cwd();
-  const storageRoot = storageRootFor(rootDir);
+  const cwd = deps.cwd ?? process.cwd();
+  const darkfRoot = darkfRootFor(cwd);
 
   if (!allowDirtyWorkflow) {
-    const dirty = dirtyWorkflowConfigFiles(rootDir);
+    const dirty = dirtyWorkflowConfigFiles(cwd);
     if (dirty) {
       console.error(
         `darkf start: darkf/ has uncommitted changes — a run can sweep them into a ` +
@@ -769,7 +769,7 @@ export async function startCmd(
   const deadline = Date.now() + READY_TIMEOUT_MS;
   let ready = false;
   for (;;) {
-    if (existsSync(pidFilePath(storageRoot, runId))) {
+    if (existsSync(pidFile(darkfRoot, runId))) {
       ready = true;
       break;
     }
@@ -781,16 +781,16 @@ export async function startCmd(
   if (!ready && !isPidAlive(pid)) {
     // Confirmed dead before ever loading the workflow module — the one
     // case `failed-start` exists for. No fake "running" identity printed.
-    const tail = processLogTail(storageRoot, runId, PROCESS_LOG_TAIL_CHARS);
+    const tail = processLogTail(darkfRoot, runId, PROCESS_LOG_TAIL_CHARS);
     console.error(
       `darkf start: worker (pid ${pid}) exited during startup, before loading the workflow:\n${tail}`,
     );
-    writeEntry(storageRoot, {
+    writeEntry(darkfRoot, {
       schemaVersion: SCHEMA_VERSION,
       runId,
       pid,
-      rootDir,
-      storageRoot,
+      cwd,
+      gitRoot: gitRootOf(cwd),
       workflowDir: dir,
       startedAt,
       message: message !== undefined ? truncateMessage(message) : undefined,
@@ -817,12 +817,12 @@ export async function startCmd(
   // `agentRunnerKind` isn't known here — this process never loads the
   // workflow module, only spawns the worker that does — so `workerCmd`
   // merges it in once it has (see there).
-  writeEntry(storageRoot, {
+  writeEntry(darkfRoot, {
     schemaVersion: SCHEMA_VERSION,
     runId,
     pid,
-    rootDir,
-    storageRoot,
+    cwd,
+    gitRoot: gitRootOf(cwd),
     workflowDir: dir,
     startedAt,
     message: message !== undefined ? truncateMessage(message) : undefined,
@@ -913,20 +913,20 @@ export async function logoutCmd(args: string[] = [], deps: DaemonHookDeps = {}):
 // updates the registry. Its own exit code is not the point — the journal is the
 // one durable record — so a registry-update failure is swallowed, not fatal.
 async function workerCmd(dir: string, runId: string, message?: string): Promise<void> {
-  const rootDir = process.cwd();
-  const storageRoot = storageRootFor(rootDir);
+  const cwd = process.cwd();
+  const darkfRoot = darkfRootFor(cwd);
 
   // The process log tees from the worker's first output, so a crash before
   // or during the module load is on record for `startCmd`'s failed-start
   // report (D-6).
-  teeProcessLog(storageRoot, runId);
+  teeProcessLog(darkfRoot, runId);
   let loaded: WorkflowModule;
   try {
     loaded = await loadWorkflow(dir);
   } catch (err) {
     // Bun prints the uncaught error straight to the fd, past the tee —
     // hand it a tagged line so the log self-documents the failure.
-    logProcessLine(storageRoot, runId, "stderr", String(err));
+    logProcessLine(darkfRoot, runId, "stderr", String(err));
     throw err;
   }
   const { workflow, input, agentRunner, agentRunners, scriptRunner } = loaded;
@@ -935,15 +935,15 @@ async function workerCmd(dir: string, runId: string, message?: string): Promise<
   // module has actually loaded (D-6) — if `loadWorkflow` above throws, this
   // line never runs, and `startCmd` reports `failed-start` instead of a
   // fake `running`.
-  writePidFile(storageRoot, runId);
+  writePidFile(darkfRoot, runId);
 
   // `startCmd` wrote the entry before this worker loaded the workflow module,
   // so it couldn't know the runner's `kind` yet — merge it in now, best-effort
   // like every other registry update here (the journal stays authoritative).
   if (agentRunner?.kind !== undefined) {
     try {
-      const entry = readEntry(storageRoot, runId);
-      if (entry) writeEntry(storageRoot, { ...entry, agentRunnerKind: agentRunner.kind });
+      const entry = readEntry(darkfRoot, runId);
+      if (entry) writeEntry(darkfRoot, { ...entry, agentRunnerKind: agentRunner.kind });
     } catch {
       // best-effort, same as the final status update below
     }
@@ -964,9 +964,9 @@ async function workerCmd(dir: string, runId: string, message?: string): Promise<
       agentRunner,
       agentRunners,
       scriptRunner,
-      baseDir: resolve(dir, "scripts"),
-      rootDir,
-      storageRoot,
+      workflowDir: dir,
+      cwd,
+      darkfRoot,
       runId,
       repositoryRemote: sourceState.repositoryRemote,
       source: { commit: sourceState.commit, dirty: sourceState.dirty },
@@ -980,8 +980,8 @@ async function workerCmd(dir: string, runId: string, message?: string): Promise<
         ? "failed"
         : "crashed";
   try {
-    const entry = readEntry(storageRoot, runId);
-    if (entry) writeEntry(storageRoot, { ...entry, status, finishedAt: Date.now() });
+    const entry = readEntry(darkfRoot, runId);
+    if (entry) writeEntry(darkfRoot, { ...entry, status, finishedAt: Date.now() });
   } catch {
     // best-effort: the journal already records the outcome; never fatal here
   }
@@ -1030,7 +1030,7 @@ function formatMs(ms: number): string {
 function printDigest(entry: RegistryEntry, state: TerminalState, journalText: string): void {
   const digest = foldJournal(journalText);
   console.log(`run: ${entry.runId}`);
-  console.log(`root: ${entry.rootDir}`);
+  console.log(`root: ${entry.cwd}`);
   if (entry.message) console.log(`message: ${entry.message}`);
   if (entry.engineVersion) console.log(`engine: ${entry.engineVersion}`);
   console.log(`state: ${state}`);
@@ -1087,7 +1087,7 @@ function printDigest(entry: RegistryEntry, state: TerminalState, journalText: st
  */
 function printLocalStatus(args: string[], cwd?: string): number {
   const { runId } = parseFlags(args);
-  const res = resolveRun(storageRootFor(cwd), runId);
+  const res = resolveRun(darkfRootFor(cwd), runId);
 
   switch (res.kind) {
     case "none":
@@ -1102,7 +1102,7 @@ function printLocalStatus(args: string[], cwd?: string): number {
       return 4;
     case "ambiguous": {
       console.error(`ambiguous: multiple runs are cached "running"; use --run <runId>`);
-      for (const e of res.entries) console.error(`  ${e.runId}  ${e.rootDir}`);
+      for (const e of res.entries) console.error(`  ${e.runId}  ${e.cwd}`);
       return 5;
     }
     default: {
@@ -1141,7 +1141,7 @@ export async function statusCmd(args: string[] = [], deps: DaemonHookDeps = {}):
     if (start.kind === "failed") {
       reply = { kind: "none", reason: "spawn failed" };
     } else {
-      const runIds = listEntries(storageRootFor(deps.cwd)).map((entry) => entry.runId);
+      const runIds = listEntries(darkfRootFor(deps.cwd)).map((entry) => entry.runId);
       reply = await queryStatus({
         socketPath: daemonSocketFile(env),
         runIds,
@@ -1241,8 +1241,12 @@ function dwellHint(parsed: ParsedJournal, runId: string, hinted: Set<string>): v
   }
 }
 
-async function monitorRun(entry: RegistryEntry, windowSec: number, once: boolean): Promise<number> {
-  const journalPath = journalPathFor(entry);
+async function monitorRun(
+  entry: RegistryEntry,
+  journalPath: string,
+  windowSec: number,
+  once: boolean,
+): Promise<number> {
   const pid = entry.pid;
   const deadline = Date.now() + windowSec * 1000;
   const hinted = new Set<string>();
@@ -1357,7 +1361,7 @@ async function monitorRun(entry: RegistryEntry, windowSec: number, once: boolean
 async function monitorCmd(args: string[]): Promise<number> {
   const { runId, window, once } = parseFlags(args);
   const windowSec = window ?? DEFAULT_MONITOR_WINDOW_S;
-  const res = resolveRun(storageRootFor(), runId);
+  const res = resolveRun(darkfRootFor(), runId);
 
   switch (res.kind) {
     case "none":
@@ -1368,7 +1372,7 @@ async function monitorCmd(args: string[]): Promise<number> {
       return 4;
     case "ambiguous": {
       console.error(`ambiguous: multiple runs are cached "running"; use --run <runId>`);
-      for (const e of res.entries) console.error(`  ${e.runId}  ${e.rootDir}`);
+      for (const e of res.entries) console.error(`  ${e.runId}  ${e.cwd}`);
       return 5;
     }
     case "terminal": {
@@ -1412,7 +1416,7 @@ async function monitorCmd(args: string[]): Promise<number> {
       return 2;
     }
     case "resolved":
-      return await monitorRun(res.entry, windowSec, once ?? false);
+      return await monitorRun(res.entry, res.journalPath, windowSec, once ?? false);
   }
 }
 

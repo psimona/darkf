@@ -22,17 +22,22 @@ Avoid repeated source-tarball installs (`npm pack` + `bun install -g
 accumulates a duplicate dependency key per install until the resolver
 fails with DependencyLoop.
 
-`rootDir` is the working directory for scripts and agent runners: the
-**invocation cwd**, not the workflow dir. Run storage lives at
-`storageRoot`, the main repository root next to its `.git` directory:
+Five names cover every path (one meaning each, defined in
+`docs/glossary.json`): `cwd` — the invocation directory, where scripts and
+agent runners run; `gitRoot` — the nearest ancestor of `cwd` containing
+`.git`; `darkfRoot` — the main repository root holding `.darkf/`;
+`workflowDir` — the folder holding `workflow.ts`; and `runDir` —
+`<darkfRoot>/.darkf/run/<runId>/`. Every derivation lives in
+`darkf/src/core/run-paths.ts`; call its exports instead of joining `.darkf`
+by hand.
 
 ```bash
 cd /path/to/target-repo
 darkf start my-workflow "initial message"
 ```
 
-When the invocation cwd is a linked worktree, `rootDir` stays the worktree
-the agents edit, while `storageRoot` resolves to the main repository root.
+When the invocation cwd is a linked worktree, `gitRoot` stays the worktree
+the agents edit, while `darkfRoot` resolves to the main repository root.
 The run's journal, registry entry and handoff files therefore live at the
 main root and survive deletion of the worktree.
 
@@ -41,7 +46,7 @@ main root and survive deletion of the worktree.
 `darkf run|start|render <ref>` resolves `<ref>` as:
 
 1. a path (contains `/`, or an existing dir relative to cwd),
-2. `<cwd>/darkf/<ref>` — project workspace,
+2. `<cwd>/darkf/<ref>` — the project's workflows folder,
 3. `<darkf>/workflows/<ref>` — shipped with darkf.
 
 A candidate counts only if it contains `workflow.ts`. `darkf workflows` lists
@@ -53,22 +58,37 @@ what is visible. Ship a reusable workflow with darkf by adding it to
 `darkf/<name>/` (no dot) is versioned workflow config: `workflow.ts`,
 `scripts/` — commit it like any other source. `.darkf/` (dot-prefixed) is
 darkf's own runtime/run-storage directory — the journal, handoff files and
-the registry all land there, under the main repository root's
-`.darkf/run/<runId>/` — and is meant to be gitignored wholesale. Putting
-workflow config under `.darkf/workflows/` (the older convention) made a
-clean `.gitignore .darkf/` impossible without also losing the workflow
-source; the two are split apart for exactly that reason.
+the registry all land there, under `darkfRoot` — and is meant to be
+gitignored wholesale. Putting workflow config under `.darkf/workflows/`
+(the older convention) made a clean `.gitignore .darkf/` impossible without
+also losing the workflow source; the two are split apart for exactly that
+reason.
 
-`DispatchInfo.rootDir` is the invocation cwd; `DispatchInfo.storageRoot` is
-the root of `.darkf/`. Older revisions resolved `.darkf/` paths against
-`rootDir`; workflows that build run paths should read `info.storageRoot` (or
-`info.dirs`) instead of joining `.darkf` onto `info.rootDir`.
+A run's folder under `darkfRoot`:
+
+```text
+.darkf/
+├── registry/<runId>.json      pointer entry: runId, pid, cwd, gitRoot, workflowDir
+└── run/<runId>/
+    ├── process/               worker pid and captured stdout/stderr
+    ├── record/
+    │   ├── journal.jsonl      the event log (formatVersion 2)
+    │   ├── handoff/           one result file per node visit
+    │   └── artifacts/         checked-in files, one folder per visit
+    ├── scratch/               workflow working files; the engine never reads it
+    └── tasks.json             the run's task list, when the workflow writes one
+```
+
+`DispatchInfo.cwd` is the invocation cwd; `DispatchInfo.runDir` is the
+run's own folder, and `info.dirs` holds `handoff`, `artifacts` and
+`scratch`. Workflows that build run paths should read `info.runDir` (or
+`info.dirs`) instead of joining `.darkf` onto anything.
 
 ## Use the built-in runners
 
 `src/kit/agents/claude-code.ts` and `src/kit/agents/opencode.ts` implement the
-handoff-file contract (the agent writes its result JSON to
-`.darkf/run/<runId>/handoff/<step>-<nodeId>.json`), session resume, per-node
+handoff-file contract (the agent writes its result JSON into the visit's
+handoff folder, `record/handoff/` under `runDir`), session resume, per-node
 `agent: { model, permissionMode }` config (`model` is required), and
 `def.timeoutMs`. Wire one in:
 
@@ -93,12 +113,13 @@ Spawn gotchas baked into the runners (reproduce them in any custom runner):
 ## Scripts get the handoff + DispatchInfo
 
 A `script` node's default export receives `(handoff, info)` and returns a
-`NodeResult`. `info.rootDir` is the invocation cwd — the target repo — so a
+`NodeResult`. `info.cwd` is the invocation cwd — the target repo — so a
 script that must act on it (run `./gradlew check`, read files) uses
-`info.rootDir` and the workflow stays location-independent. Scripts that read
-or write run files under `.darkf/` use `info.storageRoot`, which is the main
-repository root even when `rootDir` is a linked worktree. Relay any fields a
-later node needs: nothing carries forward unless each node re-emits it.
+`info.cwd` and the workflow stays location-independent. Scripts that read
+or write run files use `info.runDir`, which stays the run's own folder
+under the main repository root even when `cwd` is a linked worktree.
+Relay any fields a later node needs: nothing carries forward unless each
+node re-emits it.
 
 ## Wrap review loops in a composite with maxCycles
 
@@ -130,7 +151,8 @@ notes) are invisible to `git diff`. Review prompts must say:
   model.
 - `darkf doctor` — environment only: agent binaries resolvable, cwd sane (it
   FAILS when run from inside the darkf checkout — the classic wrong-target
-  mistake; the agent cwd follows rootDir = invocation cwd), plus the state of
+  mistake; the agent working directory is `cwd`, the invocation directory),
+  plus the state of
   the bundled `darkf-*` skills per host — fixing skill drift is always
   `darkf setup`.
 - `darkf report [--run <id>]` — per-dispatch efficacy/efficiency view from the
@@ -140,10 +162,10 @@ notes) are invisible to `git diff`. Review prompts must say:
   `status` shows advancing `elapsed`, warns on stalls (warn-only — the
   supervisor reacts), and `monitor` prints compact `still running` pulses
   instead of nothing between transitions.
-- **Usage sidecars**: each agent dispatch writes cost + tokens to
-  `.darkf/run/<runId>/usage/<step>-<nodeId>.json`; `report` summarizes them.
-  Usage is telemetry about a dispatch, deliberately not part of the NodeResult
-  data flow.
+- **Usage records**: each agent attempt's cost + tokens become one
+  `agent-usage` record in the journal; `report` summarizes them. Usage is
+  telemetry about a dispatch, deliberately not part of the NodeResult data
+  flow.
 
 ## Set `retries` on agent states
 

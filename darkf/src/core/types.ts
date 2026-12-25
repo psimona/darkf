@@ -147,8 +147,8 @@ export interface DispatchDirs {
   handoff: string;
   /** Where the check-in helper copies checked-in files (REQ-7). */
   artifacts: string;
-  /** The working files of the workflow. The engine never reads this folder (D-18). */
-  workspace: string;
+  /** The workflow's scratch space. The engine never reads this folder (D-18). */
+  scratch: string;
 }
 
 // What a leaf gets alongside its own def/ctx on every dispatch attempt.
@@ -169,29 +169,28 @@ export interface DispatchInfo {
   previousFailure?: CrashReason;
   /**
    * The engine's own step counter for this node's current visit — constant
-   * across every retry attempt of that visit. Combined with `storageRoot`
-   * and `runId`, this is what a runner needs to compute a deterministic path
-   * under `.darkf/run/<runId>/` for its own artifacts (e.g. `darkf-cli`'s
-   * agent-handoff file convention), with no in-memory visit map of its own.
+   * across every retry attempt of that visit. Combined with `runDir`, this
+   * is what a runner needs to compute a deterministic path under the run
+   * directory for its own artifacts (e.g. `darkf-cli`'s agent-handoff file
+   * convention), with no in-memory visit map of its own.
    */
   step: number;
   /**
-   * Mirrors `RunOptions.rootDir` — the working directory a runner or script
-   * acts in (the invocation cwd, possibly a linked worktree). Use
-   * `storageRoot` for `.darkf/run/<runId>/...` paths. `ScriptRunner` gets
-   * `baseDir` as a dedicated param for an unrelated reason (locating script
-   * files); `AgentRunner` has no equivalent, so it's carried here instead.
+   * The invocation cwd (path-model REQ-7): the working directory a runner or
+   * script acts in — the directory the run was launched from, possibly a
+   * linked worktree. A script node runs with `cwd` set to this (REQ-9).
    */
-  rootDir: string;
+  cwd: string;
   /**
-   * Mirrors `RunOptions.storageRoot` — the main repository root that holds
-   * `.darkf/`. It is next to the repository's `.git` directory even when
-   * `rootDir` is a linked worktree.
+   * The run's own folder: `<darkfRoot>/.darkf/run/<runId>/` (path-model
+   * REQ-4, D-5). It locates the run's stored files — the journal, the
+   * handoff files, the checked-in artifacts — even when `cwd` is a linked
+   * worktree and `darkfRoot` is the main checkout.
    */
-  storageRoot: string;
+  runDir: string;
   /**
    * The run's dispatch folders: this visit's handoff folder (REQ-15), the
-   * check-in folder for artifacts (REQ-7) and the workflow's workspace.
+   * check-in folder for artifacts (REQ-7) and the workflow's scratch space.
    * Absolute paths — a runner joins only the file name onto them.
    */
   dirs: DispatchDirs;
@@ -236,9 +235,10 @@ export interface AgentRunner {
   /**
    * Optional advisory check, used by `darkf validate`: which of these model
    * ids does this harness not recognize? Never called during a run, and must
-   * not call a model. Throw when the check itself cannot be done.
+   * not call a model. Throw when the check itself cannot be done. `cwd` is
+   * the invocation directory the check runs in (path-model REQ-1).
    */
-  checkModels?(models: string[], rootDir: string): Promise<ModelWarning[]>;
+  checkModels?(models: string[], cwd: string): Promise<ModelWarning[]>;
   run(
     id: string,
     def: AgentStateDef,
@@ -253,7 +253,11 @@ export interface ScriptRunner {
     id: string,
     def: ScriptStateDef,
     handoff: NodeResult,
-    baseDir: string,
+    /**
+     * The workflow's script folder: `<workflowDir>/scripts/` (path-model
+     * REQ-9). Script files (`def.file`) load from here.
+     */
+    scriptsDir: string,
     info: DispatchInfo,
   ): Promise<NodeResult>;
 }

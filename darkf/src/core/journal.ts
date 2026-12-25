@@ -10,7 +10,28 @@
 // the process crashed mid-append — or a line that is not a journal envelope
 // is skipped, as parseEventLog skipped torn lines.
 
-import { type KnownJournalRecord, RecordType, type WorkflowTick } from "./records.ts";
+import {
+  JOURNAL_FORMAT_VERSION,
+  type KnownJournalRecord,
+  RecordType,
+  type WorkflowTick,
+} from "./records.ts";
+
+/**
+ * A journal whose readable `formatVersion` differs from `JOURNAL_FORMAT_VERSION`
+ * (path-model REQ-12, A-2). The version names the record registry and the run
+ * layout (D-12), so a journal of another version reads wrong — the reader
+ * takes no record of it. `parseJournal` raises this before it returns.
+ */
+export class UnsupportedJournalVersionError extends Error {
+  constructor(
+    /** The `formatVersion` the journal carries. */
+    readonly found: number,
+  ) {
+    super(`unsupported journal formatVersion ${found}: this darkf reads ${JOURNAL_FORMAT_VERSION}`);
+    this.name = "UnsupportedJournalVersionError";
+  }
+}
 
 /**
  * A line whose record type this reader does not know: the raw envelope, with
@@ -31,10 +52,11 @@ export type ParsedRecord = KnownJournalRecord | RawRecord;
 export interface ParsedJournal {
   /**
    * The `formatVersion` of the `workflow-start` body (D-12): one integer that
-   * names the record registry and the run layout. `0` when the journal
-   * carries no readable one — no `workflow-start` record, or no numeric
-   * `formatVersion` in its body. A reader that finds a higher version than
-   * it knows still reads the journal and can print a notice.
+   * names the record registry and the run layout. `JOURNAL_FORMAT_VERSION`
+   * when the journal matches this reader; `0` when it carries no readable
+   * one — no `workflow-start` record, or no numeric `formatVersion` in its
+   * body. A readable version that differs raises
+   * `UnsupportedJournalVersionError` before the parse returns (REQ-12).
    */
   formatVersion: number;
   records: ParsedRecord[];
@@ -66,6 +88,13 @@ const RECORD_TYPES: Set<string> = new Set(Object.values(RecordType));
  * type is kept as its raw envelope with the body unparsed (REQ-10). A known
  * type narrows the envelope — the body's shape is the formatVersion's
  * contract (D-12), not re-checked line by line.
+ *
+ * The one whole-journal failure is the format version (path-model REQ-12):
+ * a journal whose readable `formatVersion` differs from
+ * `JOURNAL_FORMAT_VERSION` — an older or a newer release wrote it — raises
+ * `UnsupportedJournalVersionError`, and no record of it comes back. A
+ * journal with no readable version (empty, or a torn first line) parses as
+ * version `0`, as before.
  */
 export function parseJournal(text: string): ParsedJournal {
   const records: ParsedRecord[] = [];
@@ -100,5 +129,11 @@ export function parseJournal(text: string): ParsedJournal {
       ? (first.body as { formatVersion?: unknown } | undefined)
       : undefined;
   const formatVersion = typeof firstBody?.formatVersion === "number" ? firstBody.formatVersion : 0;
+  // A journal of another version reads wrong: the version names the record
+  // registry and the run layout (D-12). Reject it whole (path-model REQ-12,
+  // A-2) — but a journal with no readable version parses as 0, as before.
+  if (formatVersion !== 0 && formatVersion !== JOURNAL_FORMAT_VERSION) {
+    throw new UnsupportedJournalVersionError(formatVersion);
+  }
   return { formatVersion, records };
 }

@@ -2,12 +2,12 @@ import type { DispatchInfo, NodeResult } from "@psimona/darkf/src/core/index.ts"
 
 // Runs the repo's full quality gate (`bun run check`: gitleaks, typecheck,
 // biome, dependency-cruiser, bun test with coverage thresholds) at
-// info.rootDir — the invocation cwd, wherever the workflow runs from. The
+// info.cwd — the invocation cwd, wherever the workflow runs from. The
 // last 80 lines of output travel to Fix via the handoff: the one hop the
 // fix agent gets.
 export default function check(_handoff: NodeResult, info: DispatchInfo): NodeResult {
   const proc = Bun.spawnSync(["bun", "run", "check"], {
-    cwd: info.rootDir,
+    cwd: info.cwd,
     stdout: "pipe",
     stderr: "pipe",
   });

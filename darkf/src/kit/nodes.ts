@@ -24,14 +24,8 @@
 import { createHash } from "node:crypto";
 import { copyFile, lstat, mkdir, readFile, stat } from "node:fs/promises";
 import { basename, extname, join, relative } from "node:path";
-import {
-  type DispatchInfo,
-  type FileRef,
-  type LogBody,
-  type RejectReason,
-  runDirPath,
-  visitArtifactsDirPath,
-} from "../core/index.ts";
+import type { DispatchInfo, FileRef, LogBody, RejectReason } from "../core/index.ts";
+import { visitArtifactsFolderName } from "../core/run-paths.ts";
 import type { NodeFunctions, NodeWriter } from "../engine/index.ts";
 
 /** The cap on one `log` message, in bytes (NFR-2). */
@@ -180,17 +174,16 @@ export async function checkInArtifact(
     );
   }
 
-  // The copy's home: the visit's check-in folder, from the run paths — the
+  // The copy's home: the visit's check-in folder, composed onto
+  // `info.dirs.artifacts` — the folder the engine filled from the run paths
+  // (D-19, REQ-7) — with the visit's folder name from the path module, the
   // one source of every run path (D-19, D-8).
-  const visitDir = visitArtifactsDirPath(
-    info.storageRoot,
-    info.runId,
-    info.step,
-    nodeId,
-    info.attempt,
+  const visitDir = join(
+    info.dirs.artifacts,
+    visitArtifactsFolderName(info.step, nodeId, info.attempt),
   );
   const destPath = join(visitDir, basename(sourcePath));
-  const refPath = relative(runDirPath(info.storageRoot, info.runId), destPath);
+  const refPath = relative(info.runDir, destPath);
   // A destination that exists — a second check-in of one name, or a link
   // someone seeded there — refuses: copying over it would change a file a
   // handed-out `FileRef` already names, or write through the link (D-17,

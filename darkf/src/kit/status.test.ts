@@ -3,6 +3,7 @@ import {
   type AgentRunnerKind,
   type AgentUsageBody,
   CrashKind,
+  JOURNAL_FORMAT_VERSION,
   type KnownJournalRecord,
   RecordType,
   type TaskList,
@@ -40,7 +41,13 @@ function start(at = 1000): KnownJournalRecord {
   return {
     type: RecordType.WorkflowStart,
     tick: { at, path: [], step: 0, attempt: 0 },
-    body: { formatVersion: 1, runId: R, pid: 4242, source: { dirty: false }, shape: SHAPE },
+    body: {
+      formatVersion: JOURNAL_FORMAT_VERSION,
+      runId: R,
+      pid: 4242,
+      source: { dirty: false },
+      shape: SHAPE,
+    },
   };
 }
 

@@ -169,7 +169,7 @@ its runner does not recognize. The exit code is unchanged.
 | `claudeCodeRunner` | The id is neither a Claude Code alias nor starts with `claude-`. A misspelled `claude-` id passes. |
 
 A custom runner opts in with the optional
-`checkModels(models, rootDir)` method, returning `{ model, message }` for each
+`checkModels(models, cwd)` method, returning `{ model, message }` for each
 id it does not recognize. It must not call a model.
 
 ### What a run records

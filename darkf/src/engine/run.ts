@@ -12,7 +12,6 @@ import {
   type DispatchInfo,
   DONE,
   DuplicateStateIdError,
-  dispatchDirsFor,
   effectiveAgent,
   enter,
   FAILED,
@@ -21,17 +20,14 @@ import {
   isComposite,
   isNodeResult,
   JOURNAL_FORMAT_VERSION,
-  journalFilePath,
   type KnownJournalRecord,
   type LogBody,
   type NodeResult,
-  processDirPath,
   RecordType,
   type RegistryEntry,
   type RejectReason,
   type RunResult,
   resolveTarget,
-  runDirPath,
   type ScriptRunner,
   type StepTrace,
   toWorkflowShape,
@@ -39,6 +35,13 @@ import {
   type WorkflowDef,
   type WorkflowTick,
 } from "../core/index.ts";
+import {
+  dispatchDirs as dispatchDirsFor,
+  journalFile,
+  processDir,
+  runDir as runDirPath,
+  scriptsDir as scriptsDirPath,
+} from "../core/run-paths.ts";
 import { createArtifactsWriter } from "./artifacts-writer.ts";
 import { createHandoffWriter } from "./handoff-writer.ts";
 import { createJournalWriter } from "./journal-writer.ts";
@@ -116,12 +119,13 @@ function sleep(ms: number): Promise<void> {
 }
 
 const defaultScriptRunner: ScriptRunner = {
-  async run(_id, def, handoff, baseDir, info) {
-    const url = pathToFileURL(`${baseDir}/${def.file}`).href;
-    // Scripts get the DispatchInfo too — rootDir lets a script act on the
-    // target repo (spawn builds, read files) without hardcoding its location,
-    // and storageRoot locates `.darkf/` run files even from a linked worktree.
-    // The backplane token is not in the script's environment.
+  async run(_id, def, handoff, scriptsDir, info) {
+    const url = pathToFileURL(`${scriptsDir}/${def.file}`).href;
+    // Scripts get the DispatchInfo too — `info.cwd` is the invocation
+    // directory a script acts in (spawn builds, read files) without
+    // hardcoding its location, and `info.runDir` locates the run's own files
+    // even from a linked worktree. The backplane token is not in the
+    // script's environment.
     return await withoutBackplaneTokenInProcess(async (): Promise<NodeResult> => {
       const mod = await import(url);
       const fn = mod.default as (
@@ -185,7 +189,6 @@ export interface RunOptions {
   nodeFunctions?: NodeFunctions;
   /** Live-runtime heartbeat cadence for open dispatches (default 30s, 0 disables). */
   heartbeatMs?: number;
-  baseDir?: string;
   maxSteps?: number;
   /**
    * Fires the typed `JournalRecord` of every journal line, live, as the
@@ -193,10 +196,19 @@ export interface RunOptions {
    * engine used to hand out — see docs/specs/_built/journal/design.md, "onEvent".
    */
   onEvent?: (record: KnownJournalRecord) => void;
-  /** Working directory for scripts and agent runners. Default: cwd. */
-  rootDir?: string;
-  /** Root for `.darkf/` run storage. Default: `rootDir`. Every run always journals to `<storageRoot>/.darkf/run/<runId>/record/journal.jsonl` — not optional. */
-  storageRoot?: string;
+  /** The invocation directory: scripts and agent runners act here (path-model REQ-1). Default: the process cwd. */
+  cwd?: string;
+  /**
+   * The main repository root that holds `.darkf/` (path-model REQ-3) — next
+   * to the main `.git` even when `cwd` is a linked worktree. Default: `cwd`,
+   * the no-repository fallback (A-3); a caller that resolves the roots — the
+   * CLI, through `kit/registry.ts` — always passes it. Every run always
+   * journals to `<darkfRoot>/.darkf/run/<runId>/record/journal.jsonl` — not
+   * optional.
+   */
+  darkfRoot?: string;
+  /** Folder holding `workflow.ts`; the script folder derives as `<workflowDir>/scripts` (path-model REQ-9). Default: `cwd`. */
+  workflowDir?: string;
   /** Run identifier. A UUID when omitted. Honored by callers that must key external state (e.g. `darkf-cli`'s registry entry) to the run's own journal directory. */
   runId?: string;
   /**
@@ -228,20 +240,24 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   const maxSteps = opts.maxSteps ?? DEFAULT_MAX_STEPS;
   const heartbeatMs = opts.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
   const scriptRunner = opts.scriptRunner ?? defaultScriptRunner;
-  const baseDir = opts.baseDir ?? process.cwd();
-  const rootDir = opts.rootDir ?? process.cwd();
-  const storageRoot = opts.storageRoot ?? rootDir;
+  // The public roots of the run (path-model REQ-1): the invocation cwd, the
+  // main repository root that holds `.darkf/`, and the workflow's folder.
+  const cwd = opts.cwd ?? process.cwd();
+  const darkfRoot = opts.darkfRoot ?? cwd;
+  const workflowDir = opts.workflowDir ?? cwd;
+  // The workflow's script folder, derived by the one path module (REQ-9).
+  const scripts = scriptsDirPath(workflowDir);
 
   // Every run path comes from the run paths module — the one source (D-19,
   // docs/specs/_built/journal/design.md, "Run paths (core)").
-  const runDir = runDirPath(storageRoot, runId);
+  const runDir = runDirPath(darkfRoot, runId);
   // The journal writer: the engine's one append point (D-14, NFR-1). The
   // Node recorder builds the dispatch loop's lifecycle records (REQ-3) and
   // hands each one to `emitRecord`, which queues it on the writer and fires
   // the live `onEvent` observer — the journal file and the stream carry the
   // same records. A workflow never sees either, so it cannot write a
   // journal line (REQ-1).
-  const writer = createJournalWriter(journalFilePath(storageRoot, runId));
+  const writer = createJournalWriter(journalFile(darkfRoot, runId));
   const emitRecord = (record: KnownJournalRecord): void => {
     writer.append(record);
     opts.onEvent?.(record);
@@ -251,7 +267,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   // where REQ-15 stores it and journals the `handoff` record with its
   // `FileRef` (design.md, "Ending a leaf visit (engine)", step 2). Its
   // records ride the same emit point, its markers the same reject point.
-  const handoffs = createHandoffWriter(storageRoot, runId, {
+  const handoffs = createHandoffWriter(darkfRoot, runId, {
     emit: emitRecord,
     reject: (reason, ref) => writer.reject(reason, ref),
   });
@@ -261,7 +277,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   // `file-missing` for a checked-in file that is gone by visit end
   // (REQ-17). Its records ride the same emit point, its markers the same
   // reject point as the handoff writer's.
-  const artifacts = createArtifactsWriter(storageRoot, runId, {
+  const artifacts = createArtifactsWriter(darkfRoot, runId, {
     emit: emitRecord,
     reject: (reason, ref) => writer.reject(reason, ref),
   });
@@ -270,16 +286,17 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   // runner reported in `NodeResult.usage` (REQ-16, design.md "Agent usage
   // (kit runners and engine)"). Its records ride the same emit point.
   const usageReader = createUsageReader({ emit: emitRecord });
-  const dispatchDirs = dispatchDirsFor(storageRoot, runId);
-  // The run lays its own tree out at start (REQ-5): every folder of the run
-  // directory exists from the first journal line on, and each writer owns
-  // files, not folders. The pid and the process log wait for their writer.
+  const dispatchDirs = dispatchDirsFor(darkfRoot, runId);
+  // The run lays its own tree out at start (REQ-5, REQ-11): every folder of
+  // the run directory exists from the first journal line on, and each
+  // writer owns files, not folders. The pid and the process log wait for
+  // their writer.
   for (const dir of [
     runDir,
-    processDirPath(storageRoot, runId),
+    processDir(darkfRoot, runId),
     dispatchDirs.handoff,
     dispatchDirs.artifacts,
-    dispatchDirs.workspace,
+    dispatchDirs.scratch,
   ]) {
     mkdirSync(dir, { recursive: true });
   }
@@ -495,8 +512,13 @@ export async function run(opts: RunOptions): Promise<RunResult> {
           agentSessionId,
           previousFailure: reason,
           step: visitStep,
-          rootDir,
-          storageRoot,
+          cwd,
+          runDir,
+          // The three run folders a dispatch may write into, filled from the
+          // path module (REQ-7). No `workspace` key and no `rootDir`/
+          // `storageRoot`: the folder is `scratch/` (REQ-8, REQ-11, D-7),
+          // the invocation directory is `cwd`, and the run's own folder is
+          // `runDir`.
           dirs: dispatchDirs,
         };
         const startedAt = Date.now();
@@ -551,7 +573,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
                   info,
                   onProgress,
                 )
-              : scriptRunner.run(current, def, handoff, baseDir, info);
+              : scriptRunner.run(current, def, handoff, scripts, info);
           const raw = await withTimeout(dispatch, Math.max(0, deadline - Date.now()));
           heartbeat && clearInterval(heartbeat);
 

@@ -1,10 +1,10 @@
 // Verify: run the target repo's Gradle check suite. green → Review, red → Implement.
-// rootDir (the invocation cwd) IS the target repo — no path hardcoding.
+// cwd (cwd (the invocation cwd) IS the target repo — no path hardcoding.
 import type { DispatchInfo, NodeResult } from "@psimona/darkf/src/core/index.ts";
 
 export default function verify(_handoff: NodeResult, info: DispatchInfo): NodeResult {
   const proc = Bun.spawnSync(["./gradlew", "check"], {
-    cwd: info.rootDir,
+    cwd: info.cwd,
     stdout: "pipe",
     stderr: "pipe",
     timeout: 1_200_000,

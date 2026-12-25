@@ -4,8 +4,18 @@ import {
   type DispatchInfo,
   type NodeResult,
   parseTaskList,
-  runDirPath,
+  runDir,
 } from "@psimona/darkf/src/core/index.ts";
+
+// The engine that launched a run may lag the tree this workflow rides on: a
+// pre-path-model engine fills `storageRoot` instead of `runDir`. Derive the
+// run folder either way, through the path module's public `runDir` — never a
+// hand-built `.darkf` join.
+function runDirOf(info: DispatchInfo): string {
+  return (
+    info.runDir ?? runDir((info as unknown as { storageRoot: string }).storageRoot, info.runId)
+  );
+}
 
 // The node that walks the plan — the item-loop shape, hand-rolled here
 // because darkf ships no helper for it: pending → in-progress, picked once
@@ -20,7 +30,7 @@ export default async function dispatch(
   _handoff: NodeResult,
   info: DispatchInfo,
 ): Promise<NodeResult> {
-  const path = join(runDirPath(info.storageRoot, info.runId), "tasks.json");
+  const path = join(runDirOf(info), "tasks.json");
   const parsed = parseTaskList(JSON.parse(await readFile(path, "utf8")));
   if ("error" in parsed) {
     return { event: "blocked", output: { reason: `tasks.json is invalid: ${parsed.error}` } };

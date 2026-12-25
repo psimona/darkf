@@ -1,13 +1,11 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { foldRun, parseJournal } from "../core/index.ts";
 import {
-  foldRun,
-  journalFilePath,
-  parseJournal,
-  registryDirPath,
-  registryEntryPath,
-  runDirPath,
-} from "../core/index.ts";
+  journalFile as journalFilePath,
+  registryDir as registryDirPath,
+  registryEntryFile as registryEntryPath,
+} from "../core/run-paths.ts";
 
 export const SCHEMA_VERSION = 1;
 
@@ -22,21 +20,22 @@ export interface RegistryEntry {
   pid: number;
   /** Working directory the run was launched from — the invocation cwd,
    *  possibly a linked worktree. This is where scripts and agents act. */
-  rootDir: string;
-  /** Main repository root that holds `.darkf/`. Set when the run launched
-   *  from a linked worktree whose storage lives beside the main `.git`.
-   *  Older entries omit it and fall back to `rootDir`. */
-  storageRoot?: string;
+  cwd: string;
+  /** Nearest ancestor of `cwd` that contains a `.git` entry (path-model
+   *  REQ-2) — a linked worktree records its own root, so a sibling worktree
+   *  can tell its runs apart from this one by comparing `gitRoot` (REQ-15).
+   *  The root that holds `.darkf/` is never recorded: it is recomputed from
+   *  `gitRoot`, or from the registry file's own location (REQ-5). */
+  gitRoot: string;
+  /** Absolute path to the resolved workflow directory (contains
+   *  `workflow.ts`) this run was started from. Lets a later process (e.g. a
+   *  visualizer) load the same `WorkflowDef` this run is executing without
+   *  having been the one that resolved the workflow reference itself. */
+  workflowDir: string;
   startedAt: number;
   message?: string;
   status: RegistryStatus;
   finishedAt: number | null;
-  /** Absolute path to the resolved workflow directory (contains
-   *  `workflow.ts`) this run was started from. Optional so entries written
-   *  before this field existed still parse. Lets a later process (e.g. a
-   *  visualizer) load the same `WorkflowDef` this run is executing without
-   *  having been the one that resolved the workflow reference itself. */
-  workflowDir?: string;
   /** `AgentRunner.kind` of the runner this run was started with, copied at
    *  `startCmd`/`runCmd` time. Unset if the workflow has no agent nodes, or
    *  its runner doesn't self-identify. */
@@ -91,9 +90,11 @@ function rootForGitEntry(dir: string, dotGit: string): string {
   return dirname(resolve(gitDir, common));
 }
 
-/** Nearest ancestor with a `.git` entry — the workspace root. Linked
- *  worktrees stay separate from the main checkout. */
-export function projectRoot(cwd: string = process.cwd()): string {
+/** Nearest ancestor of `cwd` that contains a `.git` entry — the repository
+ *  root the invocation belongs to (path-model REQ-2). A linked worktree has
+ *  its own `.git` file and so keeps its own root, separate from the main
+ *  checkout. With no `.git` above it, `cwd` itself is the root (A-3). */
+export function gitRootOf(cwd: string = process.cwd()): string {
   let dir = cwd;
   for (;;) {
     if (existsSync(join(dir, ".git"))) return dir;
@@ -104,9 +105,12 @@ export function projectRoot(cwd: string = process.cwd()): string {
 }
 
 /** Root that holds `.darkf/` — the main repository root even when `cwd` is
- *  a linked worktree. */
-export function storageRoot(cwd: string = process.cwd()): string {
-  const root = projectRoot(cwd);
+ *  a linked worktree (path-model REQ-3), derived from `gitRootOf` through
+ *  the worktree metadata. Falls back to `gitRootOf` itself when `.git` is a
+ *  directory or no `.git` exists (A-3), and when the worktree metadata is
+ *  unreadable. */
+export function darkfRootOf(cwd: string = process.cwd()): string {
+  const root = gitRootOf(cwd);
   return rootForGitEntry(root, join(root, ".git"));
 }
 
@@ -121,21 +125,10 @@ export function entryPath(root: string, runId: string): string {
   return registryEntryPath(root, runId);
 }
 
-/** The root holding a run's `.darkf/` storage: `storageRoot` when recorded,
- *  else `rootDir` for older entries. */
-export function storageRootOf(entry: RegistryEntry): string {
-  return entry.storageRoot ?? entry.rootDir;
-}
-
-export function journalPathFor(entry: RegistryEntry): string {
-  return journalFilePath(storageRootOf(entry), entry.runId);
-}
-
-// Takes `(rootDir, runId)` directly, not a `RegistryEntry` — callers need it
-// before any entry exists.
-export function runArtifactsDir(rootDir: string, runId: string): string {
-  return runDirPath(rootDir, runId);
-}
+// A registry entry records no `darkfRoot` (REQ-5) — callers that hold the
+// root a run lives under (the same one they passed to `writeEntry` or
+// `resolveRun`) derive its journal with `journalFile(root, entry.runId)`
+// from the core run paths module.
 
 /** `undefined` on a non-Linux host, or if the file can't be read — both
  *  degrade `hostDiedSince` to `false` (never a false `host-died`). */
@@ -190,11 +183,15 @@ function parseEntry(raw: string): RegistryEntry | null {
     );
     return null;
   }
+  // REQ-6: an entry without the new fields is skipped, not repaired — an
+  // old-shape file (`rootDir`/`storageRoot`) reads as missing fields here,
+  // and the old names are never consulted (A-1).
   if (
     typeof e.runId !== "string" ||
     typeof e.pid !== "number" ||
-    typeof e.rootDir !== "string" ||
-    (e.storageRoot !== undefined && typeof e.storageRoot !== "string")
+    typeof e.cwd !== "string" ||
+    typeof e.gitRoot !== "string" ||
+    typeof e.workflowDir !== "string"
   ) {
     return null;
   }
@@ -268,8 +265,8 @@ export type RunResolution =
   | { kind: "orphaned"; entry: RegistryEntry; journalPath: string }
   | { kind: "resolved"; entry: RegistryEntry; journalPath: string };
 
-function classifyResolved(entry: RegistryEntry): RunResolution {
-  const journalPath = journalPathFor(entry);
+function classifyResolved(root: string, entry: RegistryEntry): RunResolution {
+  const journalPath = journalFilePath(root, entry.runId);
   const outcome = journalTerminal(readJournalText(journalPath));
   if (outcome) return { kind: "terminal", entry, outcome, journalPath };
   if (isPidAlive(entry.pid)) return { kind: "resolved", entry, journalPath };
@@ -301,13 +298,13 @@ function mostRecentFinished(entries: RegistryEntry[]): RegistryEntry | undefined
 // whether the write-back already happened.
 function reconcileDeadEntry(root: string, entry: RegistryEntry): void {
   if (entry.status !== "running" || isPidAlive(entry.pid)) return;
-  const outcome = journalTerminal(readJournalText(journalPathFor(entry)));
+  const outcome = journalTerminal(readJournalText(journalFilePath(root, entry.runId)));
   if (!outcome) return;
   writeEntry(root, { ...entry, status: outcome, finishedAt: Date.now() });
 }
 
-// The 9-case "which run" resolution shared by `status` and `monitor`. `root` is
-// the storage root (see storageRoot), `runId` the `--run` value when given.
+// The 9-case "which run" resolution shared by `status` and `monitor`. `root`
+// is the darkfRoot (see darkfRootOf), `runId` the `--run` value when given.
 export function resolveRun(root: string, runId?: string): RunResolution {
   const entries = listEntries(root);
   for (const e of entries) {
@@ -321,7 +318,7 @@ export function resolveRun(root: string, runId?: string): RunResolution {
   if (runId !== undefined) {
     const entry = entries.find((e) => e.runId === runId);
     if (!entry) return { kind: "noSuchRun" };
-    return classifyResolved(entry);
+    return classifyResolved(root, entry);
   }
 
   if (entries.length === 0) return { kind: "none" };
@@ -335,14 +332,14 @@ export function resolveRun(root: string, runId?: string): RunResolution {
     for (const other of running) {
       if (other.runId === live[0]!.runId) continue;
       console.warn(
-        `darkf: run ${other.runId} (${other.rootDir}) is cached "running" but its PID ${other.pid} is gone`,
+        `darkf: run ${other.runId} (${other.cwd}) is cached "running" but its PID ${other.pid} is gone`,
       );
     }
-    return classifyResolved(live[0]!);
+    return classifyResolved(root, live[0]!);
   }
 
   // Every cached-"running" entry is dead. One of them is unambiguous; several
   // still are, so refuse to guess and require --run.
-  if (running.length === 1) return classifyResolved(running[0]!);
+  if (running.length === 1) return classifyResolved(root, running[0]!);
   return { kind: "ambiguous", entries: running };
 }

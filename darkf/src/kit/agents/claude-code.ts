@@ -113,7 +113,7 @@ export const claudeCodeRunner: AgentRunner = {
       );
     }
 
-    const path = handoffPath(info.storageRoot, info.runId, info.step, id, info.attempt);
+    const path = handoffPath(info.dirs.handoff, info.step, id, info.attempt);
     await mkdir(dirname(path), { recursive: true });
 
     const permissionMode =
@@ -135,7 +135,7 @@ export const claudeCodeRunner: AgentRunner = {
     args.push(prompt);
 
     const proc = Bun.spawn(args, {
-      cwd: info.rootDir,
+      cwd: info.cwd,
       stdout: "pipe",
       stderr: "pipe",
       env: withoutBackplaneToken(),

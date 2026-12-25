@@ -48,7 +48,9 @@ function pick(runId: string, startedAt: number, active: boolean): PickerEntry {
       runId,
       startedAt,
       pid: 0,
-      rootDir: "/p",
+      cwd: "/p",
+      gitRoot: "/p",
+      workflowDir: "/p/wf",
       schemaVersion: 1,
       status: "running",
     } as PickerEntry["entry"],
@@ -61,7 +63,8 @@ function runEntry(overrides: Partial<PickerEntry["entry"]> = {}): PickerEntry["e
     schemaVersion: 1,
     runId: "run-1",
     pid: 0,
-    rootDir: "/repo",
+    cwd: "/repo",
+    gitRoot: "/repo",
     workflowDir: "/repo/darkf/workflows/demo",
     startedAt: new Date(2026, 10, 18, 14, 30, 5).getTime(),
     message: "input text",
@@ -325,7 +328,7 @@ describe("selectCurrentRunId", () => {
   test("an active run bound to the panel session wins over a newer active run", () => {
     const store = storeWith({
       picker: [pick("newer", 20, true), pick("bound", 10, true)],
-      bindings: [{ runId: "bound", rootDir: "/p", sessionID: "ses-1" }],
+      bindings: [{ runId: "bound", gitRoot: "/p", sessionID: "ses-1" }],
     });
     expect(selectCurrentRunId(store, "ses-1")).toBe("bound");
   });

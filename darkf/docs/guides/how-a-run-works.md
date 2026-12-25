@@ -112,17 +112,17 @@ const START_MARKER = "<!-- haiku:start -->";
 const END_MARKER = "<!-- haiku:end -->";
 
 export default async function check(_handoff: NodeResult, info: DispatchInfo): Promise<NodeResult> {
-  const readmePath = join(info.rootDir, "README.md");
+  const readmePath = join(info.cwd, "README.md");
   const text = existsSync(readmePath) ? readFileSync(readmePath, "utf8") : "";
   if (!text.includes(START_MARKER) || !text.includes(END_MARKER)) {
     return { event: "missing" };
   }
 
-  const add = Bun.spawn(["git", "add", "README.md"], { cwd: info.rootDir });
+  const add = Bun.spawn(["git", "add", "README.md"], { cwd: info.cwd });
   if ((await add.exited) !== 0) throw new Error("git add README.md failed");
 
   const commit = Bun.spawn(["git", "commit", "-m", "Add haiku to README"], {
-    cwd: info.rootDir,
+    cwd: info.cwd,
   });
   if ((await commit.exited) !== 0) throw new Error("git commit failed");
 
@@ -210,7 +210,7 @@ per line, and every line a typed record: a `type` from the closed
 flat `body`. This run's, trimmed:
 
 ```
-{"type":"workflow-start","tick":{"at":...,"path":[],"step":0,"attempt":0},"body":{"formatVersion":1,"runId":"...","pid":412,"source":{"commit":"...","dirty":false},"shape":{"start":"Write","nodes":[...]}}}
+{"type":"workflow-start","tick":{"at":...,"path":[],"step":0,"attempt":0},"body":{"formatVersion":2,"runId":"...","pid":412,"source":{"commit":"...","dirty":false},"shape":{"start":"Write","nodes":[...]}}}
 {"type":"node-started","tick":{"at":...,"path":["Write"],"step":1,"attempt":1},"body":{"runnerKind":"claude-code","model":"claude-haiku-5-5"}}
 {"type":"node-succeeded","tick":{"at":...,"path":["Write"],"step":1,"attempt":1},"body":{"event":"done","agentSessionId":"..."}}
 {"type":"agent-usage","tick":{"at":...,"path":["Write"],"step":1,"attempt":1},"body":{"inputTokens":222581,"outputTokens":1072,"cachedInputTokens":201997,"costUsd":0.13}}

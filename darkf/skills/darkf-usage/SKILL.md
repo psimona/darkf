@@ -11,7 +11,7 @@ darkf runs a TypeScript workflow graph. It dispatches AI agents (Claude Code or 
 
 ## The cwd rule
 
-`rootDir` is the agent working directory. It is the invocation cwd. Start every run from the repo the agents will edit. Run storage sits at the main repository root next to its `.git` directory even when the invocation cwd is a linked worktree, so the journal survives worktree deletion. `darkf validate <ref>` fails when run inside the darkf checkout. It catches the wrong-directory mistake before you waste a run.
+`cwd` is the agent working directory. It is the directory you start the run from. Start every run from the repo the agents will edit. Run storage sits under `darkfRoot`, the main repository root that holds `.darkf/`, even when `cwd` is a linked worktree: `gitRoot` is then the worktree the agents edit, and `darkfRoot` the main checkout, so the journal survives worktree deletion. `darkf validate <ref>` fails when run inside the darkf checkout. It catches the wrong-directory mistake before you waste a run.
 
 ## Quick reference
 
@@ -26,7 +26,7 @@ darkf runs a TypeScript workflow graph. It dispatches AI agents (Claude Code or 
 | Efficacy report | `darkf report` (add `--run <id>` for a specific run) |
 | Show the graph | `darkf render <ref>` |
 
-- `<ref>` resolves in order: a path, then `<cwd>/darkf/<ref>` (project workspace), then workflows shipped with darkf.
+- `<ref>` resolves in order: a path, then `<cwd>/darkf/<ref>` (the project's workflows folder), then workflows shipped with darkf.
 - There is no `--help` flag. Bare `darkf` is an error.
 - There is no `resume` command. Resume semantics belong to each workflow. Check the journal and `git log` first. Never re-implement finished work by hand.
 - `start` prints `{"runId":...,"pid":...}` and returns. The message is positional argument 2.
@@ -51,11 +51,20 @@ A wrong `--run <id>` also exits 4. Multiple cached `running` entries make `statu
 
 ## Run artifacts
 
-Everything lands under the main repository root, next to its `.git` directory (also when you invoke darkf from a linked worktree):
+Everything lands under `darkfRoot`, the main repository root that holds `.darkf/` (also when you invoke darkf from a linked worktree):
 
-- `.darkf/run/<runId>/journal.jsonl` is the event log. The journal is authoritative. The registry is only a pointer.
-- `.darkf/run/<runId>/usage/` holds per-dispatch cost and token sidecars.
-- `.darkf/registry/<runId>.json` is a pointer entry (`runId`, `pid`, `rootDir`, `storageRoot`). `rootDir` is the invocation cwd (the worktree agents edit); `storageRoot` is the main repository root holding `.darkf/`.
+```text
+.darkf/
+├── registry/<runId>.json    pointer entry: runId, pid, cwd, gitRoot, workflowDir
+└── run/<runId>/
+    ├── process/             worker pid and captured stdout/stderr
+    ├── record/              journal.jsonl, handoff/, artifacts/
+    ├── scratch/             workflow working files
+    └── tasks.json           the run's task list, when the workflow writes one
+```
+
+- `.darkf/run/<runId>/record/journal.jsonl` is the event log. The journal is authoritative. The registry is only a pointer. Per-dispatch cost and tokens are `agent-usage` records in the journal, not sidecar files.
+- `.darkf/registry/<runId>.json` is a pointer entry. It records `cwd` (the invocation directory, the worktree agents edit), `gitRoot` and `workflowDir`. It records no `darkfRoot`: that is recomputed from `gitRoot` or from the file's own location.
 
 Add `.darkf/` to the target repo `.gitignore`.
 
