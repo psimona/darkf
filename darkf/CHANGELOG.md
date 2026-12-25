@@ -1,5 +1,58 @@
 # Changelog
 
+## 0.13.0
+
+### Breaking: the path model
+
+- One module owns every path, with five public names: `cwd`, `gitRoot`,
+  `darkfRoot`, `workflowDir`, and `runDir`. Run storage stays at the main
+  repository root when a run starts from a linked worktree.
+- The journal format is now `formatVersion` 2. `parseJournal` rejects other
+  versions with `UnsupportedJournalVersionError`; runs recorded by 0.12.0
+  cannot be read.
+- The journal moves to `record/journal.jsonl`, and handoff and artifact files
+  sit under `record/`. The workflow working folder is renamed from
+  `workspace/` to `scratch/`.
+- Old-shape registry entries are skipped, not migrated.
+- `DispatchInfo.runDir` is required. Scripts and runners use it instead of
+  `storageRoot`.
+- `journalFile` and `taskListFile` are public exports. The package `exports`
+  map limits public deep imports to the supported paths.
+
+### Added
+
+- Backplane login and reporting daemon. `darkf login <address>` and
+  `darkf logout` manage the login. `darkf run`, `darkf start`, `darkf login`,
+  `darkf logout`, and `darkf status` start the latest `darkf-daemon` from the
+  backplane registry at `<address>/npm`. `darkf status` adds a reporting
+  block. The backplane token is removed from workflow, agent, and script
+  environments.
+- `node-nudge` records carry the nudge text, and `darkf` warns when it skips
+  an old registry entry.
+- Usage-limit waits record the harness detail.
+- OpenCode plugin (unreleased): run overview and detail views, keyboard
+  navigation, current-run overlay, workflow catalog, tile picker, herdr
+  statusline reporter, and ended-run status.
+
+### Fixed
+
+- Usage sums across inline nudges within one attempt.
+- OpenCode reasoning tokens are logged separately from output tokens.
+- The dev-loop bootstraps dependencies and formats generated files in Begin,
+  routes unrepaired merges to Feedback, lands branches by fast-forward when a
+  linked worktree holds master, and archives the spec on Finish.
+- OpenCode plugin labels, workflow card metadata, and ended-run
+  duration/title display are corrected.
+- Package metadata ships `LICENSE`, and the npm tarball excludes local
+  `.darkf` run directories.
+
+### Docs
+
+- Reference pages and guides match the current core types, failure modes,
+  journal path, and CLI behavior.
+- The `darkf-usage` skill documents `--help`, bare `darkf`, and the status
+  exit codes.
+
 ## 0.12.0
 
 ### Added
