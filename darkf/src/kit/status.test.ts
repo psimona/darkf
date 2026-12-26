@@ -7,6 +7,7 @@ import {
   type KnownJournalRecord,
   RecordType,
   type TaskList,
+  type WorkflowStartBody,
   type WorkflowTick,
 } from "../core/index.ts";
 import {
@@ -565,6 +566,32 @@ describe("foldReport", () => {
     const report = foldReport(journal);
     expect(report.dispatches[2]!.reason).toBe(CrashKind.MalformedResult);
     expect(report.crashReasons).toEqual(["malformed-result"]);
+  });
+
+  test("copies the supervisor session fields from workflow-start and omits them when absent", () => {
+    const withSupervisor = lines([
+      {
+        type: RecordType.WorkflowStart,
+        tick: { at: 1000, path: [], step: 0, attempt: 0 },
+        body: {
+          formatVersion: JOURNAL_FORMAT_VERSION,
+          runId: R,
+          pid: 4242,
+          source: { dirty: false },
+          shape: SHAPE,
+          supervisorSessionId: "ses_open_1",
+          supervisorHarness: "opencode",
+        } satisfies WorkflowStartBody,
+      },
+      runEnd("succeeded", 1100),
+    ]);
+    const report = foldReport(withSupervisor);
+    expect(report.supervisorSessionId).toBe("ses_open_1");
+    expect(report.supervisorHarness).toBe("opencode");
+
+    const without = foldReport(lines([start(), runEnd("succeeded", 1100)]));
+    expect(without.supervisorSessionId).toBeUndefined();
+    expect(without.supervisorHarness).toBeUndefined();
   });
 
   test("the run-end record is not a dispatch row", () => {

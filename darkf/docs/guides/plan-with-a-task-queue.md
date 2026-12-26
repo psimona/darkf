@@ -437,8 +437,9 @@ be an agent harness itself, mid-session, deciding to kick off a workflow
 and check on it between other turns. darkf already distinguishes that
 case: `darkf start`/`run` check `process.env` for a short table of
 "invoked from inside harness X" signals (`SUPERVISOR_ENV_SIGNALS` in
-`@psimona/darkf` — today just `CLAUDE_CODE_SESSION_ID`) and, if
-one matches, record which session is supervising the run. The experimental
+`@psimona/darkf` — `CLAUDE_CODE_SESSION_ID` for Claude Code and
+`OPENCODE_SESSION_ID` for OpenCode) and, if one matches, record which session is
+supervising the run. The experimental
 OpenCode plugin (bundled in this repo, no public release) reads that back to
 show which session owns a run in its sidebar.
 Nothing about the exit-code loop above changes because of it — the

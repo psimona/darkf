@@ -57,6 +57,7 @@ import {
 } from "../kit/status.ts";
 import { normalizeBackplaneAddress } from "./backplane-address.ts";
 import { changelogHead } from "./changelog.ts";
+import { detectLaunchSupervisor, userConfigFile } from "./config.ts";
 import { DAEMON_PACKAGE, registryBaseUrl } from "./daemon-registry.ts";
 import { type StartDeps, startDaemon } from "./daemon-start.ts";
 import type { StartResult, StatusReply } from "./daemon-types.ts";
@@ -216,6 +217,9 @@ async function reportCmd(args: string[]): Promise<void> {
   // the registry entry only fills what the journal carries no readable
   // value for — the engine version is a registry-only field.
   console.log(`run: ${report.runId ?? entry.runId}`);
+  if (report.supervisorSessionId && report.supervisorHarness) {
+    console.log(`supervisor: ${report.supervisorHarness} ${report.supervisorSessionId}`);
+  }
   console.log(`message: ${report.message ?? entry.message ?? "(none)"}`);
   if (entry.engineVersion) console.log(`engine: ${entry.engineVersion}`);
   console.log(`span: ${seconds(report.spanMs)}, ${report.dispatches.length} dispatches`);
@@ -664,6 +668,7 @@ export async function runCmd(
   // 1–2 of design.md "Writing the workflow-start record (engine)". The run
   // folder alone then tells which source a run came from (D-15).
   const sourceState = readWorkflowSourceState(dir);
+  const supervisor = detectLaunchSupervisor();
 
   const result = await withoutBackplaneTokenInProcess(() =>
     run({
@@ -685,6 +690,7 @@ export async function runCmd(
       runId,
       repositoryRemote: sourceState.repositoryRemote,
       source: { commit: sourceState.commit, dirty: sourceState.dirty },
+      ...(supervisor !== undefined ? { supervisor } : {}),
     }),
   );
 
@@ -954,6 +960,7 @@ async function workerCmd(dir: string, runId: string, message?: string): Promise<
   // workflow-start record (engine)" — and handed to `run()` for the
   // `workflow-start` body (D-15).
   const sourceState = readWorkflowSourceState(dir);
+  const supervisor = detectLaunchSupervisor();
 
   const result = await withoutBackplaneTokenInProcess(() =>
     run({
@@ -970,6 +977,7 @@ async function workerCmd(dir: string, runId: string, message?: string): Promise<
       runId,
       repositoryRemote: sourceState.repositoryRemote,
       source: { commit: sourceState.commit, dirty: sourceState.dirty },
+      ...(supervisor !== undefined ? { supervisor } : {}),
     }),
   );
 
@@ -1435,12 +1443,8 @@ function updateStateFile(): string {
 // The update cadence tunable (self-update 2026-12-05): XDG config semantics —
 // `~/.config/darkf/config.json`, `{"checkIntervalHours": 24}` restores the
 // once-per-interval check for hosts that must not pay a registry request per
-// command. Absent file = check every invocation.
-function updateConfigFile(): string {
-  const xdg = process.env.XDG_CONFIG_HOME;
-  if (xdg) return join(xdg, "darkf", "config.json");
-  return join(process.env.HOME ?? "", ".config", "darkf", "config.json");
-}
+// command. Absent file = check every invocation. The path helper is shared
+// with the supervisor-session opt-out (cli/config.ts).
 
 // The installed package's own changelog, for `darkf changelog`.
 function installedChangelogPath(): string {
@@ -1489,7 +1493,7 @@ async function main(): Promise<void> {
     fetchImpl: fetch,
     spawnImpl: Bun.spawnSync,
     stateFile: updateStateFile(),
-    configFile: updateConfigFile(),
+    configFile: userConfigFile(),
     installed: packageJson.version,
   };
   await updateGate(cmd, updateDeps);

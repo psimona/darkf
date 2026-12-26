@@ -36,11 +36,11 @@ memory, and only while the run is live.
 
 - E-1: Core darkf records `OPENCODE_SESSION_ID` as harness `opencode` beside
   the Claude Code signal. `darkf start` and `darkf run` write the supervisor
-  session id and harness into the registry entry and into the journal's
-  `workflow-start` record.
+  session id and harness into the registry entry. The journal `workflow-start`
+  fields belong to `supervisor-session`.
   - Confirmed by: start a run from an OpenCode shell, then show the same
-    session id and `opencode` in both the registry entry and the first
-    journal record.
+    session id and `opencode` in the registry entry, and in the first journal
+    record from `supervisor-session`.
 - E-2: Core darkf owns a per-user append-only JSONL launch index. Each
   launch appends one immutable line with schema version, run id, root dir,
   workflow dir, start time, supervisor session id, and supervisor harness.
@@ -119,9 +119,9 @@ memory, and only while the run is live.
   supervisor fields.
 - `registry-lifecycle` owns the registry entry lifecycle and readiness.
   This idea adds supervisor fields and a separate launch index.
-- `run-recording` REQ-8 owns the recorded supervisor session id and its
-  export. This idea records the supervisor at launch and exposes the run to
-  the plugin.
+- `supervisor-session` owns `workflow-start` recording of the supervisor
+  session id and harness. This idea reuses the same signal table for the
+  registry entry.
 - `journal` owns journal records and format versions. This idea adds the
   supervisor fields to the `workflow-start` record.
 - `opencode-search-candidates` owns the full-history runs picker and its

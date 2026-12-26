@@ -30,6 +30,7 @@ import {
   resolveTarget,
   type ScriptRunner,
   type StepTrace,
+  type SupervisorSignal,
   toWorkflowShape,
   validateWorkflow,
   type WorkflowDef,
@@ -231,6 +232,12 @@ export interface RunOptions {
    * dirty source with no commit (design.md, "Failure Behavior").
    */
   source?: { commit?: string; dirty: boolean };
+  /**
+   * The session that launched the run (supervisor-session). The caller
+   * detects it at launch and passes it here; absent when the shell carried no
+   * harness signal or the user config opted out.
+   */
+  supervisor?: SupervisorSignal;
 }
 
 export async function run(opts: RunOptions): Promise<RunResult> {
@@ -354,6 +361,12 @@ export async function run(opts: RunOptions): Promise<RunResult> {
       ...(opts.repositoryRemote !== undefined ? { repositoryRemote: opts.repositoryRemote } : {}),
       source: opts.source ?? { dirty: true },
       shape: toWorkflowShape(opts.workflow),
+      ...(opts.supervisor !== undefined
+        ? {
+            supervisorSessionId: opts.supervisor.sessionId,
+            supervisorHarness: opts.supervisor.harness,
+          }
+        : {}),
     },
   });
 

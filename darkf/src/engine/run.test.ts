@@ -516,6 +516,29 @@ test("the journal opens with workflow-start as line 1, carrying run id, formatVe
   }
 });
 
+test("the journal records the caller-supplied supervisor session in workflow-start", async () => {
+  const workflow: WorkflowDef = {
+    initial: "Solo",
+    states: { Solo: { type: "script", file: "solo.ts", on: { ok: EXIT } } },
+  };
+  const scriptRunner: ScriptRunner = { run: async () => ({ event: "ok" }) };
+
+  const result = await run({
+    workflow,
+    agentRunner: noopAgent,
+    scriptRunner,
+    supervisor: { sessionId: "ses_open_1", harness: "opencode" },
+  });
+
+  const start = readJournal(result.runId)[0];
+  expect(start?.type).toBe(RecordType.WorkflowStart);
+  if (start?.type === RecordType.WorkflowStart) {
+    const body = start.body as WorkflowStartBody;
+    expect(body.supervisorSessionId).toBe("ses_open_1");
+    expect(body.supervisorHarness).toBe("opencode");
+  }
+});
+
 test("a caller that read no git state leaves the workflow-start source dirty with no commit", async () => {
   const workflow: WorkflowDef = {
     initial: "Solo",
@@ -536,6 +559,8 @@ test("a caller that read no git state leaves the workflow-start source dirty wit
     expect(body.source.commit).toBeUndefined();
     expect(body.repositoryRemote).toBeUndefined();
     expect(body.message).toBeUndefined();
+    expect(body.supervisorSessionId).toBeUndefined();
+    expect(body.supervisorHarness).toBeUndefined();
   }
 });
 

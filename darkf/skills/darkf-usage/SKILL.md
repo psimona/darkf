@@ -85,15 +85,27 @@ the supervisor. With trace capture (planned, not built yet), darkf keeps the
 **whole** supervisor session, with the parts that are not about the run. Uploaded
 traces are kept without a time limit and are not redacted.
 
-Before you start a run, tell the user this. To keep the session out, override
-the signal with an empty value:
+Before you start a run, tell the user this. To keep the session out for one
+command, set the signal to an empty value (`CLAUDE_CODE_SESSION_ID` for Claude
+Code, `OPENCODE_SESSION_ID` for OpenCode):
 
 ```bash
 CLAUDE_CODE_SESSION_ID= darkf start <workflow-dir> "<message>"
+OPENCODE_SESSION_ID= darkf run <workflow-dir> "<message>"
 ```
 
-The override applies to one command. Use it on every `start` and `run` that must
-stay private. Detection reads only `CLAUDE_CODE_SESSION_ID`.
+An empty value stops detection for that command, even when another signal is
+set. To keep the supervisor session out of every run, set this in
+`~/.config/darkf/config.json` (or `$XDG_CONFIG_HOME/darkf/config.json`):
+
+```json
+{
+  "recordSupervisorSession": false
+}
+```
+
+The config value disables detection for every run, whatever the environment
+says. Detection reads `CLAUDE_CODE_SESSION_ID` and `OPENCODE_SESSION_ID`.
 
 ## After launch
 

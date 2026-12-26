@@ -236,6 +236,10 @@ export interface ReportDigest {
   runId?: string;
   /** The run's own message, from the `workflow-start` body (REQ-2). */
   message?: string;
+  /** The supervisor session recorded in `workflow-start` (supervisor-session). */
+  supervisorSessionId?: string;
+  /** The harness that owns `supervisorSessionId`. */
+  supervisorHarness?: string;
   /** The flow of the workflow, from the `workflow-start` body (REQ-4) —
    *  enough to render the diagram with no `workflow.ts` in reach (REQ-8). */
   shape?: WorkflowShape;
@@ -265,6 +269,8 @@ export function foldReport(journalText: string): ReportDigest {
   };
   if (run.runId !== undefined) digest.runId = run.runId;
   if (run.message !== undefined) digest.message = run.message;
+  if (run.supervisorSessionId !== undefined) digest.supervisorSessionId = run.supervisorSessionId;
+  if (run.supervisorHarness !== undefined) digest.supervisorHarness = run.supervisorHarness;
   if (run.shape !== undefined) digest.shape = run.shape;
   for (const visit of run.visits) {
     digest.dispatches.push(dispatchOf(visit));

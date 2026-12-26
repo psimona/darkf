@@ -262,6 +262,28 @@ describe("foldRun", () => {
     expect(ended.current).toBeNull();
   });
 
+  test("folds the supervisor session id and harness from workflow-start and omits them when absent", () => {
+    const withSupervisor = fold({
+      type: RecordType.WorkflowStart,
+      tick: RUN_TICK,
+      body: {
+        ...workflowStartBody(),
+        supervisorSessionId: "ses_open_1",
+        supervisorHarness: "opencode",
+      },
+    });
+    expect(withSupervisor.supervisorSessionId).toBe("ses_open_1");
+    expect(withSupervisor.supervisorHarness).toBe("opencode");
+
+    const without = fold({
+      type: RecordType.WorkflowStart,
+      tick: RUN_TICK,
+      body: workflowStartBody(),
+    });
+    expect(without.supervisorSessionId).toBeUndefined();
+    expect(without.supervisorHarness).toBeUndefined();
+  });
+
   test("a failed run keeps its outcome, crashed runs carry the crash kind", () => {
     const failed = fold(
       { type: RecordType.NodeStarted, tick: tick(1_000, ["gate"]) },

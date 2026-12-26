@@ -61,6 +61,12 @@ export interface WorkflowStartBody {
   source: { commit?: string; dirty: boolean };
   /** The flow of the workflow (REQ-4). */
   shape: WorkflowShape;
+  /** The session that launched the run, when the launching shell carried a
+   *  harness signal (supervisor-session). */
+  supervisorSessionId?: string;
+  /** The harness that owns `supervisorSessionId` (for example `claude-code`
+   *  or `opencode`). */
+  supervisorHarness?: string;
 }
 
 /** `node-started`: a dispatch opens. */

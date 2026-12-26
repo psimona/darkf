@@ -125,6 +125,10 @@ export interface RunDigest {
   repositoryRemote?: string;
   /** The git `HEAD` of the workflow source (REQ-2). */
   source?: { commit?: string; dirty: boolean };
+  /** The supervisor session recorded in `workflow-start` (supervisor-session). */
+  supervisorSessionId?: string;
+  /** The harness that owns `supervisorSessionId`. */
+  supervisorHarness?: string;
   /** The flow of the workflow, from the `workflow-start` body (REQ-4): enough to render the diagram without `workflow.ts` (REQ-8). */
   shape?: WorkflowShape;
   /** The `workflow-start` tick time. */
@@ -217,10 +221,14 @@ export function foldRun(journal: ParsedJournal): RunDigest {
         const pid = num(body.pid);
         const message = str(body.message);
         const repositoryRemote = str(body.repositoryRemote);
+        const supervisorSessionId = str(body.supervisorSessionId);
+        const supervisorHarness = str(body.supervisorHarness);
         if (runId !== undefined) digest.runId = runId;
         if (pid !== undefined) digest.pid = pid;
         if (message !== undefined) digest.message = message;
         if (repositoryRemote !== undefined) digest.repositoryRemote = repositoryRemote;
+        if (supervisorSessionId !== undefined) digest.supervisorSessionId = supervisorSessionId;
+        if (supervisorHarness !== undefined) digest.supervisorHarness = supervisorHarness;
         const source = body.source as { commit?: unknown; dirty?: unknown } | undefined;
         const commit = source && typeof source === "object" ? str(source.commit) : undefined;
         if (source && typeof source === "object" && typeof source.dirty === "boolean") {

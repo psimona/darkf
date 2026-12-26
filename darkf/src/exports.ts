@@ -21,6 +21,7 @@ export {
   taskListFile,
 } from "./core/run-paths.ts";
 export * from "./core/shape.ts";
+export * from "./core/supervisor.ts";
 export * from "./core/usage.ts";
 export * from "./kit/registry.ts";
 export { renderShape } from "./kit/render.ts";

@@ -16,6 +16,7 @@ export {
   taskListFile,
 } from "./run-paths.ts";
 export * from "./shape.ts";
+export * from "./supervisor.ts";
 export * from "./tasks.ts";
 export * from "./types.ts";
 export * from "./usage.ts";
