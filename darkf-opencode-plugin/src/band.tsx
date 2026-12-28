@@ -69,8 +69,13 @@ export function registerBand(context: Plugin.Context, store: LiveStore): void {
                 {resolved().fields.join(" · ")}
               </text>
               <Show when={resolved().dismissable}>
-                <box onMouseDown={() => store.dismissEnded()} flexShrink={0}>
-                  <text attributes={DIM}> ×</text>
+                <box
+                  onMouseDown={() => store.dismissEnded()}
+                  flexShrink={0}
+                  width={3}
+                  alignItems="center"
+                >
+                  <text attributes={DIM}>×</text>
                 </box>
               </Show>
             </box>
