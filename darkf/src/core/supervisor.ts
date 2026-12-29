@@ -11,8 +11,7 @@ export interface SupervisorEnvSignal {
 }
 
 /** The one signal table: each row pairs an env var with its harness. The
- *  first row with a value wins; an explicitly set empty value is an opt-out
- *  and stops detection. */
+ *  first row with a non-empty value wins. */
 export const SUPERVISOR_ENV_SIGNALS: readonly SupervisorEnvSignal[] = [
   { env: "CLAUDE_CODE_SESSION_ID", harness: "claude-code" },
   { env: "OPENCODE_SESSION_ID", harness: "opencode" },
@@ -26,21 +25,18 @@ export interface SupervisorSignal {
 
 /**
  * Detect the supervisor signal from `env`. `recordSupervisorSession: false`
- * (the user config opt-out) disables detection for every run. An explicitly
- * set empty env value stops detection and records nothing, even when another
- * row is set; an unset variable falls through to the next row.
+ * (the user config opt-out) disables detection for every run. Unset or empty
+ * variables are ignored; the first row with a non-empty value wins.
  */
 export function detectSupervisorSignal(
   env: Readonly<Record<string, string | undefined>> = process.env,
   opts: { recordSupervisorSession?: boolean } = {},
 ): SupervisorSignal | undefined {
   if (opts.recordSupervisorSession === false) return undefined;
-  let match: SupervisorSignal | undefined;
   for (const { env: name, harness } of SUPERVISOR_ENV_SIGNALS) {
     const value = env[name];
-    if (value === undefined) continue;
-    if (value === "") return undefined;
-    if (match === undefined) match = { sessionId: value, harness };
+    if (!value) continue;
+    return { sessionId: value, harness };
   }
-  return match;
+  return undefined;
 }

@@ -32,17 +32,17 @@ describe("detectSupervisorSignal", () => {
     ).toEqual({ sessionId: "claude-ses-1", harness: "claude-code" });
   });
 
-  test("an explicitly set empty value stops detection even when another row is set", () => {
+  test("empty values are ignored and the next non-empty row wins", () => {
     expect(
       detectSupervisorSignal({
         CLAUDE_CODE_SESSION_ID: "",
         OPENCODE_SESSION_ID: "ses_open_1",
       }),
-    ).toBeUndefined();
+    ).toEqual({ sessionId: "ses_open_1", harness: "opencode" });
     expect(
       detectSupervisorSignal({
+        CLAUDE_CODE_SESSION_ID: "",
         OPENCODE_SESSION_ID: "",
-        CLAUDE_CODE_SESSION_ID: "claude-ses-1",
       }),
     ).toBeUndefined();
   });

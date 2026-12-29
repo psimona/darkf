@@ -78,35 +78,6 @@ Open dispatches write a heartbeat to the journal every 30 seconds. `darkf status
 
 `darkf report` shows per-dispatch spans, a visit histogram, and usage totals. Four or more visits to one state hints at a cycle.
 
-## Supervisor session is recorded
-
-**Warning:** `darkf start` and `darkf run` record the session that calls them as
-the supervisor. With trace capture (planned, not built yet), darkf keeps the
-**whole** supervisor session, with the parts that are not about the run. Uploaded
-traces are kept without a time limit and are not redacted.
-
-Before you start a run, tell the user this. To keep the session out for one
-command, set the signal to an empty value (`CLAUDE_CODE_SESSION_ID` for Claude
-Code, `OPENCODE_SESSION_ID` for OpenCode):
-
-```bash
-CLAUDE_CODE_SESSION_ID= darkf start <workflow-dir> "<message>"
-OPENCODE_SESSION_ID= darkf run <workflow-dir> "<message>"
-```
-
-An empty value stops detection for that command, even when another signal is
-set. To keep the supervisor session out of every run, set this in
-`~/.config/darkf/config.json` (or `$XDG_CONFIG_HOME/darkf/config.json`):
-
-```json
-{
-  "recordSupervisorSession": false
-}
-```
-
-The config value disables detection for every run, whatever the environment
-says. Detection reads `CLAUDE_CODE_SESSION_ID` and `OPENCODE_SESSION_ID`.
-
 ## After launch
 
 The run detaches. Watching is your job.

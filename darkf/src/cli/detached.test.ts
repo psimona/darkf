@@ -924,22 +924,20 @@ test("the detached worker records the supervisor session too", async () => {
   expect(body.supervisorHarness).toBe("claude-code");
 });
 
-test("an empty env value opts out even when another signal is set", async () => {
+test("an empty env value is ignored and another signal is still recorded", async () => {
   const root = makeProjectRoot();
   writeFixture(root, "succeed", SUCCEED);
   const res = await runCli(["run", "succeed"], root, {
-    CLAUDE_CODE_SESSION_ID: "claude-ses-1",
-    OPENCODE_SESSION_ID: "",
+    CLAUDE_CODE_SESSION_ID: "",
+    OPENCODE_SESSION_ID: "ses_open_cli",
     XDG_CONFIG_HOME: emptyConfigHome(),
   });
   expect(res.stdout).toContain("status: succeeded");
 
   const runId = listEntries(root)[0]!.runId;
   const body = journalWorkflowStart(root, runId);
-  expect(body.supervisorSessionId).toBeUndefined();
-  expect(body.supervisorHarness).toBeUndefined();
-  const rep = await runCli(["report", "--run", runId], root);
-  expect(rep.stdout).not.toContain("supervisor:");
+  expect(body.supervisorSessionId).toBe("ses_open_cli");
+  expect(body.supervisorHarness).toBe("opencode");
 });
 
 test("recordSupervisorSession false in the user config omits the fields for every run", async () => {

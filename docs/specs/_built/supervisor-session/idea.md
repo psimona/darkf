@@ -24,17 +24,16 @@ must get it from outside the run folder.
 - E-1: `WorkflowStartBody` gains two optional fields, `supervisorSessionId` and
   `supervisorHarness`. Core owns one harness-neutral signal table:
   `CLAUDE_CODE_SESSION_ID` → `claude-code` and `OPENCODE_SESSION_ID` → `opencode`.
-  The table stops at the first row with a value. An explicitly set empty value
-  stops detection and records nothing, even when another row has a value. An
-  unset variable falls through to the next row. With no match, both fields stay
+  The table takes the first row with a non-empty value. An unset or empty
+  variable falls through to the next row. With no match, both fields stay
   absent. `darkf start` and `darkf run` detect the signal at launch and pass it
   to the engine, which writes both fields into the `workflow-start` body.
   - Confirmed by: with `OPENCODE_SESSION_ID=ses_test`, launch a run with
     `darkf run` or `darkf start`. Then `head -1
     .darkf/run/<runId>/record/journal.jsonl` shows
-    `"supervisorSessionId":"ses_test","supervisorHarness":"opencode"`. With
-    `OPENCODE_SESSION_ID=` empty, both fields are absent. With both variables
-    set and one set empty, both fields are still absent. The same check with
+    `"supervisorSessionId":"ses_test","supervisorHarness":"opencode"`. With both
+    variables unset or empty, both fields are absent. With one variable empty
+    and the other set, the set row wins. The same check with
     `CLAUDE_CODE_SESSION_ID` records `claude-code`.
 - E-2: The run fold (`RunDigest`) exposes `supervisorSessionId` and
   `supervisorHarness` when present and omits them when absent. `darkf report`
@@ -48,7 +47,7 @@ must get it from outside the run folder.
   `~/.config/darkf/config.json`, with `XDG_CONFIG_HOME` respected. The boolean
   key `recordSupervisorSession: false` omits both fields for every run, whatever
   the env says. An absent, `true`, corrupt, or wrong-typed value keeps the env
-  detection. Reason: a user can opt out once instead of on every command.
+  detection. Reason: one user setting opts out of recording for every run.
   - Confirmed by: set `{"recordSupervisorSession": false}` in the config file
     and launch a run with `OPENCODE_SESSION_ID=ses_test`. Then `head -1
     .darkf/run/<runId>/record/journal.jsonl` shows neither field. Remove the key
@@ -65,9 +64,6 @@ must get it from outside the run folder.
 - **Run fold (`RunDigest`)**: returns both fields to typed readers.
 - **Config file**: `~/.config/darkf/config.json` holds the new
   `recordSupervisorSession` boolean. `false` turns detection off for every run.
-- **`darkf-usage` skill**: governs the user-facing warning, opt-out, and config
-  instructions. It names both signals, the empty-value opt-out, and the config
-  key.
 - **`darkf report`**: prints one `supervisor:` line when the fields are present.
 
 ## Non-goals
@@ -89,9 +85,8 @@ must get it from outside the run folder.
   adds the supervisor fields to them.
 - `agent-telemetry` owns the per-dispatch `model` field on `node-started`. This
   idea adds run-level supervisor identity, not dispatch identity.
-- The `darkf-usage` skill tells users that `darkf start` and `darkf run` record
-  the supervisor session, and documents the empty-value opt-out. This idea
-  adds the OpenCode signal and the config opt-out, so that text must name both.
+- The `darkf-usage` skill carries no guidance on supervisor recording. This
+  idea keeps the skill unchanged.
 - `self-update` owns the user config file and its XDG path (`self-update`
   REQ-2, D-6). This idea adds one key to the same file.
 
@@ -99,13 +94,13 @@ must get it from outside the run folder.
 
 - Core owns one harness-neutral signal table. Each row names one env var and
   one harness. Adding a harness adds one row.
-- A set empty value is a hard opt-out and stops detection. An unset variable
-  falls through to the next row.
+- An unset or empty variable falls through to the next row. Detection always
+  runs from the environment.
 - `recordSupervisorSession: false` in the user config disables detection for
   every run. A missing or corrupt config reads as the default and never fails
   a run.
-- The `darkf-usage` skill governs the user-facing warning and opt-out text.
-  It names both signals, the empty-value opt-out, and the config key.
+- The `darkf-usage` skill carries no guidance on supervisor recording. The
+  config key is the only opt-out.
 - Optional fields do not raise `JOURNAL_FORMAT_VERSION` (`journal` D-12).
 - The engine writes `workflow-start`. Workflows never write or see the fields.
 - Core holds no harness-specific session lookup. A consumer resolves the
@@ -136,14 +131,11 @@ must get it from outside the run folder.
   command confirms the change without code.
 - D-6: `darkf status`, plugin fields, and exit codes stay unchanged. Reason:
   keep the change to the run record and its reader.
-- D-7: An explicitly set empty env value stops detection and records no
-  supervisor fields, even if another signal is set. Reason: the documented
-  opt-out command must hold in nested sessions. The `darkf-usage` skill owns
-  the warning and opt-out text.
-- D-8: The user config key `recordSupervisorSession: false` always omits both
-  fields. Absent or `true` keeps env detection. The key is opt-out only and
-  shares the existing `~/.config/darkf/config.json` file. Reason: one switch
-  for users who never want a run tied to their session.
+- D-7: The user config key `recordSupervisorSession: false` is the only
+  opt-out and always omits both fields. Absent or `true` keeps env detection.
+  The key is opt-out only and shares the existing `~/.config/darkf/config.json`
+  file. The `darkf-usage` skill stays silent on recording. Reason: one setting
+  covers every run and keeps the skill free of recording guidance.
 
 ## Open questions
 
