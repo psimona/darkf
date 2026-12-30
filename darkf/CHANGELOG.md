@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.14.0
+
+### Added
+
+- Supervisor session recording. `workflow-start` carries
+  `supervisorSessionId` and `supervisorHarness` when recording is enabled.
+  Detection reads `CLAUDE_CODE_SESSION_ID` (`claude-code`) and
+  `OPENCODE_SESSION_ID` (`opencode`); the first non-empty value wins.
+- Recording is opt-in. Set `{"recordSupervisorSession": true}` in
+  `~/.config/darkf/config.json` (`XDG_CONFIG_HOME` respected). Absent,
+  `false`, or corrupt config leaves both fields out.
+- `RunDigest` exposes both supervisor fields, and `darkf report` prints one
+  `supervisor: <harness> <id>` line after `run:` when present.
+
+### Fixed
+
+- `repositoryRemote` in `workflow-start` records the remote of the root git
+  repository of the run's working directory, not the workflow source
+  repository.
+- The OpenCode plugin statusline dismiss button has a wider click target.
+
+### Docs
+
+- The `darkf-usage` skill no longer carries supervisor recording guidance.
+
 ## 0.13.0
 
 ### Breaking: the path model
