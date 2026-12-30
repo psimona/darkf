@@ -218,10 +218,11 @@ export interface RunOptions {
    */
   message?: string;
   /**
-   * The workflow source's git remote, without its credentials (REQ-2). The
-   * caller reads it — `runCmd`/`workerCmd`, design.md "Writing the
-   * workflow-start record (engine)" — and passes it here; absent when there
-   * is none.
+   * The git remote of the repository the run works in, without its
+   * credentials (REQ-2). The caller resolves the root git repository of the
+   * run's working directory and reads its remote — `runCmd`/`workerCmd`,
+   * design.md "Writing the workflow-start record (engine)" — and passes it
+   * here; absent when there is none.
    */
   repositoryRemote?: string;
   /**

@@ -1,14 +1,21 @@
-// The git state of the workflow source (REQ-2, docs/specs/_built/journal/design.md,
-// "Writing the workflow-start record (engine)", steps 1–2): the `HEAD`
-// commit, whether the source differs from it, and the remote without its
-// credentials. `runCmd` and `workerCmd` read it once per run and hand it to
-// `run()`, which stores it in the `workflow-start` body — the run folder
-// alone then tells which source a run came from (D-15, REQ-8).
+// Git facts for the `workflow-start` record (REQ-2,
+// docs/specs/_built/journal/design.md, "Writing the workflow-start record
+// (engine)"):
+// - `readWorkflowSourceState(workflowDir)` reads the `HEAD` commit and dirty
+//   state of the workflow source.
+// - `readRunRepository(cwd)` resolves the root git repository of the run's
+//   working directory and reads its remote without credentials. A repository
+//   has one remote for this record (origin when present, else the single
+//   configured remote).
+//
+// `runCmd` and `workerCmd` read both once per run and hand them to `run()`,
+// which stores them in the `workflow-start` body — the run folder alone then
+// tells which source a run came from (D-15, REQ-8).
 //
 // Every read fails open (design.md, "Failure Behavior"): a source outside a
-// git repository, git not installed, or any other read error leaves a dirty
-// source with no commit. The record never states a fact the git read could
-// not prove, and no git hiccup ever blocks a run.
+// git repository, git not installed, or any other read error omits the fact.
+// The record never states a fact the git read could not prove, and no git
+// hiccup ever blocks a run.
 
 /** The git state of the workflow source, as the `workflow-start` body
  *  stores it (REQ-2). */
@@ -18,9 +25,15 @@ export interface WorkflowSourceState {
   commit?: string;
   /** `true` when the source differs from `commit`, or no commit exists. */
   dirty: boolean;
-  /** The remote URL of the source's repository, without its credentials.
-   *  Absent when there is none. */
-  repositoryRemote?: string;
+}
+
+/** The git repository the run works in: its root and its remote. */
+export interface RunRepository {
+  /** Absolute root directory of the git repository that contains `cwd`. */
+  root: string;
+  /** The repository remote URL without credentials. Absent when there is
+   *  none. */
+  remote?: string;
 }
 
 /** Read the git state of the workflow source at `workflowDir`. */
@@ -31,11 +44,20 @@ export function readWorkflowSourceState(workflowDir: string): WorkflowSourceStat
   // source differ from the commit it is recorded with. Ignored files (a
   // gitignored `.darkf/`, the usual layout) do not count.
   const status = gitOut(["status", "--porcelain"], workflowDir);
-  const remote = remoteUrl(workflowDir);
   return {
     ...(commit !== undefined ? { commit } : {}),
     dirty: commit === undefined || status !== "",
-    ...(remote !== undefined ? { repositoryRemote: withoutCredentials(remote) } : {}),
+  };
+}
+
+/** Resolve the root git repository of `cwd` and read its single remote. */
+export function readRunRepository(cwd: string): RunRepository | undefined {
+  const root = gitOut(["rev-parse", "--show-toplevel"], cwd);
+  if (root === undefined || root === "") return undefined;
+  const remote = remoteUrl(root);
+  return {
+    root,
+    ...(remote !== undefined ? { remote: withoutCredentials(remote) } : {}),
   };
 }
 
@@ -52,9 +74,9 @@ function gitOut(args: string[], cwd: string): string | undefined {
   return new TextDecoder().decode(out.stdout).trim();
 }
 
-/** The URL of the source's remote: `origin` when it exists, the one remote
- *  of a repository that names its only one differently, and none when there
- *  is no remote at all. */
+/** The URL of the repository's one remote: `origin` when it exists, the sole
+ *  configured remote when it has another name, and none when there is no
+ *  remote or more than one without `origin`. */
 function remoteUrl(cwd: string): string | undefined {
   const origin = gitOut(["remote", "get-url", "origin"], cwd);
   if (origin !== undefined) return origin;

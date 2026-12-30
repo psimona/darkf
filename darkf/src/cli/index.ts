@@ -61,7 +61,7 @@ import { detectLaunchSupervisor, userConfigFile } from "./config.ts";
 import { DAEMON_PACKAGE, registryBaseUrl } from "./daemon-registry.ts";
 import { type StartDeps, startDaemon } from "./daemon-start.ts";
 import type { StartResult, StatusReply } from "./daemon-types.ts";
-import { readWorkflowSourceState } from "./git-source.ts";
+import { readRunRepository, readWorkflowSourceState } from "./git-source.ts";
 import { resolveHelp } from "./help.ts";
 import { readLoginState } from "./login-source.ts";
 import { logProcessLine, processLogTail, teeProcessLog, writePidFile } from "./process-files.ts";
@@ -663,11 +663,12 @@ export async function runCmd(
   // daemon can report this run. A start failure never changes the run.
   startDaemon(daemonHookDeps(deps));
 
-  // The git state of the workflow source (REQ-2): the commit, whether the
-  // source differs from it, and the remote without its credentials — steps
-  // 1–2 of design.md "Writing the workflow-start record (engine)". The run
+  // The git state of the workflow source (REQ-2): the commit and whether the
+  // source differs from it. The repository remote comes from the root git
+  // repository of the invocation cwd — the repo the run works in. The run
   // folder alone then tells which source a run came from (D-15).
   const sourceState = readWorkflowSourceState(dir);
+  const repository = readRunRepository(cwd);
   const supervisor = detectLaunchSupervisor();
 
   const result = await withoutBackplaneTokenInProcess(() =>
@@ -688,7 +689,7 @@ export async function runCmd(
       cwd,
       darkfRoot,
       runId,
-      repositoryRemote: sourceState.repositoryRemote,
+      repositoryRemote: repository?.remote,
       source: { commit: sourceState.commit, dirty: sourceState.dirty },
       ...(supervisor !== undefined ? { supervisor } : {}),
     }),
@@ -955,11 +956,11 @@ async function workerCmd(dir: string, runId: string, message?: string): Promise<
     }
   }
 
-  // The git state of the workflow source (REQ-2), read the same way the
-  // blocking-run path reads it — steps 1–2 of design.md "Writing the
-  // workflow-start record (engine)" — and handed to `run()` for the
-  // `workflow-start` body (D-15).
+  // The git state of the workflow source and the remote of the root
+  // repository of the invocation cwd, read the same way the blocking-run path
+  // reads them, and handed to `run()` for the `workflow-start` body (D-15).
   const sourceState = readWorkflowSourceState(dir);
+  const repository = readRunRepository(cwd);
   const supervisor = detectLaunchSupervisor();
 
   const result = await withoutBackplaneTokenInProcess(() =>
@@ -975,7 +976,7 @@ async function workerCmd(dir: string, runId: string, message?: string): Promise<
       cwd,
       darkfRoot,
       runId,
-      repositoryRemote: sourceState.repositoryRemote,
+      repositoryRemote: repository?.remote,
       source: { commit: sourceState.commit, dirty: sourceState.dirty },
       ...(supervisor !== undefined ? { supervisor } : {}),
     }),

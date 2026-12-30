@@ -824,6 +824,26 @@ test("a foreground run records the git source and its own message in workflow-st
   expect(body.message).toBe("hello journal");
 });
 
+test("the repository remote comes from the run's working repo, not the workflow source repo", async () => {
+  const root = makeRealGitRoot();
+  writeFixture(root, "darkf/succeed", SUCCEED);
+  git(["add", "-A"], root);
+  git(["commit", "-q", "-m", "init"], root);
+  git(["remote", "add", "origin", "https://github.com/psimona/target-repo.git"], root);
+
+  const workflowRepo = makeRealGitRoot();
+  writeFixture(workflowRepo, "succeed", SUCCEED);
+  git(["add", "-A"], workflowRepo);
+  git(["commit", "-q", "-m", "init"], workflowRepo);
+  git(["remote", "add", "origin", "https://github.com/psimona/workflow-repo.git"], workflowRepo);
+
+  const res = await runCli(["run", join(workflowRepo, "succeed")], root);
+  expect(res.stdout).toContain("status: succeeded");
+
+  const body = journalWorkflowStart(root, listEntries(root)[0]!.runId);
+  expect(body.repositoryRemote).toBe("https://github.com/psimona/target-repo.git");
+});
+
 test("an uncommitted workflow edit marks the recorded source dirty", async () => {
   const root = makeRealGitRoot();
   writeFileSync(join(root, ".gitignore"), ".darkf/\n");

@@ -54,7 +54,7 @@ export interface WorkflowStartBody {
   runId: string;
   pid: number;
   message?: string;
-  /** The workflow source's git remote, without credentials. */
+  /** The git remote of the repository the run works in, without credentials. */
   repositoryRemote?: string;
   /** The git `HEAD` of the workflow source; `dirty` when the source differs
    *  from it or no commit exists. */

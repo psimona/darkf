@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readWorkflowSourceState } from "./git-source.ts";
+import { readRunRepository, readWorkflowSourceState } from "./git-source.ts";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -103,35 +103,52 @@ describe("readWorkflowSourceState", () => {
     expect(state.commit).toBeUndefined();
     expect(state.dirty).toBe(true);
   });
+});
+
+describe("readRunRepository", () => {
+  test("resolves the root git repo from a nested working directory", () => {
+    const dir = committedRepo();
+    const nested = join(dir, "src", "deep");
+    mkdirSync(nested, { recursive: true });
+
+    const repository = readRunRepository(nested);
+
+    expect(repository?.root).toBe(git(["rev-parse", "--show-toplevel"], dir));
+  });
+
+  test("a working directory outside a git repo has no repository", () => {
+    const dir = scratch();
+
+    expect(readRunRepository(dir)).toBeUndefined();
+  });
 
   test("the origin remote loses its credentials (design.md security facts)", () => {
     const dir = committedRepo();
     git(["remote", "add", "origin", "https://user:token123@github.com/psimona/darkf.git"], dir);
 
-    expect(readWorkflowSourceState(dir).repositoryRemote).toBe(
-      "https://github.com/psimona/darkf.git",
-    );
+    expect(readRunRepository(dir)?.remote).toBe("https://github.com/psimona/darkf.git");
   });
 
   test("an scp-like remote goes through unchanged", () => {
     const dir = committedRepo();
     git(["remote", "add", "origin", "git@github.com:psimona/darkf.git"], dir);
 
-    expect(readWorkflowSourceState(dir).repositoryRemote).toBe("git@github.com:psimona/darkf.git");
+    expect(readRunRepository(dir)?.remote).toBe("git@github.com:psimona/darkf.git");
   });
 
-  test("a source with no remote records none", () => {
+  test("a repository with no remote records none", () => {
     const dir = committedRepo();
 
-    expect(readWorkflowSourceState(dir).repositoryRemote).toBeUndefined();
+    const repository = readRunRepository(dir);
+
+    expect(repository?.root).toBeTruthy();
+    expect(repository?.remote).toBeUndefined();
   });
 
   test("the one remote of a repository that names it differently is used", () => {
     const dir = committedRepo();
     git(["remote", "add", "mirror", "https://github.com/psimona/darkf.git"], dir);
 
-    expect(readWorkflowSourceState(dir).repositoryRemote).toBe(
-      "https://github.com/psimona/darkf.git",
-    );
+    expect(readRunRepository(dir)?.remote).toBe("https://github.com/psimona/darkf.git");
   });
 });
