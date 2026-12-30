@@ -24,15 +24,16 @@ export interface SupervisorSignal {
 }
 
 /**
- * Detect the supervisor signal from `env`. `recordSupervisorSession: false`
- * (the user config opt-out) disables detection for every run. Unset or empty
- * variables are ignored; the first row with a non-empty value wins.
+ * Detect the supervisor signal from `env`. Recording is opt-in:
+ * `recordSupervisorSession: true` (the user config opt-in) enables detection
+ * for every run, and any other value disables it. Unset or empty variables
+ * are ignored; the first row with a non-empty value wins.
  */
 export function detectSupervisorSignal(
   env: Readonly<Record<string, string | undefined>> = process.env,
   opts: { recordSupervisorSession?: boolean } = {},
 ): SupervisorSignal | undefined {
-  if (opts.recordSupervisorSession === false) return undefined;
+  if (opts.recordSupervisorSession !== true) return undefined;
   for (const { env: name, harness } of SUPERVISOR_ENV_SIGNALS) {
     const value = env[name];
     if (!value) continue;

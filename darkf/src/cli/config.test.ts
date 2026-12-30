@@ -48,13 +48,19 @@ describe("readRecordSupervisorSession", () => {
 });
 
 describe("detectLaunchSupervisor", () => {
-  test("reads the env signal when the config file is absent", () => {
+  test("ignores the env signal when the config file is absent", () => {
     const absent = tempConfig();
-    expect(detectLaunchSupervisor({ OPENCODE_SESSION_ID: "ses_open_1" }, absent)).toEqual({
+    expect(detectLaunchSupervisor({ OPENCODE_SESSION_ID: "ses_open_1" }, absent)).toBeUndefined();
+    rmSync(join(absent, "..", ".."), { recursive: true, force: true });
+  });
+
+  test("recordSupervisorSession true enables detection whatever the env says", () => {
+    const file = tempConfig(JSON.stringify({ recordSupervisorSession: true }));
+    expect(detectLaunchSupervisor({ OPENCODE_SESSION_ID: "ses_open_1" }, file)).toEqual({
       sessionId: "ses_open_1",
       harness: "opencode",
     });
-    rmSync(join(absent, "..", ".."), { recursive: true, force: true });
+    rmSync(join(file, "..", ".."), { recursive: true, force: true });
   });
 
   test("recordSupervisorSession false disables detection whatever the env says", () => {

@@ -893,27 +893,33 @@ test("the detached worker records the git source too", async () => {
 
 // --- supervisor session in workflow-start (supervisor-session idea) ---
 
-/** A temp config home with no opt-out file, so host config never leaks in. */
+/** A temp config home with no config file, so host config never leaks in. */
 function emptyConfigHome(): string {
   const dir = mkdtempSync(join(tmpdir(), "darkf-cli-config-"));
   roots.push(dir);
   return dir;
 }
 
-function writeOptOutConfig(configHome: string): void {
+function writeSupervisorConfig(configHome: string, recordSupervisorSession: boolean): void {
   mkdirSync(join(configHome, "darkf"), { recursive: true });
   writeFileSync(
     join(configHome, "darkf", "config.json"),
-    JSON.stringify({ recordSupervisorSession: false }),
+    JSON.stringify({ recordSupervisorSession }),
   );
 }
 
-test("run records the supervisor session and harness from the shell env, and report prints them", async () => {
+function optInConfigHome(): string {
+  const configHome = emptyConfigHome();
+  writeSupervisorConfig(configHome, true);
+  return configHome;
+}
+
+test("run records the supervisor session and harness when opted in, and report prints them", async () => {
   const root = makeProjectRoot();
   writeFixture(root, "succeed", SUCCEED);
   const res = await runCli(["run", "succeed"], root, {
     OPENCODE_SESSION_ID: "ses_open_cli",
-    XDG_CONFIG_HOME: emptyConfigHome(),
+    XDG_CONFIG_HOME: optInConfigHome(),
   });
   expect(res.stdout).toContain("status: succeeded");
 
@@ -927,12 +933,29 @@ test("run records the supervisor session and harness from the shell env, and rep
   expect(rep.stdout).toContain("supervisor: opencode ses_open_cli");
 });
 
+test("without the opt-in the user config keeps supervisor recording off", async () => {
+  const root = makeProjectRoot();
+  writeFixture(root, "succeed", SUCCEED);
+  const res = await runCli(["run", "succeed"], root, {
+    OPENCODE_SESSION_ID: "ses_open_cli",
+    XDG_CONFIG_HOME: emptyConfigHome(),
+  });
+  expect(res.stdout).toContain("status: succeeded");
+
+  const runId = listEntries(root)[0]!.runId;
+  const body = journalWorkflowStart(root, runId);
+  expect(body.supervisorSessionId).toBeUndefined();
+  expect(body.supervisorHarness).toBeUndefined();
+  const rep = await runCli(["report", "--run", runId], root);
+  expect(rep.stdout).not.toContain("supervisor:");
+});
+
 test("the detached worker records the supervisor session too", async () => {
   const root = makeProjectRoot();
   writeFixture(root, "succeed", SUCCEED);
   const res = await runCli(["start", "succeed"], root, {
     CLAUDE_CODE_SESSION_ID: "claude-ses-detached",
-    XDG_CONFIG_HOME: emptyConfigHome(),
+    XDG_CONFIG_HOME: optInConfigHome(),
   });
   expect(res.code).toBe(0);
   const parsed = JSON.parse(res.stdout.trim()) as { runId: string; pid: number };
@@ -950,7 +973,7 @@ test("an empty env value is ignored and another signal is still recorded", async
   const res = await runCli(["run", "succeed"], root, {
     CLAUDE_CODE_SESSION_ID: "",
     OPENCODE_SESSION_ID: "ses_open_cli",
-    XDG_CONFIG_HOME: emptyConfigHome(),
+    XDG_CONFIG_HOME: optInConfigHome(),
   });
   expect(res.stdout).toContain("status: succeeded");
 
@@ -964,7 +987,7 @@ test("recordSupervisorSession false in the user config omits the fields for ever
   const root = makeProjectRoot();
   writeFixture(root, "succeed", SUCCEED);
   const configHome = emptyConfigHome();
-  writeOptOutConfig(configHome);
+  writeSupervisorConfig(configHome, false);
   const res = await runCli(["run", "succeed"], root, {
     OPENCODE_SESSION_ID: "ses_open_cli",
     XDG_CONFIG_HOME: configHome,

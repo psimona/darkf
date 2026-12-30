@@ -1,5 +1,5 @@
 // The user config (~/.config/darkf/config.json, XDG_CONFIG_HOME respected)
-// and the launch-time supervisor detection that reads its one opt-out key
+// and the launch-time supervisor detection that reads its one opt-in key
 // (docs/specs/supervisor-session/idea.md).
 
 import { readFileSync } from "node:fs";
@@ -18,7 +18,7 @@ export function userConfigFile(
 
 /**
  * Read `recordSupervisorSession` from the user config. Absent, corrupt, or
- * wrong-shaped files return `undefined` (the default: detection enabled).
+ * wrong-shaped files return `undefined` (the default: detection disabled).
  */
 export function readRecordSupervisorSession(file: string): boolean | undefined {
   try {
@@ -32,7 +32,7 @@ export function readRecordSupervisorSession(file: string): boolean | undefined {
 }
 
 /** Detect the launch supervisor using the shell env and the user config
- *  opt-out. `recordSupervisorSession: false` turns detection off for every
+ *  opt-in. `recordSupervisorSession: true` turns detection on for every
  *  run. */
 export function detectLaunchSupervisor(
   env: Readonly<Record<string, string | undefined>> = process.env,

@@ -1445,7 +1445,7 @@ function updateStateFile(): string {
 // `~/.config/darkf/config.json`, `{"checkIntervalHours": 24}` restores the
 // once-per-interval check for hosts that must not pay a registry request per
 // command. Absent file = check every invocation. The path helper is shared
-// with the supervisor-session opt-out (cli/config.ts).
+// with the supervisor-session opt-in (cli/config.ts).
 
 // The installed package's own changelog, for `darkf changelog`.
 function installedChangelogPath(): string {
